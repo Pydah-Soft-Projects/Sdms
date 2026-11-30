@@ -396,9 +396,17 @@ exports.getAnnouncements = async (req, res) => {
             };
         });
 
+        const limit = parseInt(req.query.limit, 10);
+        const offset = parseInt(req.query.offset, 10) || 0;
+        const pagedData = !isNaN(limit) && limit > 0
+            ? data.slice(offset, offset + limit)
+            : data;
+
         res.json({
             success: true,
-            data
+            data: pagedData,
+            total: data.length,
+            hasMore: !isNaN(limit) && limit > 0 ? data.length > offset + limit : false
         });
     } catch (error) {
         console.error('Get announcements error:', error);

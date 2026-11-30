@@ -68,6 +68,7 @@ import StudentRemarksContent from '../components/Students/StudentRemarksContent'
 import StudentHistoryLogs from '../components/Students/StudentHistoryLogs';
 import StudentScholarshipHistoryTab from '../components/Students/StudentScholarshipHistoryTab';
 import StudentTransportHostelTab from '../components/Students/StudentTransportHostelTab';
+import transportService from '../services/transportService';
 import StudentMeritStatusTab from '../components/Students/StudentMeritStatusTab';
 import StudentExportModal from '../components/Students/StudentExportModal';
 import BulkUploadModal from '../components/BulkUploadModal';
@@ -318,6 +319,74 @@ const DetailTile = ({ label, value, icon }) => (
   </div>
 );
 
+const checkStudentFacilityAllocation = (student, editData, liveFacilityStatus) => {
+  const getField = (keys) => {
+    const keyArray = Array.isArray(keys) ? keys : [keys];
+    for (const source of [editData, student]) {
+      if (!source) continue;
+      for (const k of keyArray) {
+        if (source[k] != null && source[k] !== '') return source[k];
+      }
+      let sd = source.student_data;
+      if (typeof sd === 'string') {
+        try { sd = JSON.parse(sd); } catch (_) { sd = null; }
+      }
+      if (sd && typeof sd === 'object') {
+        for (const k of keyArray) {
+          if (sd[k] != null && sd[k] !== '') return sd[k];
+        }
+      }
+    }
+    return null;
+  };
+
+  const isInvalidPlaceholder = (val, extraPlaceholders = []) => {
+    if (val == null) return true;
+    const str = String(val).trim().toLowerCase();
+    const invalidSet = [
+      '', 'not assigned', 'not_assigned', 'unassigned', 'none', 'n/a', '-', 'null', 'undefined',
+      ...extraPlaceholders
+    ];
+    return invalidSet.includes(str);
+  };
+
+  // Local student record checks
+  const transRoute = getField(['transport_route', 'bus_route', 'route_name', 'routeName', 'Route Name', 'Route']);
+  const transBusNo = getField(['bus_number', 'bus_no', 'busNo', 'Bus Number', 'Bus No']);
+  const transStop = getField(['bus_stop', 'pickup_point', 'stop_name', 'stage_name', 'Pickup Stop', 'Stop']);
+
+  const hasValidRoute = !isInvalidPlaceholder(transRoute, ['route assigned', 'college transport route']);
+  const hasValidBus = !isInvalidPlaceholder(transBusNo, ['bus assigned', 'bus 1']);
+  const hasValidStop = !isInvalidPlaceholder(transStop, ['stop assigned', 'pickup stop', 'main stage']);
+  const hasLocalTransport = Boolean(hasValidRoute || hasValidBus || hasValidStop);
+
+  // 1. Transport Allocation Check:
+  // If live status is true, or local student record has valid assigned route/bus
+  const isTransportAllocated = Boolean(
+    liveFacilityStatus?.transport === true ||
+    (liveFacilityStatus?.transport == null && hasLocalTransport) ||
+    (hasLocalTransport && (hasValidRoute || hasValidBus))
+  );
+
+  // Local hostel record checks
+  const hostelName = getField(['hostel_name', 'hostel_code', 'hostelCode', 'hostel', 'Hostel Name', 'Hostel Block']);
+  const hostelRoom = getField(['room_number', 'room_no', 'roomNo', 'roomNumber', 'Room Number', 'Room No']);
+
+  const hasValidRoom = !isInvalidPlaceholder(hostelRoom, ['room allocated']);
+  const hasValidHostel = !isInvalidPlaceholder(hostelName, ['hostel block', 'college hostel block']);
+  const hasLocalHostel = Boolean(hasValidRoom && hasValidHostel);
+
+  // 2. Hostel Allocation Check:
+  // If live status is true, or local student record has valid assigned room and hostel
+  const isHostelAllocated = Boolean(
+    liveFacilityStatus?.hostel === true ||
+    (liveFacilityStatus?.hostel == null && hasLocalHostel) ||
+    hasLocalHostel
+  );
+
+  return { isTransportAllocated, isHostelAllocated };
+};
+
 const Students = () => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -415,6 +484,8 @@ const Students = () => {
   const [registrationStageConfig, setRegistrationStageConfig] = useState({});
   const [showModal, setShowModal] = useState(false);
   const [activeStudentTab, setActiveStudentTab] = useState('details');
+  const [liveFacilityStatus, setLiveFacilityStatus] = useState({ transport: null, hostel: null, loading: false });
+  const facilityCacheRef = useRef({});
   const [historySubTab, setHistorySubTab] = useState('remarks');
   const [editMode, setEditMode] = useState(false);
   const [editData, setEditData] = useState({});
@@ -962,6 +1033,7 @@ const Students = () => {
     setScholarshipData(null);
     setRegOptionalStages([]);
     setRegistrationStageConfig({});
+    setLiveFacilityStatus({ transport: null, hostel: null });
   }, [selectedStudent?.admission_number]);
 
   const fetchMeritForStudent = useCallback(async (admissionNumber) => {
@@ -1009,6 +1081,78 @@ const Students = () => {
     }
     return null;
   }, [canViewScholarship]);
+
+  const fetchFacilityStatusForStudent = useCallback(async (admissionNumber, pinNumber) => {
+    const adm = String(admissionNumber || '').trim();
+    const pin = String(pinNumber || '').trim();
+    const cacheKey = adm || pin;
+    if (!cacheKey) {
+      setLiveFacilityStatus({ transport: null, hostel: null, loading: false });
+      return;
+    }
+
+    // Check in-memory cache first for instant 0ms response
+    if (facilityCacheRef.current[cacheKey]) {
+      setLiveFacilityStatus({
+        ...facilityCacheRef.current[cacheKey],
+        loading: false
+      });
+      return;
+    }
+
+    setLiveFacilityStatus(prev => ({ ...prev, loading: true }));
+
+    try {
+      const hostelQuery = pin && pin !== adm 
+        ? `?admission_number=${encodeURIComponent(adm)}&pin_no=${encodeURIComponent(pin)}`
+        : `?admission_number=${encodeURIComponent(adm || pin)}`;
+
+      const [transRes, hostelRes] = await Promise.allSettled([
+        transportService.getMyTransportDetails(adm, pin),
+        api.get(`/hostel/my-details${hostelQuery}`)
+      ]);
+
+      const transData = transRes.status === 'fulfilled' ? transRes.value?.data : null;
+      const hostelData = hostelRes.status === 'fulfilled' ? hostelRes.value?.data : null;
+
+      // Transport allocation: ONLY if active pass exists or approved non-cancelled request exists
+      const hasTransport = Boolean(
+        transData?.hasActivePass === true ||
+        Boolean(transData?.activePass) ||
+        (Array.isArray(transData?.requests) && transData.requests.some(r =>
+          r.isActivePass === true ||
+          ((String(r.status || '').toLowerCase() === 'approved' || String(r.status || '').toLowerCase() === 'active') && !r.cancelled_at)
+        ))
+      );
+
+      // Hostel allocation: ONLY if actual assigned room exists and allocation is active
+      const allocation = hostelData?.allocation || hostelData?.data?.allocation;
+      const rawRoom = allocation?.roomNumber || hostelData?.data?.roomNumber || hostelData?.roomNumber;
+      const normalizedRoom = String(rawRoom || '').trim().toLowerCase();
+      const hasAssignedRoom = Boolean(
+        normalizedRoom &&
+        !['not assigned', 'not_assigned', 'unassigned', 'none', 'n/a', '-', 'room allocated', 'null', 'undefined'].includes(normalizedRoom)
+      );
+      const isAllocationActive = allocation?.isActive !== false &&
+        String(allocation?.hostelStatus || allocation?.applicationStatus || 'active').toLowerCase() !== 'inactive';
+
+      const hasHostel = Boolean(hasAssignedRoom && isAllocationActive);
+
+      const resolved = {
+        transport: hasTransport,
+        hostel: hasHostel,
+        loading: false
+      };
+
+      if (adm) facilityCacheRef.current[adm] = resolved;
+      if (pin) facilityCacheRef.current[pin] = resolved;
+
+      setLiveFacilityStatus(resolved);
+    } catch (err) {
+      console.error('Failed to fetch facility status:', err);
+      setLiveFacilityStatus({ transport: false, hostel: false, loading: false });
+    }
+  }, []);
 
   // Fetch certificate settings and forms on mount
   useEffect(() => {
@@ -1075,7 +1219,8 @@ const Students = () => {
     fetchFullDetails();
     fetchScholarshipForStudent(selectedStudent?.admission_number);
     fetchMeritForStudent(selectedStudent?.admission_number);
-  }, [showModal, selectedStudent?.admission_number, fetchScholarshipForStudent, fetchMeritForStudent]);
+    fetchFacilityStatusForStudent(selectedStudent?.admission_number, selectedStudent?.pin_no);
+  }, [showModal, selectedStudent?.admission_number, selectedStudent?.pin_no, fetchScholarshipForStudent, fetchMeritForStudent, fetchFacilityStatusForStudent]);
 
   useEffect(() => {
     pageSizeRef.current = pageSize;
@@ -2308,6 +2453,16 @@ const Students = () => {
     if (targetTab === 'merit_status' && !canViewMeritStatus) targetTab = 'details';
     if (targetTab === 'sms_tracking' && !canViewSms) targetTab = 'details';
     setActiveStudentTab(targetTab);
+
+    const sAdm = student?.admission_number || student?.admission_no;
+    const sPin = student?.pin_no;
+    const cachedFacility = (sAdm && facilityCacheRef.current[sAdm]) || (sPin && facilityCacheRef.current[sPin]);
+    if (cachedFacility) {
+      setLiveFacilityStatus({ ...cachedFacility, loading: false });
+    } else {
+      setLiveFacilityStatus({ transport: null, hostel: null, loading: true });
+      fetchFacilityStatusForStudent(sAdm, sPin);
+    }
 
     // Prepare all possible fields including hidden ones
     const allFields = {
@@ -4963,13 +5118,35 @@ const Students = () => {
                           })()}
 
                           {(() => {
-                            const rawFee = String(selectedStudent?.fee_status || 'No Due').trim();
-                            const feeLower = rawFee.toLowerCase();
-                            const isFeePending = feeLower === 'pending' || feeLower === 'due' || feeLower.includes('pending') || feeLower.includes('due') || feeLower === 'unpaid';
-                            const isFeePermitted = feeLower === 'permitted' || feeLower === 'partial';
+                            const rawFee = String(
+                              editData?.fee_status ||
+                              editFeeStatus ||
+                              selectedStudent?.fee_status ||
+                              selectedStudent?.student_data?.['Fee Status'] ||
+                              selectedStudent?.student_data?.fee_status ||
+                              ''
+                            ).trim();
 
-                            let feeBadgeClass = 'bg-[var(--success-light)] text-success border border-[var(--success-light)]';
-                            if (isFeePending) {
+                            if (!rawFee) {
+                              return (
+                                <div className="flex justify-between items-center">
+                                  <span className="text-muted-text font-semibold">Fee Status</span>
+                                  <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-background text-sub border border-border">
+                                    —
+                                  </span>
+                                </div>
+                              );
+                            }
+
+                            const feeLower = rawFee.toLowerCase();
+                            const isFeeNoDue = feeLower === 'no due' || feeLower === 'no_due' || feeLower === 'nodue' || feeLower === 'paid' || feeLower === 'completed' || feeLower === 'cleared' || feeLower === 'nil';
+                            const isFeePermitted = !isFeeNoDue && (feeLower === 'permitted' || feeLower === 'partial');
+                            const isFeeDue = !isFeeNoDue && !isFeePermitted && (feeLower === 'due' || feeLower === 'pending' || feeLower === 'unpaid' || feeLower.includes('pending') || (feeLower.includes('due') && !feeLower.includes('no')));
+
+                            let feeBadgeClass = 'bg-background text-sub border border-border';
+                            if (isFeeNoDue) {
+                              feeBadgeClass = 'bg-[var(--success-light)] text-success border border-[var(--success-light)]';
+                            } else if (isFeeDue) {
                               feeBadgeClass = 'bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]';
                             } else if (isFeePermitted) {
                               feeBadgeClass = 'bg-[var(--warning-light)] text-warning border border-[var(--warning-light)]';
@@ -4986,16 +5163,38 @@ const Students = () => {
                           })()}
 
                           {(() => {
-                            const rawScholar = String(selectedStudent?.scholar_status || editData?.scholar_status || '').trim();
-                            const scholarLower = rawScholar.toLowerCase();
-                            const isScholarPending = scholarLower === 'pending' || scholarLower.includes('pending');
-                            const quota = editData.stud_type || selectedStudent?.stud_type || 'LSPOT';
+                            const actualScholar = (
+                              selectedStudent?.scholar_status ||
+                              getCurrentScholarshipStatus(scholarshipData, selectedStudent) ||
+                              selectedStudent?.student_data?.scholar_status ||
+                              editData?.scholar_status ||
+                              ''
+                            ).trim().toLowerCase();
 
-                            let scholarBadgeClass = 'bg-[var(--success-light)] text-success border border-[var(--success-light)]';
-                            let scholarLabel = `Active (${quota})`;
-                            if (isScholarPending) {
+                            const actualQuota = editData?.stud_type || selectedStudent?.stud_type || selectedStudent?.student_data?.['StudType'] || selectedStudent?.student_data?.stud_type || '';
+
+                            let scholarBadgeClass = 'bg-background text-sub border border-border';
+                            let scholarLabel = '—';
+
+                            if (!actualScholar) {
+                              scholarLabel = actualQuota ? `Not Applied (${actualQuota})` : '—';
+                            } else if (actualScholar === 'eligible') {
+                              scholarBadgeClass = 'bg-[var(--success-light)] text-success border border-[var(--success-light)]';
+                              scholarLabel = actualQuota ? `Eligible (${actualQuota})` : 'Eligible';
+                            } else if (actualScholar === 'pending') {
                               scholarBadgeClass = 'bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]';
-                              scholarLabel = `Pending (${quota})`;
+                              scholarLabel = actualQuota ? `Pending (${actualQuota})` : 'Pending';
+                            } else if (actualScholar === 'not_eligible') {
+                              scholarBadgeClass = 'bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]';
+                              scholarLabel = actualQuota ? `Not Eligible (${actualQuota})` : 'Not Eligible';
+                            } else if (actualScholar === 'rejected') {
+                              scholarBadgeClass = 'bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]';
+                              scholarLabel = actualQuota ? `Rejected (${actualQuota})` : 'Rejected';
+                            } else if (actualScholar === 'not_applied') {
+                              scholarBadgeClass = 'bg-background text-sub border border-border';
+                              scholarLabel = actualQuota ? `Not Applied (${actualQuota})` : 'Not Applied';
+                            } else {
+                              scholarLabel = actualQuota ? `${actualScholar} (${actualQuota})` : actualScholar;
                             }
 
                             return (
@@ -5037,6 +5236,64 @@ const Students = () => {
                               </button>
                             )}
                           </div>
+
+                          {(() => {
+                            const isFacilityLoading = liveFacilityStatus?.loading === true && liveFacilityStatus?.transport === null && liveFacilityStatus?.hostel === null;
+
+                            const { isTransportAllocated, isHostelAllocated } = checkStudentFacilityAllocation(
+                              selectedStudent,
+                              editData,
+                              liveFacilityStatus
+                            );
+
+                            return (
+                              <>
+                                <div className="flex justify-between items-center">
+                                  <span className="text-muted-text font-semibold">Transport</span>
+                                  {isFacilityLoading ? (
+                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-background text-muted-text border border-border animate-pulse">
+                                      Checking...
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveStudentTab('transport_hostel')}
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border transition-all cursor-pointer ${
+                                        isTransportAllocated
+                                          ? 'bg-[var(--success-light)] text-success border-[var(--success-light)] hover:bg-[var(--success-light)]'
+                                          : 'bg-[var(--danger-light)] text-danger border-[var(--danger-light)] hover:bg-[var(--danger-light)]'
+                                      }`}
+                                      title="Click to view Transport details"
+                                    >
+                                      {isTransportAllocated ? 'Allocated' : 'Not Allocated'}
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="flex justify-between items-center">
+                                  <span className="text-muted-text font-semibold">Hostel</span>
+                                  {isFacilityLoading ? (
+                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-background text-muted-text border border-border animate-pulse">
+                                      Checking...
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveStudentTab('transport_hostel')}
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border transition-all cursor-pointer ${
+                                        isHostelAllocated
+                                          ? 'bg-[var(--success-light)] text-success border-[var(--success-light)] hover:bg-[var(--success-light)]'
+                                          : 'bg-[var(--danger-light)] text-danger border-[var(--danger-light)] hover:bg-[var(--danger-light)]'
+                                      }`}
+                                      title="Click to view Hostel details"
+                                    >
+                                      {isHostelAllocated ? 'Allocated' : 'Not Allocated'}
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>

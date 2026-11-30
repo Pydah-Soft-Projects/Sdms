@@ -48,46 +48,54 @@ exports.getBuses = async (req, res) => {
 /**
  * Fetch resolved admission number from req.user or database
  */
-async function resolveAdmissionNumber(req) {
+async function resolveStudentIdentifiers(req) {
+    const identifiers = new Set();
+    if (req.query) {
+        for (const k of ['admission_number', 'admissionNumber', 'pin_no', 'roll_number', 'rollNumber', 'application_number']) {
+            if (req.query[k]) {
+                const val = String(req.query[k]).trim();
+                if (val) {
+                    identifiers.add(val);
+                    if (!isNaN(Number(val))) identifiers.add(Number(val));
+                }
+            }
+        }
+    }
     if (req.user && req.user.role === 'parent') {
-        if (req.user.admission_number) {
-            return String(req.user.admission_number).trim();
-        }
-        if (req.user.admissionNumber) {
-            return String(req.user.admissionNumber).trim();
-        }
+        if (req.user.admission_number) identifiers.add(String(req.user.admission_number).trim());
+        if (req.user.admissionNumber) identifiers.add(String(req.user.admissionNumber).trim());
         const sid = req.user.studentId || req.user.id;
         if (sid) {
             try {
-                const [rows] = await masterPool.query('SELECT admission_number FROM students WHERE id = ? LIMIT 1', [sid]);
-                if (rows.length > 0 && rows[0].admission_number) {
-                    return String(rows[0].admission_number).trim();
+                const [rows] = await masterPool.query('SELECT admission_number, pin_no FROM students WHERE id = ? LIMIT 1', [sid]);
+                if (rows.length > 0) {
+                    if (rows[0].admission_number) identifiers.add(String(rows[0].admission_number).trim());
+                    if (rows[0].pin_no) identifiers.add(String(rows[0].pin_no).trim());
                 }
             } catch (e) {}
         }
-        if (req.query && req.query.admission_number) {
-            return String(req.query.admission_number).trim();
-        }
-        return null;
-    }
-    if (req.query && req.query.admission_number) {
-        return String(req.query.admission_number).trim();
     }
     if (req.user && (req.user.admission_number || req.user.admissionNumber)) {
-        return String(req.user.admission_number || req.user.admissionNumber).trim();
+        identifiers.add(String(req.user.admission_number || req.user.admissionNumber).trim());
     }
-    if (req.user && req.user.id) {
+    if (req.user && req.user.id && identifiers.size === 0) {
         try {
             const [students] = await masterPool.query(
-                'SELECT admission_number FROM students WHERE id = ? LIMIT 1',
+                'SELECT admission_number, pin_no FROM students WHERE id = ? LIMIT 1',
                 [req.user.id]
             );
-            if (students.length > 0 && students[0].admission_number) {
-                return String(students[0].admission_number).trim();
+            if (students.length > 0) {
+                if (students[0].admission_number) identifiers.add(String(students[0].admission_number).trim());
+                if (students[0].pin_no) identifiers.add(String(students[0].pin_no).trim());
             }
         } catch (e) {}
     }
-    return null;
+    return Array.from(identifiers);
+}
+
+async function resolveAdmissionNumber(req) {
+    const ids = await resolveStudentIdentifiers(req);
+    return ids.length > 0 ? String(ids[0]).trim() : null;
 }
 
 /**
@@ -253,9 +261,9 @@ exports.getMyTransportDetails = async (req, res) => {
                 await transportConnection.asPromise();
             } catch (e) {}
         }
-        const admissionNumber = await resolveAdmissionNumber(req);
+        const identifiers = await resolveStudentIdentifiers(req);
 
-        if (!admissionNumber || transportConnection.readyState !== 1) {
+        if (!identifiers || identifiers.length === 0 || transportConnection.readyState !== 1) {
             return res.json({
                 success: true,
                 hasTransportAccess: false,
@@ -268,9 +276,9 @@ exports.getMyTransportDetails = async (req, res) => {
         // Query pydah_transport MongoDB collection transport_requests
         const rawRequests = await TransportRequest.find({
             $or: [
-                { admission_number: admissionNumber },
-                { admission_number: Number(admissionNumber) },
-                { admissionNumber: admissionNumber }
+                { admission_number: { $in: identifiers } },
+                { admissionNumber: { $in: identifiers } },
+                { application_number: { $in: identifiers } }
             ]
         }).sort({ id: -1, _id: -1 }).lean();
 
@@ -286,6 +294,13 @@ exports.getMyTransportDetails = async (req, res) => {
 
         const enrichedRequests = await enrichTransportRequests(rawRequests);
         const activePass = enrichedRequests.find(r => r.isActivePass) || null;
+        const hasApprovedPass = Boolean(
+            activePass ||
+            rawRequests.some(r => {
+                const s = String(r.status || '').trim().toLowerCase();
+                return (s === 'approved' || s === 'active') && !r.cancelled_at;
+            })
+        );
 
         // Fetch initial live GPS coordinates if student has an active bus/route
         let liveLocation = null;
@@ -309,7 +324,7 @@ exports.getMyTransportDetails = async (req, res) => {
         res.json({
             success: true,
             hasTransportAccess: true,
-            hasActivePass: Boolean(activePass),
+            hasActivePass: hasApprovedPass,
             activePass: activePass,
             liveLocation: liveLocation,
             requests: enrichedRequests

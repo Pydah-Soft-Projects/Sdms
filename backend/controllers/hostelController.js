@@ -24,11 +24,15 @@ async function ensureHostelConnection() {
 async function resolveStudentIdentifiers(req) {
   const identifiers = new Set();
 
-  if (req.query && req.query.admission_number) {
-    const val = String(req.query.admission_number).trim();
-    if (val) {
-      identifiers.add(val);
-      identifiers.add(val.toUpperCase());
+  if (req.query) {
+    for (const key of ['admission_number', 'roll_number', 'pin_no', 'pinNumber', 'admissionNumber']) {
+      if (req.query[key]) {
+        const val = String(req.query[key]).trim();
+        if (val) {
+          identifiers.add(val);
+          identifiers.add(val.toUpperCase());
+        }
+      }
     }
   }
 

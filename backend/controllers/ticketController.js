@@ -178,6 +178,10 @@ const createTicket = async (req, res) => {
       const base64Image = fileBuffer.toString('base64');
       const mimeType = req.file.mimetype;
       photoUrl = `data:${mimeType};base64,${base64Image}`;
+    } else if (req.body.photo_url) {
+      photoUrl = req.body.photo_url;
+    } else if (req.body.photo && typeof req.body.photo === 'string' && req.body.photo.startsWith('data:')) {
+      photoUrl = req.body.photo;
     }
 
     // Generate unique ticket number
@@ -754,8 +758,34 @@ const updateTicketStatus = async (ticketId, status) => {
   await pool.query('UPDATE complaints SET status = ?, updated_at = NOW() WHERE id = ?', [status, ticketId]);
 };
 
+// Middleware wrapper: Photo upload is optional
+const uploadPhoto = (req, res, next) => {
+  upload.single('photo')(req, res, (err) => {
+    if (err) {
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          return res.status(400).json({
+            success: false,
+            message: 'Attached image exceeds maximum size limit of 5MB.'
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          message: `Photo upload error: ${err.message}`
+        });
+      }
+      return res.status(400).json({
+        success: false,
+        message: err.message || 'Error processing attached photo'
+      });
+    }
+    // Photo is optional: next middleware / controller
+    next();
+  });
+};
+
 module.exports = {
-  uploadPhoto: upload.single('photo'),
+  uploadPhoto,
   createTicket,
   getTickets,
   getTicket,

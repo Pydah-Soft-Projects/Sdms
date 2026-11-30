@@ -12,6 +12,10 @@ const hostelService = {
 
   getHostelAnnouncements: () => {
     return api.get('/hostel/announcements');
+  },
+
+  applyLeave: (leaveData) => {
+    return api.post('/hostel/apply-leave', leaveData);
   }
 };
 

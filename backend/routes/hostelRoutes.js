@@ -12,5 +12,8 @@ router.get('/menu', verifyToken, hostelController.getHostelMenu);
 // Get hostel announcements
 router.get('/announcements', verifyToken, hostelController.getHostelAnnouncements);
 
+// Apply for hostel leave / outing gate pass
+router.post('/apply-leave', verifyToken, hostelController.applyLeave);
+
 module.exports = router;
 

@@ -223,10 +223,11 @@ exports.getMyHostelDetails = async (req, res) => {
           { admissionNumber: { $in: identifiers } }
         ]
       }).sort({ paymentDate: -1, createdAt: -1 }).toArray() : [],
-      userId ? db.collection('leaves').find({
+      (userId || identifiers.length > 0) ? db.collection('leaves').find({
         $or: [
-          { student: userId },
-          { student: userId.toString() }
+          ...(userId ? [{ student: userId }, { student: userId.toString() }] : []),
+          { admissionNumber: { $in: identifiers } },
+          { rollNumber: { $in: identifiers } }
         ]
       }).sort({ createdAt: -1 }).toArray() : [],
       userId ? db.collection('complaints').find({
@@ -537,5 +538,118 @@ exports.getHostelAnnouncements = async (req, res) => {
   } catch (error) {
     console.error('❌ Error fetching hostel announcements:', error);
     return res.status(500).json({ success: false, message: 'Failed to fetch announcements' });
+  }
+};
+
+/**
+ * POST /api/hostel/apply-leave
+ * Allows a student to apply for hostel leave or outing gate pass
+ */
+exports.applyLeave = async (req, res) => {
+  try {
+    const {
+      applicationType = 'Leave',
+      startDate,
+      endDate,
+      gatePassDateTime,
+      numberOfDays,
+      reason,
+      parentPhone
+    } = req.body;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: 'Start date and end date are required.'
+      });
+    }
+
+    if (!reason || !reason.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Reason for leave application is required.'
+      });
+    }
+
+    const identifiers = await resolveStudentIdentifiers(req);
+    const hostelConn = await ensureHostelConnection();
+    if (!hostelConn || !hostelConn.db) {
+      return res.status(503).json({
+        success: false,
+        message: 'Hostel database is not reachable at the moment.'
+      });
+    }
+
+    const db = hostelConn.db;
+    const usersColl = db.collection('users');
+
+    // Locate student user in Hostel DB
+    let studentUser = null;
+    if (identifiers && identifiers.length > 0) {
+      studentUser = await usersColl.findOne({
+        role: 'student',
+        $or: [
+          { admissionNumber: { $in: identifiers } },
+          { rollNumber: { $in: identifiers } }
+        ]
+      });
+
+      if (!studentUser) {
+        const stringIds = identifiers.filter(id => typeof id === 'string' && id.length > 2);
+        if (stringIds.length > 0) {
+          const regexConditions = stringIds.map(id => ({
+            admissionNumber: { $regex: new RegExp(`^${id}$`, 'i') }
+          })).concat(stringIds.map(id => ({
+            rollNumber: { $regex: new RegExp(`^${id}$`, 'i') }
+          })));
+
+          studentUser = await usersColl.findOne({
+            role: 'student',
+            $or: regexConditions
+          });
+        }
+      }
+    }
+
+    const parsedStart = new Date(startDate);
+    const parsedEnd = new Date(endDate);
+    const diffDays = Math.max(1, Math.round((parsedEnd.getTime() - parsedStart.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+    const finalDays = Number(numberOfDays) > 0 ? Number(numberOfDays) : diffDays;
+
+    const newLeaveDoc = {
+      student: studentUser ? studentUser._id : null,
+      studentMasterId: studentUser?.studentMasterId || studentUser?._id || null,
+      admissionNumber: studentUser?.admissionNumber || req.user?.admission_number || (identifiers[0] || ''),
+      rollNumber: studentUser?.rollNumber || req.user?.roll_number || '',
+      studentName: studentUser?.name || req.user?.name || 'Student Resident',
+      roomNumber: studentUser?.roomNumber || 'Not Assigned',
+      hostelCode: studentUser?.hostelCode || (studentUser?.hostelId?.slice(0, 2)) || 'GH',
+      applicationType: applicationType || 'Leave',
+      startDate: parsedStart,
+      endDate: parsedEnd,
+      gatePassDateTime: gatePassDateTime ? new Date(gatePassDateTime) : parsedStart,
+      numberOfDays: finalDays,
+      reason: String(reason).trim(),
+      status: 'Pending',
+      verificationStatus: 'Pending',
+      parentPhone: String(parentPhone || studentUser?.parentPhone || studentUser?.motherPhone || '').trim(),
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+
+    const insertResult = await db.collection('leaves').insertOne(newLeaveDoc);
+    newLeaveDoc.id = insertResult.insertedId;
+
+    return res.status(201).json({
+      success: true,
+      message: 'Leave application submitted successfully.',
+      data: newLeaveDoc
+    });
+  } catch (error) {
+    console.error('❌ Error submitting leave application:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to submit leave application: ' + error.message
+    });
   }
 };

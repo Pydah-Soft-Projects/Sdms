@@ -234,9 +234,17 @@ exports.getEvents = async (req, res) => {
             `);
         }
 
+        const limit = parseInt(req.query.limit, 10);
+        const offset = parseInt(req.query.offset, 10) || 0;
+        const pagedEvents = !isNaN(limit) && limit > 0
+            ? rows.slice(offset, offset + limit)
+            : rows;
+
         res.json({
             success: true,
-            data: rows
+            data: pagedEvents,
+            total: rows.length,
+            hasMore: !isNaN(limit) && limit > 0 ? rows.length > offset + limit : false
         });
     } catch (error) {
         console.error('Get events error:', error);
@@ -353,15 +361,23 @@ exports.getStudentEvents = async (req, res) => {
             return matchesStudent(student, targets);
         });
 
+        const limit = parseInt(req.query.limit, 10);
+        const offset = parseInt(req.query.offset, 10) || 0;
+        const pagedEvents = !isNaN(limit) && limit > 0
+            ? matchedEvents.slice(offset, offset + limit)
+            : matchedEvents;
+
         res.json({
             success: true,
-            data: matchedEvents.map(event => ({
+            data: pagedEvents.map(event => ({
                 ...event,
                 requires_registration: Boolean(event.requires_registration),
                 max_seats: event.max_seats ? Number(event.max_seats) : null,
                 registered_count: Number(event.registered_count || 0),
                 is_full: event.max_seats ? Number(event.registered_count || 0) >= Number(event.max_seats) : false
-            }))
+            })),
+            total: matchedEvents.length,
+            hasMore: !isNaN(limit) && limit > 0 ? matchedEvents.length > offset + limit : false
         });
 
     } catch (error) {

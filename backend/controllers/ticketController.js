@@ -1,4 +1,5 @@
 const { maintenancePool, masterPool } = require('../config/database');
+const { uploadBufferToS3, uploadBase64ImageToS3 } = require('../services/s3Service');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -125,7 +126,8 @@ const createTicket = async (req, res) => {
       description,
       block_no,
       floor_no,
-      room_no
+      room_no,
+      reference_site
     } = req.body;
 
     const studentUser = req.user || req.student;
@@ -171,17 +173,16 @@ const createTicket = async (req, res) => {
       });
     }
 
-    // Handle photo upload
+    // Handle photo upload (Stored in AWS S3 bucket and URL saved in database)
     let photoUrl = null;
     if (req.file) {
       const fileBuffer = fs.readFileSync(req.file.path);
-      const base64Image = fileBuffer.toString('base64');
-      const mimeType = req.file.mimetype;
-      photoUrl = `data:${mimeType};base64,${base64Image}`;
-    } else if (req.body.photo_url) {
-      photoUrl = req.body.photo_url;
-    } else if (req.body.photo && typeof req.body.photo === 'string' && req.body.photo.startsWith('data:')) {
-      photoUrl = req.body.photo;
+      photoUrl = await uploadBufferToS3(fileBuffer, req.file.originalname, req.file.mimetype, 'complaints');
+      try {
+        fs.unlinkSync(req.file.path);
+      } catch (_) {}
+    } else if (req.body.photo_url || req.body.photo) {
+      photoUrl = await uploadBase64ImageToS3(req.body.photo_url || req.body.photo, 'complaints');
     }
 
     // Generate unique ticket number
@@ -192,10 +193,11 @@ const createTicket = async (req, res) => {
     try {
       [result] = await pool.query(
         `INSERT INTO complaints 
-         (complaint_number, requester_type, requester_name, requester_identifier, category_id, sub_category_id, college_id, college_name, block_no, floor_no, room_no, title, description, photo_url, status, priority, assignments, comments, status_history, created_at, updated_at)
-         VALUES (?, 'student', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'medium', '[]', '[]', JSON_ARRAY(JSON_OBJECT('status', 'pending', 'updated_at', NOW(), 'updated_by', 'Student')), NOW(), NOW())`,
+         (complaint_number, requester_type, reference_site, requester_name, requester_identifier, category_id, sub_category_id, college_id, college_name, block_no, floor_no, room_no, title, description, photo_url, status, priority, assignments, comments, status_history, created_at, updated_at)
+         VALUES (?, 'student', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'medium', '[]', '[]', JSON_ARRAY(JSON_OBJECT('status', 'pending', 'updated_at', NOW(), 'updated_by', 'Student')), NOW(), NOW())`,
         [
           ticketNumber,
+          reference_site || 'SDMS',
           studentData.student_name || 'Student',
           studentData.admission_number,
           category_id,

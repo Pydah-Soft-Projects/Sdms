@@ -37,6 +37,7 @@ jobs:
           VITE_CRT_APP_URL: https://crt.pydah.edu.in
           VITE_NEMO_AI_API_URL: https://nemo-ai.pydah.edu.in
           VITE_NEMO_AI_SERVICE_URL: https://sdms-backend.pydah.edu.in
+          VITE_PPG_SDK_URL: https://ppg-backend.pydah.edu.in/sdk/ppg.js
         run: |
           npm ci
           npm run build

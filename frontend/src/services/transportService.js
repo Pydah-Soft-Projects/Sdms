@@ -17,8 +17,11 @@ const transportService = {
         return api.get('/transport/my-requests');
     },
 
-    getMyTransportDetails: (admissionNumber) => {
-        const query = admissionNumber ? `?admission_number=${encodeURIComponent(admissionNumber)}` : '';
+    getMyTransportDetails: (admissionNumber, pinNumber) => {
+        const params = new URLSearchParams();
+        if (admissionNumber) params.append('admission_number', admissionNumber);
+        if (pinNumber && pinNumber !== admissionNumber) params.append('pin_no', pinNumber);
+        const query = params.toString() ? `?${params.toString()}` : '';
         return api.get(`/transport/my-details${query}`);
     },
 

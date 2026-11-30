@@ -283,7 +283,7 @@ const Dashboard = () => {
                             setHasInternship(true);
                         }
                     })
-                    .catch(() => {});
+                    .catch(() => { });
 
                 // Check Transport Status (Active Pass)
                 api.get('/transport/my-details')
@@ -1170,33 +1170,33 @@ const Dashboard = () => {
                                     ) : (
                                         <form onSubmit={handleEventRegistration} className="space-y-2.5">
                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
-                                            {parseEventRegistrationFields(selectedEvent.registration_form_fields).map((field, index) => (
-                                                <label key={field.id || index} className="block min-w-0 text-[10px] font-semibold text-sub">
-                                                    {field.label}{field.required && <span className="text-danger"> *</span>}
-                                                    {field.type === 'textarea' ? (
-                                                        <textarea
-                                                            required={Boolean(field.required)}
-                                                            value={eventRegistrationResponses[field.id || field.label] || ''}
-                                                            onChange={e => setEventRegistrationResponses(current => ({
-                                                                ...current,
-                                                                [field.id || field.label]: e.target.value
-                                                            }))}
-                                                            rows={3}
-                                                            className="mt-0.5 w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-xs font-normal"
-                                                        />
-                                                    ) : (
-                                                        <input
-                                                            required={Boolean(field.required)}
-                                                            value={eventRegistrationResponses[field.id || field.label] || ''}
-                                                            onChange={e => setEventRegistrationResponses(current => ({
-                                                                ...current,
-                                                                [field.id || field.label]: e.target.value
-                                                            }))}
-                                                            className="mt-0.5 w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-xs font-normal"
-                                                        />
-                                                    )}
-                                                </label>
-                                            ))}
+                                                {parseEventRegistrationFields(selectedEvent.registration_form_fields).map((field, index) => (
+                                                    <label key={field.id || index} className="block min-w-0 text-[10px] font-semibold text-sub">
+                                                        {field.label}{field.required && <span className="text-danger"> *</span>}
+                                                        {field.type === 'textarea' ? (
+                                                            <textarea
+                                                                required={Boolean(field.required)}
+                                                                value={eventRegistrationResponses[field.id || field.label] || ''}
+                                                                onChange={e => setEventRegistrationResponses(current => ({
+                                                                    ...current,
+                                                                    [field.id || field.label]: e.target.value
+                                                                }))}
+                                                                rows={3}
+                                                                className="mt-0.5 w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-xs font-normal"
+                                                            />
+                                                        ) : (
+                                                            <input
+                                                                required={Boolean(field.required)}
+                                                                value={eventRegistrationResponses[field.id || field.label] || ''}
+                                                                onChange={e => setEventRegistrationResponses(current => ({
+                                                                    ...current,
+                                                                    [field.id || field.label]: e.target.value
+                                                                }))}
+                                                                className="mt-0.5 w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-xs font-normal"
+                                                            />
+                                                        )}
+                                                    </label>
+                                                ))}
                                             </div>
                                             {selectedEvent.registration_deadline && new Date(selectedEvent.registration_deadline) < new Date() ? (
                                                 <p className="rounded-lg bg-[var(--danger-light)] p-3 text-xs font-semibold text-danger">Registration deadline has passed.</p>
@@ -1338,11 +1338,10 @@ const Dashboard = () => {
                                 {/* Mobile View: Replaces Regular with Registration Status & Redirects to Semester Registration */}
                                 <Link
                                     to="/student/semester-registration"
-                                    className={`sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-transform active:scale-95 cursor-pointer ${
-                                        isRegistrationCompleted
-                                            ? 'bg-[var(--success-light)] text-[var(--success)]'
-                                            : 'bg-[var(--danger-light)] text-[var(--danger)]'
-                                    }`}
+                                    className={`sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-transform active:scale-95 cursor-pointer ${isRegistrationCompleted
+                                        ? 'bg-[var(--success-light)] text-[var(--success)]'
+                                        : 'bg-[var(--danger-light)] text-[var(--danger)]'
+                                        }`}
                                 >
                                     {isRegistrationCompleted ? (
                                         <>
@@ -1548,13 +1547,12 @@ const Dashboard = () => {
                                                         <Clock size={12} className="text-muted-text shrink-0" />
                                                         <span>{dateStr || 'Recent'}</span>
                                                     </div>
-                                                    <span className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 ${
-                                                        isEvent
-                                                            ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
-                                                            : isPoll
+                                                    <span className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 ${isEvent
+                                                        ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
+                                                        : isPoll
                                                             ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
                                                             : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300'
-                                                    }`}>
+                                                        }`}>
                                                         {isEvent ? 'Event' : isPoll ? 'Poll' : (data.category || 'Notice')}
                                                     </span>
                                                 </div>

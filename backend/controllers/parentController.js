@@ -395,9 +395,11 @@ exports.getDashboardSummary = async (req, res) => {
     let upcomingEvents = [];
     try {
       const [evRows] = await masterPool.query(
-        `SELECT id, title, description, event_date, end_date, event_type, venue
+        `SELECT id, title, description, event_date, end_date, start_time, end_time, event_type, image_url
          FROM events
-         WHERE (event_date >= CURDATE() OR end_date >= CURDATE())
+         WHERE is_active = 1
+           AND (event_type IS NULL OR LOWER(event_type) <> 'exam')
+           AND (event_date >= CURDATE() OR end_date >= CURDATE())
          ORDER BY event_date ASC LIMIT 3`
       );
       upcomingEvents = evRows;

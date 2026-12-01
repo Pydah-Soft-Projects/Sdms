@@ -158,6 +158,11 @@ exports.createEvent = async (req, res) => {
 
 exports.getEvents = async (req, res) => {
     try {
+        const excludeExam = req.query.exclude_exam === 'true' || req.query.exclude_exam === '1';
+        const examFilterClause = excludeExam
+            ? `WHERE (e.event_type IS NULL OR LOWER(e.event_type) <> 'exam')`
+            : '';
+
         const query = `
             SELECT 
                 e.id,
@@ -193,7 +198,8 @@ exports.getEvents = async (req, res) => {
                 WHERE status = 'confirmed'
                 GROUP BY event_id
             ) reg ON reg.event_id = e.id
-            ORDER BY e.event_date DESC
+            ${examFilterClause}
+            ORDER BY e.event_date DESC, e.id DESC
         `;
 
         let rows;
@@ -230,7 +236,8 @@ exports.getEvents = async (req, res) => {
                 u.username as created_by_name, 0 AS registered_count
                 FROM events e
                 LEFT JOIN admins u ON e.created_by = u.id
-                ORDER BY e.event_date DESC
+                ${examFilterClause}
+                ORDER BY e.event_date DESC, e.id DESC
             `);
         }
 
@@ -254,8 +261,13 @@ exports.getEvents = async (req, res) => {
 
 exports.getStudentEvents = async (req, res) => {
     try {
-        const { admission_number, admissionNumber, id } = req.user || {};
+        const { admission_number, admissionNumber, studentId, id } = req.user || {};
         const studentAdmNum = admission_number || admissionNumber;
+        const resolvedStudentId = studentId || id;
+        const excludeExam = req.query.exclude_exam === 'true' || req.query.exclude_exam === '1';
+        const examFilterClause = excludeExam
+            ? `AND (e.event_type IS NULL OR LOWER(e.event_type) <> 'exam')`
+            : '';
 
         let studentRows = [];
         if (studentAdmNum) {
@@ -264,10 +276,10 @@ exports.getStudentEvents = async (req, res) => {
                 [studentAdmNum, studentAdmNum]
             );
         }
-        if (studentRows.length === 0 && id) {
+        if (studentRows.length === 0 && resolvedStudentId) {
             [studentRows] = await masterPool.query(
                 'SELECT id, college, course, branch, batch, current_year, current_semester, student_status FROM students WHERE id = ?',
-                [id]
+                [resolvedStudentId]
             );
         }
 
@@ -315,7 +327,7 @@ exports.getStudentEvents = async (req, res) => {
              ) reg ON reg.event_id = e.id
              LEFT JOIN event_registrations mine
                 ON mine.event_id = e.id AND mine.student_id = ? AND mine.status = 'confirmed'
-             WHERE e.is_active = 1
+             WHERE e.is_active = 1 ${examFilterClause}
              ORDER BY e.event_date DESC, e.id DESC`,
                 [student.id]
             );
@@ -350,7 +362,7 @@ exports.getStudentEvents = async (req, res) => {
                     0 AS registered_count,
                         NULL AS my_registration_id, NULL AS my_registration_status
                  FROM events e
-                 WHERE e.is_active = 1
+                 WHERE e.is_active = 1 ${examFilterClause}
                  ORDER BY e.event_date DESC, e.id DESC`
             );
         }

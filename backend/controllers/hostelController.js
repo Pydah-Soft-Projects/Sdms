@@ -44,6 +44,14 @@ async function resolveStudentIdentifiers(req) {
     }
   }
 
+  if (req.user && req.user.admissionNumber) {
+    const val = String(req.user.admissionNumber).trim();
+    if (val) {
+      identifiers.add(val);
+      identifiers.add(val.toUpperCase());
+    }
+  }
+
   if (req.user && req.user.roll_number) {
     const val = String(req.user.roll_number).trim();
     if (val) {
@@ -60,11 +68,12 @@ async function resolveStudentIdentifiers(req) {
     }
   }
 
-  if (req.user && req.user.id) {
+  const studentId = req.user?.studentId || req.user?.id;
+  if (studentId) {
     try {
       const [rows] = await masterPool.execute(
         'SELECT admission_number, pin_no FROM students WHERE id = ? LIMIT 1',
-        [req.user.id]
+        [studentId]
       );
       if (rows && rows.length > 0) {
         if (rows[0].admission_number) {

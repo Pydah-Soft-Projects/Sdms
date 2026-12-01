@@ -118,7 +118,7 @@ const branchesMatch = (b1, b2) => {
 
 exports.getActivePublications = async (req, res) => {
     try {
-        const studentId = req.user && req.user.id;
+        const studentId = req.user && (req.user.studentId || req.user.id);
         if (!studentId) return res.status(401).json({ success: false, message: 'Unauthorized' });
         const student = await resolveStudent(studentId);
         if (!student) return res.status(404).json({ success: false, message: 'Student not found' });

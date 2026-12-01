@@ -209,9 +209,26 @@ const Hostel = () => {
       );
     }
     return (
-      <ul className="space-y-1.5">
+      <ul className="space-y-2">
         {mealItems.map((item, idx) => {
           const itemName = typeof item === 'string' ? item : item?.name || '';
+          const itemImg = typeof item === 'object' && item !== null ? (item.imageUrl || item.image || item.photo) : null;
+          if (itemImg) {
+            return (
+              <li
+                key={idx}
+                className="flex items-center gap-2.5 p-1.5 rounded-xl bg-surface border border-[var(--border)] shadow-xs"
+              >
+                <img
+                  src={itemImg}
+                  alt={itemName}
+                  className="w-11 h-11 rounded-lg object-cover shrink-0 border border-[var(--border)]"
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                />
+                <span className="text-xs font-semibold text-main leading-snug">{itemName}</span>
+              </li>
+            );
+          }
           return (
             <li key={idx} className="flex items-start gap-2 text-xs text-main">
               <span className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 shrink-0" />

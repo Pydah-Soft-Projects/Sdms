@@ -3,6 +3,7 @@ const { buildScopeConditions } = require("../utils/scoping");
 const { sendNotificationToUser } = require("./pushController");
 const { createNotification } = require("../services/notificationService");
 const pdfService = require("../services/pdfService");
+const { applyPresentAcademicYearToCode } = require("../services/pdf/utils");
 const fs = require("fs");
 const FeeHead = require('../MongoDb-Models/FeeHead');
 const {
@@ -1351,7 +1352,7 @@ exports.downloadCertificate = async (req, res) => {
             return processedLine;
           });
 
-          return replacedLines.join("\n");
+          return applyPresentAcademicYearToCode(replacedLines.join("\n"));
         };
 
         const savedHeader = (config.top_content && config.top_content.trim())
@@ -1685,7 +1686,7 @@ exports.previewTemplate = async (req, res) => {
             return data[p1] !== undefined && data[p1] !== null ? String(data[p1]) : defaultBlank;
           });
 
-          return processed;
+          return applyPresentAcademicYearToCode(processed);
         };
 
         const topSource = config.top_content || collegeDetails?.metadata?.header_content || "";

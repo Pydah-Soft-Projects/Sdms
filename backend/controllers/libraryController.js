@@ -11,13 +11,26 @@ const isConnectionReady = () => {
   return conn && (conn.readyState === 1 || conn.readyState === 2);
 };
 
+const ensureLibraryConnection = async () => {
+  const conn = getLibraryConnection();
+  if (!conn) return null;
+  if (conn.readyState === 1 && conn.db) return conn;
+  try {
+    await conn.asPromise();
+    return conn;
+  } catch (err) {
+    console.warn('⚠️ [Library] Connection not ready:', err.message);
+    return null;
+  }
+};
+
 /**
  * GET /api/library/books
  * List books with search, filters, pagination, and summary statistics
  */
 exports.getBooks = async (req, res) => {
   try {
-    const conn = getLibraryConnection();
+    const conn = await ensureLibraryConnection();
     if (!conn) {
       return res.json({
         success: true,
@@ -189,7 +202,7 @@ exports.getBooks = async (req, res) => {
  */
 exports.getBookById = async (req, res) => {
   try {
-    const conn = getLibraryConnection();
+    const conn = await ensureLibraryConnection();
     if (!conn) {
       return res.status(503).json({
         success: false,
@@ -245,7 +258,7 @@ exports.getBookById = async (req, res) => {
  */
 exports.getCategories = async (req, res) => {
   try {
-    const conn = getLibraryConnection();
+    const conn = await ensureLibraryConnection();
     if (!conn) {
       return res.json({
         success: true,
@@ -288,7 +301,7 @@ exports.getCategories = async (req, res) => {
  */
 exports.getShelves = async (req, res) => {
   try {
-    const conn = getLibraryConnection();
+    const conn = await ensureLibraryConnection();
     if (!conn) {
       return res.json({
         success: true,

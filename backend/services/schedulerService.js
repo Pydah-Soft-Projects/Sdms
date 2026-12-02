@@ -14,6 +14,7 @@ const { getAllNotificationUsers, filterAttendanceByUserScope } = require('./getU
 const { appendSemesterCalendarFilter } = require('./semesterCalendarService');
 const { appendAttendanceJoinDateClause } = require('../utils/studentAttendanceEligibility');
 const { syncHrmsEmployeeStatus } = require('./hrmsSyncService');
+const { startHostelLeaveNotificationPoller } = require('./hostelLeaveNotificationService');
 
 
 
@@ -523,6 +524,9 @@ const initScheduledJobs = () => {
             console.warn('⚠️ Initial startup HRMS sync warning:', err.message);
         }
     }, 15000);
+
+    // Start background poller for HMS Hostel leave/outing/stay status updates -> Expo Push + In-App Notifications
+    startHostelLeaveNotificationPoller(30000);
 };
 
 module.exports = {

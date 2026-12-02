@@ -7,9 +7,11 @@ import {
   Calendar,
   ArrowLeft,
   Search,
+  X,
   Loader2,
   Award,
   Download,
+  Eye,
   GraduationCap,
   ChevronDown,
   ChevronUp,
@@ -42,9 +44,12 @@ const StudentAcademicContent = () => {
 
   // --- Class Work State ---
   const [contentList, setContentList] = useState([]);
+  const [subjectsList, setSubjectsList] = useState([]);
+  const [selectedSubjectKey, setSelectedSubjectKey] = useState(null);
   const [loadingClassWork, setLoadingClassWork] = useState(true);
-  const [selectedType, setSelectedType] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [fileSearchQuery, setFileSearchQuery] = useState('');
+  const [showSearchBar, setShowSearchBar] = useState(false);
 
   // --- Examinations (EMS Marks) State ---
   const [marksData, setMarksData] = useState([]);
@@ -66,8 +71,9 @@ const StudentAcademicContent = () => {
     const fetchContent = async () => {
       try {
         const res = await api.get('/academic-content');
-        if (res.data?.success && Array.isArray(res.data.data)) {
-          setContentList(res.data.data);
+        if (res.data?.success) {
+          if (Array.isArray(res.data.data)) setContentList(res.data.data);
+          if (Array.isArray(res.data.subjects)) setSubjectsList(res.data.subjects);
         }
       } catch (err) {
         console.error('Failed to load academic content:', err);
@@ -119,18 +125,86 @@ const StudentAcademicContent = () => {
   }, [notificationsData]);
 
 
-  // Filtered Class Work
-  const filteredContent = useMemo(() => {
-    return contentList.filter((item) => {
-      const matchesType = selectedType === 'all' || item.type === selectedType;
-      const matchesSearch =
-        !searchQuery ||
-        item.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.subject_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.description?.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesType && matchesSearch;
+  // Group materials by all enrolled subjects
+  const subjectGroups = useMemo(() => {
+    const map = new Map();
+
+    subjectsList.forEach((s) => {
+      const sName = String(s.subject_name || s.name || '').replace(/^"+|"+$/g, '').trim();
+      const sCode = String(s.subject_code || s.code || '').trim();
+      if (!sName) return;
+      const key = sCode ? `${sCode.toUpperCase()}::${sName.toLowerCase()}` : sName.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          subjectId: s.subject_id || s.id || null,
+          subjectName: sName,
+          subjectCode: sCode,
+          items: []
+        });
+      }
     });
-  }, [contentList, selectedType, searchQuery]);
+
+    contentList.forEach((item) => {
+      const sName = String(item.subject_name || item.subject || 'General').replace(/^"+|"+$/g, '').trim() || 'General';
+      const sCode = String(item.subject_code || '').trim();
+      const exactKey = sCode ? `${sCode.toUpperCase()}::${sName.toLowerCase()}` : sName.toLowerCase();
+
+      let target = map.get(exactKey);
+      if (!target) {
+        for (const grp of map.values()) {
+          if (
+            (item.subject_id && grp.subjectId && String(item.subject_id) === String(grp.subjectId)) ||
+            (sCode && grp.subjectCode && sCode.toUpperCase() === grp.subjectCode.toUpperCase()) ||
+            grp.subjectName.toLowerCase() === sName.toLowerCase()
+          ) {
+            target = grp;
+            break;
+          }
+        }
+      }
+      if (!target) {
+        target = { key: exactKey, subjectId: item.subject_id || null, subjectName: sName, subjectCode: sCode, items: [] };
+        map.set(exactKey, target);
+      }
+      target.items.push(item);
+    });
+
+    const q = searchQuery.trim().toLowerCase();
+    return Array.from(map.values())
+      .filter((grp) => {
+        if (!q) return true;
+        if (grp.subjectName.toLowerCase().includes(q) || grp.subjectCode.toLowerCase().includes(q)) return true;
+        return grp.items.some(
+          (i) =>
+            i.title?.toLowerCase().includes(q) ||
+            i.description?.toLowerCase().includes(q) ||
+            i.file_name?.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        if (b.items.length !== a.items.length) return b.items.length - a.items.length;
+        return a.subjectName.localeCompare(b.subjectName);
+      });
+  }, [subjectsList, contentList, searchQuery]);
+
+  const activeSubjectGroup = useMemo(
+    () => subjectGroups.find((g) => g.key === selectedSubjectKey) || null,
+    [subjectGroups, selectedSubjectKey]
+  );
+
+  const filteredSubjectFiles = useMemo(() => {
+    if (!activeSubjectGroup) return [];
+    const fq = fileSearchQuery.trim().toLowerCase();
+    if (!fq) return activeSubjectGroup.items;
+    return activeSubjectGroup.items.filter(
+      (i) =>
+        i.title?.toLowerCase().includes(fq) ||
+        i.file_name?.toLowerCase().includes(fq) ||
+        i.faculty_name?.toLowerCase().includes(fq) ||
+        i.description?.toLowerCase().includes(fq)
+    );
+  }, [activeSubjectGroup, fileSearchQuery]);
 
   // Helper to determine pass status for a subject
   const checkIsPassed = (sub) => {
@@ -145,6 +219,30 @@ const StudentAcademicContent = () => {
       return mark >= max * 0.4;
     }
     return true; // Default passed if evaluated
+  };
+
+  const handleDownloadMaterial = async (item) => {
+    if (!item?.file_url) return;
+    const fileName = item.file_name || item.title || 'material';
+    try {
+      const response = await api.get('/academic-content/download', {
+        params: { id: item.id },
+        responseType: 'blob'
+      });
+      const blob = new Blob([response.data], {
+        type: response.headers?.['content-type'] || item.mime_type || 'application/octet-stream'
+      });
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+    } catch {
+      window.open(item.file_url, '_blank', 'noopener,noreferrer');
+    }
   };
 
   // Filtered Notifications with Subjects
@@ -251,119 +349,234 @@ const StudentAcademicContent = () => {
       </div>
 
       {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* ── TAB 1: CLASS WORK ── */}
+      {/* ── TAB 1: MATERIALS (SUBJECT CARDS -> UPLOADED FILES) ── */}
       {/* ═══════════════════════════════════════════════════════════════════ */}
       {activeTab === 'classwork' && (
         <div className="space-y-4">
-          {/* Controls Bar: Type Filters + Search */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-surface p-3 sm:p-4 rounded-2xl border border-border shadow-xs">
-            {/* Filter Tabs */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-              {[
-                { key: 'all', label: 'All Content' },
-                { key: 'note', label: 'Lecture Notes' },
-                { key: 'assignment', label: 'Assignments' },
-                { key: 'test', label: 'Tests' }
-              ].map((tab) => (
-                <button
-                  key={tab.key}
-                  onClick={() => setSelectedType(tab.key)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                    selectedType === tab.key
-                      ? 'bg-primary text-white shadow-xs'
-                      : 'bg-background text-sub border border-border hover:bg-background'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+          {/* Materials Heading + Collapsible Search */}
+          <div className="bg-surface p-3 sm:p-4 rounded-2xl border border-border shadow-xs space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                {activeSubjectGroup && (
+                  <button
+                    onClick={() => {
+                      setSelectedSubjectKey(null);
+                      setFileSearchQuery('');
+                      setShowSearchBar(false);
+                    }}
+                    className="p-1.5 rounded-xl bg-background text-main hover:bg-[var(--primary-light)] hover:text-primary transition-colors cursor-pointer shrink-0"
+                    title="Back to Subjects"
+                  >
+                    <ArrowLeft size={16} />
+                  </button>
+                )}
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-extrabold text-main truncate">
+                    {activeSubjectGroup ? activeSubjectGroup.subjectName : 'Materials'}
+                  </h2>
+                  {activeSubjectGroup?.subjectCode && (
+                    <p className="text-[11px] font-semibold text-muted-text truncate">
+                      {activeSubjectGroup.subjectCode}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (showSearchBar) {
+                    if (activeSubjectGroup) setFileSearchQuery('');
+                    else setSearchQuery('');
+                    setShowSearchBar(false);
+                  } else {
+                    setShowSearchBar(true);
+                  }
+                }}
+                className={`p-2 rounded-xl border transition-colors cursor-pointer shrink-0 ${
+                  showSearchBar
+                    ? 'bg-[var(--primary-light)] text-primary border-primary/30'
+                    : 'bg-background text-sub border-border hover:text-main'
+                }`}
+                title={showSearchBar ? 'Close search' : 'Search'}
+              >
+                {showSearchBar ? <X size={16} /> : <Search size={16} />}
+              </button>
             </div>
 
-            {/* Search */}
-            <div className="relative w-full sm:w-64">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-text" />
-              <input
-                type="text"
-                placeholder="Search subject, title..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-border bg-[var(--background)]/50 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-[var(--primary-light)] focus:border-primary transition-all"
-              />
-            </div>
+            {showSearchBar && (
+              <div className="relative w-full">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-text" />
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder={activeSubjectGroup ? 'Search files, title, faculty...' : 'Search subject, title...'}
+                  value={activeSubjectGroup ? fileSearchQuery : searchQuery}
+                  onChange={(e) =>
+                    activeSubjectGroup ? setFileSearchQuery(e.target.value) : setSearchQuery(e.target.value)
+                  }
+                  className="w-full pl-9 pr-9 py-2 text-xs rounded-xl border border-border bg-[var(--background)]/50 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-[var(--primary-light)] focus:border-primary transition-all"
+                />
+                {(activeSubjectGroup ? fileSearchQuery : searchQuery).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => (activeSubjectGroup ? setFileSearchQuery('') : setSearchQuery(''))}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-text hover:text-main cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Content List */}
+          {/* Content Area */}
           {loadingClassWork ? (
             <div className="flex flex-col items-center justify-center p-16 bg-surface rounded-2xl border border-border">
               <Loader2 className="w-8 h-8 text-primary animate-spin mb-2" />
-              <p className="text-xs font-semibold text-muted-text">Loading academic content...</p>
+              <p className="text-xs font-semibold text-muted-text">Loading materials...</p>
             </div>
-          ) : filteredContent.length === 0 ? (
+          ) : activeSubjectGroup ? (
+            filteredSubjectFiles.length === 0 ? (
+              <div className="flex flex-col items-center justify-center p-14 bg-surface rounded-2xl border border-border text-center">
+                <div className="w-12 h-12 rounded-2xl bg-[var(--primary-light)] text-primary flex items-center justify-center mb-3">
+                  <FileText size={22} />
+                </div>
+                <h3 className="text-sm font-bold text-main">
+                  {fileSearchQuery.trim() ? 'No matching files found' : 'No materials uploaded yet'}
+                </h3>
+                <p className="text-xs text-muted-text mt-1 max-w-sm">
+                  {fileSearchQuery.trim()
+                    ? `No files matched "${fileSearchQuery.trim()}" in ${activeSubjectGroup.subjectName}.`
+                    : `No files have been uploaded for ${activeSubjectGroup.subjectName} yet.`}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {filteredSubjectFiles.map((item) => {
+                  const typeStyle = typeColors[item.type] || typeColors.note;
+                  const sizeKb = item.file_size ? Math.max(1, Math.round(Number(item.file_size) / 1024)) : null;
+                  return (
+                    <div
+                      key={item.id}
+                      className="bg-surface rounded-2xl border border-border p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide border ${typeStyle.bg} ${typeStyle.text} ${typeStyle.border}`}
+                          >
+                            {item.source === 'academic_portal' ? 'Material' : (typeLabels[item.type] || item.type)}
+                          </span>
+                          {sizeKb ? (
+                            <span className="text-[10px] font-semibold text-muted-text">
+                              {sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`}
+                            </span>
+                          ) : item.due_date ? (
+                            <span className="text-[10px] font-semibold text-muted-text flex items-center gap-1">
+                              <Calendar size={12} />
+                              Due: {new Date(item.due_date).toLocaleDateString()}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <h3 className="text-sm font-bold text-main leading-snug">{item.title}</h3>
+                        {item.faculty_name && (
+                          <p className="text-xs font-semibold text-primary mt-0.5">{item.faculty_name}</p>
+                        )}
+                        {item.description && (
+                          <p className="text-xs text-muted-text mt-2 line-clamp-3 leading-relaxed whitespace-pre-wrap">
+                            {item.description}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
+                        <span className="text-[10px] font-medium text-muted-text">
+                          Posted: {new Date(item.created_at).toLocaleDateString()}
+                        </span>
+                        {item.file_url ? (
+                          <div className="flex items-center gap-2">
+                            <a
+                              href={item.file_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-background border border-border text-main hover:bg-[var(--primary-light)] hover:text-primary text-xs font-bold transition-all"
+                            >
+                              <Eye size={13} />
+                              View
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadMaterial(item)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--primary-light)] text-primary hover:opacity-90 text-xs font-bold transition-all cursor-pointer"
+                            >
+                              <Download size={13} />
+                              Download
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-medium text-muted-text">No file attached</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          ) : subjectGroups.length === 0 ? (
             <div className="flex flex-col items-center justify-center p-16 bg-surface rounded-2xl border border-border text-center">
               <div className="w-14 h-14 rounded-2xl bg-[var(--primary-light)] text-primary flex items-center justify-center mb-3">
                 <BookOpen size={26} />
               </div>
-              <h3 className="text-base font-bold text-main">No content available</h3>
+              <h3 className="text-base font-bold text-main">No subjects or materials available</h3>
               <p className="text-xs text-muted-text mt-1 max-w-sm">
                 {searchQuery
-                  ? 'No materials matched your search criteria.'
-                  : 'Your faculty have not uploaded any study material for this section yet.'}
+                  ? 'No subjects or materials matched your search criteria.'
+                  : 'No subjects or study materials found for your section yet.'}
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {filteredContent.map((item) => {
-                const typeStyle = typeColors[item.type] || typeColors.note;
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {subjectGroups.map((group) => {
+                const count = group.items.length;
                 return (
-                  <div
-                    key={item.id}
-                    className="bg-surface rounded-2xl border border-border p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
+                  <button
+                    key={group.key}
+                    type="button"
+                    onClick={() => setSelectedSubjectKey(group.key)}
+                    className="text-left bg-surface rounded-2xl border border-border p-4 shadow-xs hover:shadow-md hover:border-primary/40 transition-all flex items-center justify-between gap-3 cursor-pointer"
                   >
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide border ${typeStyle.bg} ${typeStyle.text} ${typeStyle.border}`}
-                        >
-                          {typeLabels[item.type] || item.type}
-                        </span>
-                        {item.due_date && (
-                          <span className="text-[10px] font-semibold text-muted-text flex items-center gap-1">
-                            <Calendar size={12} />
-                            Due: {new Date(item.due_date).toLocaleDateString()}
-                          </span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                          count > 0
+                            ? 'bg-[var(--primary-light)] text-primary'
+                            : 'bg-background text-muted-text'
+                        }`}
+                      >
+                        <BookOpen size={18} />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-main truncate">{group.subjectName}</h3>
+                        {group.subjectCode && (
+                          <p className="text-[11px] font-semibold text-muted-text truncate mt-0.5">
+                            {group.subjectCode}
+                          </p>
                         )}
                       </div>
-
-                      <h3 className="text-sm font-bold text-main leading-snug">{item.title}</h3>
-                      {item.subject_name && (
-                        <p className="text-xs font-semibold text-primary mt-0.5">{item.subject_name}</p>
-                      )}
-                      {item.description && (
-                        <p className="text-xs text-muted-text mt-2 line-clamp-3 leading-relaxed whitespace-pre-wrap">
-                          {item.description}
-                        </p>
-                      )}
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
-                      <span className="text-[10px] font-medium text-muted-text">
-                        Posted: {new Date(item.created_at).toLocaleDateString()}
-                      </span>
-                      {item.file_url ? (
-                        <a
-                          href={item.file_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--primary-light)] text-primary hover:bg-[var(--primary-light)] text-xs font-bold transition-all"
-                        >
-                          <Download size={13} />
-                          Attachment
-                        </a>
-                      ) : (
-                        <span className="text-[11px] font-medium text-muted-text">No file attached</span>
-                      )}
-                    </div>
-                  </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                        count > 0
+                          ? 'bg-[var(--primary-light)] text-primary'
+                          : 'bg-background text-muted-text border border-border'
+                      }`}
+                    >
+                      {count} {count === 1 ? 'Material' : 'Materials'}
+                    </span>
+                  </button>
                 );
               })}
             </div>

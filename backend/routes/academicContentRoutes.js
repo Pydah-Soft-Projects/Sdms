@@ -4,6 +4,8 @@ const authMiddleware = require('../middleware/auth');
 const { attachUserScope, verifyPermission } = require('../middleware/rbac');
 const academicContentController = require('../controllers/academicContentController');
 
+router.get('/download', academicContentController.downloadMaterial);
+
 router.use(authMiddleware);
 router.use(attachUserScope);
 

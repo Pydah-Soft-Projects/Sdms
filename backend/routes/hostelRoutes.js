@@ -15,5 +15,8 @@ router.get('/announcements', verifyToken, hostelController.getHostelAnnouncement
 // Apply for hostel leave / outing gate pass
 router.post('/apply-leave', verifyToken, hostelController.applyLeave);
 
+// Resend parent OTP for pending OTP verification leave
+router.post('/resend-otp', verifyToken, hostelController.resendOTP);
+
 module.exports = router;
 

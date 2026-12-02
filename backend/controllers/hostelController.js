@@ -1,6 +1,44 @@
 const mongoose = require('mongoose');
+const QRCode = require('qrcode');
 const { masterPool } = require('../config/database');
 const { getHostelConnection } = require('../config/mongoConfig');
+const { sendHostelOtpSMS } = require('../services/hostelSmsService');
+
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+function getISTDayBounds(date = new Date()) {
+  const istNow = new Date(date.getTime() + IST_OFFSET_MS);
+  const y = istNow.getUTCFullYear();
+  const m = String(istNow.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(istNow.getUTCDate()).padStart(2, '0');
+  const startOfTodayIST = new Date(`${y}-${m}-${d}T00:00:00.000+05:30`);
+  const endOfTodayIST = new Date(`${y}-${m}-${d}T23:59:59.999+05:30`);
+  return { startOfTodayIST, endOfTodayIST };
+}
+
+async function autoExpireLeaves(db, studentId) {
+  if (!db || !studentId) return 0;
+  try {
+    const { startOfTodayIST } = getISTDayBounds();
+    const expirableStatuses = ['Pending', 'Pending OTP Verification', 'Warden Verified'];
+    const result = await db.collection('leaves').updateMany(
+      {
+        $or: [{ student: studentId }, { student: String(studentId) }],
+        status: { $in: expirableStatuses },
+        $or: [
+          { applicationType: 'Leave', endDate: { $lt: startOfTodayIST } },
+          { applicationType: 'Permission', permissionDate: { $lt: startOfTodayIST } },
+          { applicationType: 'Stay in Hostel', stayDate: { $lt: startOfTodayIST } }
+        ]
+      },
+      { $set: { status: 'Expired', updatedAt: new Date() } }
+    );
+    return result?.modifiedCount || 0;
+  } catch (err) {
+    console.warn('⚠️ [Hostel] Auto-expire leaves warning:', err.message);
+    return 0;
+  }
+}
 
 /**
  * Helper to ensure the hostel connection is ready and return the connection
@@ -218,7 +256,8 @@ exports.getMyHostelDetails = async (req, res) => {
       complaints,
       attendances,
       menus,
-      announcements
+      announcements,
+      rawLeaveTypes
     ] = await Promise.all([
       hostelId ? db.collection('hostels').findOne({
         _id: typeof hostelId === 'string' ? new mongoose.Types.ObjectId(hostelId) : hostelId
@@ -236,13 +275,16 @@ exports.getMyHostelDetails = async (req, res) => {
           { admissionNumber: { $in: identifiers } }
         ]
       }).sort({ paymentDate: -1, createdAt: -1 }).toArray() : [],
-      (userId || identifiers.length > 0) ? db.collection('leaves').find({
-        $or: [
-          ...(userId ? [{ student: userId }, { student: userId.toString() }] : []),
-          { admissionNumber: { $in: identifiers } },
-          { rollNumber: { $in: identifiers } }
-        ]
-      }).sort({ createdAt: -1 }).toArray() : [],
+      (userId || identifiers.length > 0) ? (async () => {
+        if (userId) await autoExpireLeaves(db, userId);
+        return db.collection('leaves').find({
+          $or: [
+            ...(userId ? [{ student: userId }, { student: userId.toString() }] : []),
+            { admissionNumber: { $in: identifiers } },
+            { rollNumber: { $in: identifiers } }
+          ]
+        }).sort({ createdAt: -1 }).toArray();
+      })() : [],
       userId ? db.collection('complaints').find({
         $or: [
           { student: userId },
@@ -287,7 +329,8 @@ exports.getMyHostelDetails = async (req, res) => {
 
         return resultList;
       })(),
-      db.collection('announcements').find({ isActive: true }).sort({ createdAt: -1 }).limit(10).toArray()
+      db.collection('announcements').find({ isActive: true }).sort({ createdAt: -1 }).limit(10).toArray(),
+      db.collection('leaves').distinct('applicationType').catch(() => [])
     ]);
 
     // Financial calculations
@@ -388,19 +431,70 @@ exports.getMyHostelDetails = async (req, res) => {
         status: p.status || 'success',
         notes: p.notes || ''
       })),
-      leaves: leaves.map(l => ({
-        id: l._id,
-        applicationType: l.applicationType || 'Leave',
-        startDate: l.startDate,
-        endDate: l.endDate,
-        gatePassDateTime: l.gatePassDateTime,
-        numberOfDays: l.numberOfDays || 1,
-        reason: l.reason || '',
-        status: l.status || 'Pending',
-        verificationStatus: l.verificationStatus || 'Pending',
-        parentPhone: l.parentPhone,
-        createdAt: l.createdAt
+      leaves: await Promise.all(leaves.map(async (l) => {
+        const statusLower = String(l.status || '').toLowerCase();
+        const isApproved = statusLower === 'approved' || statusLower === 'principal approved';
+        let qrCodeDataUrl = null;
+        let incomingQrDataUrl = null;
+        if (isApproved && l.applicationType !== 'Stay in Hostel') {
+          try {
+            qrCodeDataUrl = await QRCode.toDataURL(
+              JSON.stringify({ leaveId: String(l._id), studentId: String(l.student || ''), type: l.applicationType, mode: 'outgoing' }),
+              { width: 220, margin: 1 }
+            );
+            if (l.incomingQrGenerated) {
+              incomingQrDataUrl = await QRCode.toDataURL(
+                JSON.stringify({ leaveId: String(l._id), studentId: String(l.student || ''), type: l.applicationType, mode: 'incoming' }),
+                { width: 220, margin: 1 }
+              );
+            }
+          } catch {}
+        }
+        return {
+          id: l._id,
+          applicationType: l.applicationType || 'Leave',
+          startDate: l.startDate || null,
+          endDate: l.endDate || null,
+          permissionDate: l.permissionDate || null,
+          outTime: l.outTime || null,
+          inTime: l.inTime || null,
+          stayDate: l.stayDate || null,
+          gatePassDateTime: l.gatePassDateTime || null,
+          numberOfDays: l.numberOfDays || 1,
+          reason: l.reason || '',
+          status: l.status || 'Pending',
+          wardenRecommendation: l.wardenRecommendation || 'Pending',
+          principalDecision: l.principalDecision || 'Pending',
+          verificationStatus: l.verificationStatus || 'Not Verified',
+          parentPhone: l.parentPhone || '',
+          otpResendCount: l.otpResendCount || 0,
+          lastOtpResendAt: l.lastOtpResendAt || null,
+          visitCount: l.visitCount || 0,
+          maxVisits: l.maxVisits || 2,
+          visitLocked: Boolean(l.visitLocked),
+          outgoingVisitCount: l.outgoingVisitCount || 0,
+          incomingVisitCount: l.incomingVisitCount || 0,
+          incomingQrGenerated: Boolean(l.incomingQrGenerated),
+          incomingQrExpiresAt: l.incomingQrExpiresAt || null,
+          qrAvailableFrom: l.qrAvailableFrom || null,
+          qrCodeDataUrl,
+          incomingQrDataUrl,
+          createdAt: l.createdAt,
+          updatedAt: l.updatedAt || l.createdAt
+        };
       })),
+      leaveApplicationTypes: (() => {
+        const cleaned = Array.isArray(rawLeaveTypes)
+          ? rawLeaveTypes
+              .map((t) => {
+                const s = String(t || '').trim();
+                return s.toLowerCase() === 'permission' ? 'Outing' : s;
+              })
+              .filter(Boolean)
+          : [];
+        const unique = Array.from(new Set(cleaned));
+        return unique.length > 0 ? unique : ['Leave', 'Outing', 'Stay in Hostel'];
+      })(),
       complaints: complaints.map(c => ({
         id: c._id,
         category: c.category || 'General',
@@ -556,31 +650,60 @@ exports.getHostelAnnouncements = async (req, res) => {
 
 /**
  * POST /api/hostel/apply-leave
- * Allows a student to apply for hostel leave or outing gate pass
+ * Allows a student to apply for hostel Leave, Permission (day outing), or Stay in Hostel
+ * matching the HMS `leaves` MongoDB schema.
  */
 exports.applyLeave = async (req, res) => {
   try {
+    const rawType = String(req.body.applicationType || 'Leave').trim();
+    const applicationType =
+      rawType.toLowerCase() === 'outing' || rawType.toLowerCase() === 'permission'
+        ? 'Permission'
+        : rawType.toLowerCase() === 'stay in hostel' || rawType.toLowerCase() === 'stay'
+        ? 'Stay in Hostel'
+        : 'Leave';
+
     const {
-      applicationType = 'Leave',
       startDate,
       endDate,
+      permissionDate,
+      outTime,
+      inTime,
+      stayDate,
       gatePassDateTime,
       numberOfDays,
       reason,
       parentPhone
     } = req.body;
 
-    if (!startDate || !endDate) {
-      return res.status(400).json({
-        success: false,
-        message: 'Start date and end date are required.'
-      });
-    }
-
-    if (!reason || !reason.trim()) {
+    if (!reason || !String(reason).trim()) {
       return res.status(400).json({
         success: false,
         message: 'Reason for leave application is required.'
+      });
+    }
+
+    if (applicationType === 'Leave' && (!startDate || !endDate)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Start date and end date are required for Leave.'
+      });
+    }
+
+    if (applicationType === 'Permission') {
+      const pDate = permissionDate || startDate;
+      if (!pDate || !outTime || !inTime) {
+        return res.status(400).json({
+          success: false,
+          message: 'Permission date, out time, and in time are required for Permission.'
+        });
+      }
+    }
+
+    if (applicationType === 'Stay in Hostel' && !(stayDate || startDate)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Stay date is required for Stay in Hostel.'
       });
     }
 
@@ -624,38 +747,122 @@ exports.applyLeave = async (req, res) => {
       }
     }
 
-    const parsedStart = new Date(startDate);
-    const parsedEnd = new Date(endDate);
-    const diffDays = Math.max(1, Math.round((parsedEnd.getTime() - parsedStart.getTime()) / (1000 * 60 * 60 * 24)) + 1);
-    const finalDays = Number(numberOfDays) > 0 ? Number(numberOfDays) : diffDays;
+    if (!studentUser || !studentUser._id) {
+      return res.status(404).json({
+        success: false,
+        message: 'Hostel resident profile not found.'
+      });
+    }
+
+    const now = new Date();
+    const { startOfTodayIST, endOfTodayIST } = getISTDayBounds(now);
+
+    // Enforce 1 request per applicationType per IST day
+    const existingToday = await db.collection('leaves').findOne({
+      $or: [{ student: studentUser._id }, { student: String(studentUser._id) }],
+      applicationType,
+      createdAt: { $gte: startOfTodayIST, $lte: endOfTodayIST }
+    });
+    if (existingToday) {
+      return res.status(400).json({
+        success: false,
+        message: `You have already submitted a ${applicationType === 'Permission' ? 'Outing' : applicationType} request today. Only 1 request per type per day is allowed.`
+      });
+    }
+
+    const parentPermissionForOuting = studentUser.parentPermissionForOuting !== false;
+    const resolvedParentPhone = String(
+      parentPhone || studentUser.parentPhone || studentUser.motherPhone || ''
+    ).trim();
+
+    // Determine initial status & OTP per HMS specification
+    let initialStatus = 'Pending';
+    let generatedOtp = null;
+    if (applicationType === 'Leave') {
+      initialStatus = 'Pending OTP Verification';
+      generatedOtp = String(Math.floor(1000 + Math.random() * 9000));
+    } else if (applicationType === 'Permission') {
+      if (parentPermissionForOuting) {
+        initialStatus = 'Pending OTP Verification';
+        generatedOtp = String(Math.floor(1000 + Math.random() * 9000));
+      } else {
+        initialStatus = 'Pending Principal Approval';
+      }
+    }
 
     const newLeaveDoc = {
-      student: studentUser ? studentUser._id : null,
-      studentMasterId: studentUser?.studentMasterId || studentUser?._id || null,
-      admissionNumber: studentUser?.admissionNumber || req.user?.admission_number || (identifiers[0] || ''),
-      rollNumber: studentUser?.rollNumber || req.user?.roll_number || '',
-      studentName: studentUser?.name || req.user?.name || 'Student Resident',
-      roomNumber: studentUser?.roomNumber || 'Not Assigned',
-      hostelCode: studentUser?.hostelCode || (studentUser?.hostelId?.slice(0, 2)) || 'GH',
-      applicationType: applicationType || 'Leave',
-      startDate: parsedStart,
-      endDate: parsedEnd,
-      gatePassDateTime: gatePassDateTime ? new Date(gatePassDateTime) : parsedStart,
-      numberOfDays: finalDays,
+      student: studentUser._id,
+      applicationType,
       reason: String(reason).trim(),
-      status: 'Pending',
-      verificationStatus: 'Pending',
-      parentPhone: String(parentPhone || studentUser?.parentPhone || studentUser?.motherPhone || '').trim(),
-      createdAt: new Date(),
-      updatedAt: new Date()
+      status: initialStatus,
+      otpResendCount: 0,
+      wardenRecommendation: 'Pending',
+      principalDecision: 'Pending',
+      verificationStatus: 'Not Verified',
+      visitCount: 0,
+      maxVisits: 2,
+      visitLocked: false,
+      outgoingVisitCount: 0,
+      incomingVisitCount: 0,
+      incomingQrGenerated: false,
+      appliedOnBehalf: false,
+      visits: [],
+      createdAt: now,
+      updatedAt: now,
+      __v: 0
     };
+
+    if (applicationType === 'Leave') {
+      const parsedStart = new Date(`${String(startDate).slice(0, 10)}T00:00:00.000+05:30`);
+      const parsedEnd = new Date(`${String(endDate).slice(0, 10)}T00:00:00.000+05:30`);
+      const diffDays = Math.max(
+        1,
+        Math.round((parsedEnd.getTime() - parsedStart.getTime()) / (1000 * 60 * 60 * 24)) + 1
+      );
+      let parsedGatePass = null;
+      if (gatePassDateTime && String(gatePassDateTime).trim()) {
+        const gp = new Date(gatePassDateTime);
+        if (!isNaN(gp.getTime())) parsedGatePass = gp;
+      }
+      newLeaveDoc.startDate = parsedStart;
+      newLeaveDoc.endDate = parsedEnd;
+      newLeaveDoc.gatePassDateTime = parsedGatePass;
+      newLeaveDoc.numberOfDays = Number(numberOfDays) > 0 ? Number(numberOfDays) : diffDays;
+      newLeaveDoc.otpCode = generatedOtp;
+      newLeaveDoc.parentPhone = resolvedParentPhone;
+      newLeaveDoc.qrAvailableFrom = new Date(parsedStart.getTime() - 2 * 60 * 1000);
+    } else if (applicationType === 'Permission') {
+      const parsedPerm = new Date(`${String(permissionDate || startDate).slice(0, 10)}T00:00:00.000+05:30`);
+      newLeaveDoc.permissionDate = parsedPerm;
+      newLeaveDoc.outTime = String(outTime).trim();
+      newLeaveDoc.inTime = String(inTime).trim();
+      newLeaveDoc.numberOfDays = 1;
+      if (generatedOtp) newLeaveDoc.otpCode = generatedOtp;
+      newLeaveDoc.parentPhone = resolvedParentPhone;
+      newLeaveDoc.qrAvailableFrom = parsedPerm;
+    } else {
+      const parsedStay = new Date(`${String(stayDate || startDate).slice(0, 10)}T00:00:00.000+05:30`);
+      newLeaveDoc.stayDate = parsedStay;
+      newLeaveDoc.numberOfDays = Number(numberOfDays) > 0 ? Number(numberOfDays) : 1;
+      newLeaveDoc.qrAvailableFrom = null;
+    }
 
     const insertResult = await db.collection('leaves').insertOne(newLeaveDoc);
     newLeaveDoc.id = insertResult.insertedId;
 
+    // Trigger OTP SMS only when applicationType !== 'Stay in Hostel' && student.parentPermissionForOuting
+    if (applicationType !== 'Stay in Hostel' && parentPermissionForOuting && generatedOtp) {
+      await sendHostelOtpSMS({
+        phone: resolvedParentPhone,
+        otp: generatedOtp,
+        studentName: studentUser.name,
+        gender: studentUser.gender
+      });
+    }
+
     return res.status(201).json({
       success: true,
-      message: 'Leave application submitted successfully.',
+      message: `${applicationType === 'Permission' ? 'Outing' : applicationType} application submitted successfully.`,
       data: newLeaveDoc
     });
   } catch (error) {
@@ -663,6 +870,92 @@ exports.applyLeave = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to submit leave application: ' + error.message
+    });
+  }
+};
+
+/**
+ * POST /api/hostel/resend-otp
+ * Resends the existing 4-digit parent OTP for a leave still in 'Pending OTP Verification'
+ * Enforces a 5-minute cooldown from leave.createdAt.
+ */
+exports.resendOTP = async (req, res) => {
+  try {
+    const { leaveId } = req.body;
+    if (!leaveId) {
+      return res.status(400).json({ success: false, message: 'Leave ID is required.' });
+    }
+
+    const identifiers = await resolveStudentIdentifiers(req);
+    const hostelConn = await ensureHostelConnection();
+    if (!hostelConn || !hostelConn.db) {
+      return res.status(503).json({ success: false, message: 'Hostel database is not reachable.' });
+    }
+
+    const db = hostelConn.db;
+    const studentUser = identifiers.length > 0
+      ? await db.collection('users').findOne({
+          role: 'student',
+          $or: [{ admissionNumber: { $in: identifiers } }, { rollNumber: { $in: identifiers } }]
+        })
+      : null;
+
+    if (!studentUser || !studentUser._id) {
+      return res.status(404).json({ success: false, message: 'Hostel resident profile not found.' });
+    }
+
+    const leaveObjId = new mongoose.Types.ObjectId(String(leaveId));
+    const leaveDoc = await db.collection('leaves').findOne({
+      _id: leaveObjId,
+      $or: [{ student: studentUser._id }, { student: String(studentUser._id) }]
+    });
+
+    if (!leaveDoc) {
+      return res.status(404).json({ success: false, message: 'Leave request not found.' });
+    }
+
+    if (leaveDoc.status !== 'Pending OTP Verification') {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP can only be resent while status is Pending OTP Verification.'
+      });
+    }
+
+    const createdMs = new Date(leaveDoc.createdAt).getTime();
+    const cooldownMs = 5 * 60 * 1000;
+    const elapsedMs = Date.now() - createdMs;
+    if (elapsedMs < cooldownMs) {
+      const remainingSec = Math.ceil((cooldownMs - elapsedMs) / 1000);
+      const mins = Math.floor(remainingSec / 60);
+      const secs = remainingSec % 60;
+      return res.status(400).json({
+        success: false,
+        message: `Please wait ${mins}m ${secs}s before resending OTP.`
+      });
+    }
+
+    const now = new Date();
+    await db.collection('leaves').updateOne(
+      { _id: leaveObjId },
+      { $inc: { otpResendCount: 1 }, $set: { lastOtpResendAt: now, updatedAt: now } }
+    );
+
+    await sendHostelOtpSMS({
+      phone: leaveDoc.parentPhone || studentUser.parentPhone || studentUser.motherPhone,
+      otp: leaveDoc.otpCode,
+      studentName: studentUser.name,
+      gender: studentUser.gender
+    });
+
+    return res.json({
+      success: true,
+      message: 'OTP resent to registered parent mobile number.'
+    });
+  } catch (error) {
+    console.error('❌ Error resending hostel OTP:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to resend OTP: ' + error.message
     });
   }
 };

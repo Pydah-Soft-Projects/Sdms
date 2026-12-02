@@ -236,6 +236,7 @@ const resolveChannelId = (category, explicitChannel) => {
     if (cat.includes('exam') || cat.includes('result') || cat.includes('hall ticket')) return 'exams';
     if (cat.includes('assign') || cat.includes('homework') || cat.includes('academic') || cat.includes('syllabus')) return 'assignments';
     if (cat.includes('event') || cat.includes('workshop') || cat.includes('fest') || cat.includes('hackathon')) return 'events';
+    if (cat.includes('hostel') || cat.includes('leave') || cat.includes('outing')) return 'announcements';
     if (cat.includes('announc') || cat.includes('circular') || cat.includes('notice')) return 'announcements';
     return 'default';
 };

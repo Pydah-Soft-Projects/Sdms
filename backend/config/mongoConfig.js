@@ -88,7 +88,7 @@ const getHostelConnection = () => {
 };
 
 const getLibraryConnection = () => {
-  if (libraryConnection && libraryConnection.readyState === 1) {
+  if (libraryConnection && (libraryConnection.readyState === 1 || libraryConnection.readyState === 2)) {
     return libraryConnection;
   }
 

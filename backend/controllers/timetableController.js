@@ -69,6 +69,7 @@ async function fetchTimetableData({ branch_id, branch, year, semester, section, 
             const [facultyEntries] = await academicPool.query(
                 `SELECT 
                     e.*,
+                    COALESCE(NULLIF(TRIM(e.subject_name), ''), NULLIF(TRIM(e.custom_label), '')) as subject_name,
                     p.branch_id,
                     p.year_of_study,
                     p.semester_number,
@@ -172,6 +173,7 @@ async function fetchTimetableData({ branch_id, branch, year, semester, section, 
                 const [apRows] = await academicPool.query(
                     `SELECT 
                         e.*,
+                        COALESCE(NULLIF(TRIM(e.subject_name), ''), NULLIF(TRIM(e.custom_label), '')) as subject_name,
                         sl.display_name as faculty_name,
                         sl.display_name as teacher_name,
                         sl.display_name as faculty,

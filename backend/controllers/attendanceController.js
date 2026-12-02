@@ -4124,15 +4124,17 @@ exports.getStudentAttendanceHistory = async (req, res) => {
 
     let [historyRows] = await masterPool.query(
       `
-        SELECT attendance_date, status
+        SELECT attendance_date, status, holiday_reason
         FROM attendance_records
         WHERE student_id = ?
           AND attendance_date BETWEEN ? AND ?
         ORDER BY attendance_date ASC
       `,
       [studentId, formatDateKey(queryStartDate), todayKey]
-    );    // Fetch academic attendance and class sessions from Academic Portal DB (academic_portal)
-    // strictly scoped to the student's branch, semester, section, and year from master timetable
+    );
+
+    // Fetch academic period-wise attendance and class sessions from Academic Portal DB (academic_portal)
+    // strictly scoped to the student's college, branch, batch, semester, section, and year
     let dailyRawSessions = [];
     try {
       let resolvedBranchId = student.branch_id || null;
@@ -4146,10 +4148,13 @@ exports.getStudentAttendanceHistory = async (req, res) => {
         } catch (be) {}
       }
 
+      const resolvedCollegeId = student.college_id || null;
+      const studentBatch = student.batch ? String(student.batch).trim() : null;
       const studentSemester = student.current_semester || null;
-      const studentYear = student.current_year || null;
+      const studentYear = attendanceProgramYear || student.current_year || null;
       const studentSection = student.section ? String(student.section).trim() : null;
-      const queryStartStr = formatDateKey(queryStartDate);
+      const apBaseStart = semesterStartDate && semesterStartDate < queryStartDate ? semesterStartDate : queryStartDate;
+      const queryStartStr = formatDateKey(apBaseStart);
 
       const [apAttRows] = await academicPool.query(
         `
@@ -4161,12 +4166,20 @@ exports.getStudentAttendanceHistory = async (req, res) => {
             cs.end_time,
             cs.section_name,
             cs.branch_id,
+            cs.college_id,
+            cs.batch_label,
             COALESCE(p.semester_number, cs.semester_number) as semester_number,
-            COALESCE(p.year_of_study, cs.year_of_study) as year_of_study,
+            p.year_of_study as year_of_study,
+            p.batch as plan_batch,
             COALESCE(dta.new_subject_code, cs.subject_code) as subject_code,
             COALESCE(dta.new_subject_name, cs.subject_name) as subject_name,
             cs.room_label,
             cs.period_slot_id,
+            cs.timing_slot_id,
+            tts.slot_order,
+            tts.label as slot_label,
+            tts.slot_type,
+            sl.display_name as faculty_name,
             COALESCE(cs.student_ids, te.student_ids) as student_ids,
             cs.status as session_status,
             ap.id as attendance_post_id,
@@ -4176,6 +4189,8 @@ exports.getStudentAttendanceHistory = async (req, res) => {
           FROM ap_class_sessions cs
           LEFT JOIN ap_timetable_plans p ON p.id = cs.plan_id
           LEFT JOIN ap_timetable_entries te ON te.id = cs.timetable_entry_id
+          LEFT JOIN ap_timing_template_slots tts ON tts.id = cs.timing_slot_id
+          LEFT JOIN ap_staff_link sl ON sl.id = cs.faculty_staff_link_id
           LEFT JOIN ap_attendance_posts ap ON ap.class_session_id = cs.id
           LEFT JOIN ap_attendance_post_students aps ON (
             aps.attendance_post_id = ap.id
@@ -4190,44 +4205,54 @@ exports.getStudentAttendanceHistory = async (req, res) => {
             AND (dta.branch_id IS NULL OR dta.branch_id = cs.branch_id)
             AND (dta.semester IS NULL OR dta.semester = cs.semester_number)
           )
-          WHERE (
-            -- Either direct student post
-            aps.id IS NOT NULL
-            -- Or matching the student's scope in master timetable
-            OR (
-              (? IS NULL OR cs.branch_id = ? OR p.branch_id = ?)
-              AND (? IS NULL OR cs.semester_number = ? OR p.semester_number = ?)
-              AND (? IS NULL OR cs.section_name = ? OR p.section_name = ? OR cs.section_name IS NULL OR cs.section_name = '' OR cs.section_name = 'all')
-              AND (? IS NULL OR p.year_of_study = ? OR cs.year_of_study = ?)
+          WHERE (cs.status IS NULL OR cs.status != 'cancelled')
+            AND (tts.slot_type IS NULL OR tts.slot_type = 'CLASS')
+            AND (
+              -- Either direct student attendance post
+              aps.id IS NOT NULL
+              -- Or matching the student's scope in published timetable plans
+              OR (
+                (p.status IS NULL OR p.status = 'published')
+                AND (? IS NULL OR cs.college_id IS NULL OR p.college_id IS NULL OR cs.college_id = ? OR p.college_id = ?)
+                AND (? IS NULL OR cs.branch_id = ? OR p.branch_id = ?)
+                AND (? IS NULL OR p.batch IS NULL OR p.batch = '' OR p.batch = ?)
+                AND (? IS NULL OR cs.semester_number = ? OR p.semester_number = ?)
+                AND (? IS NULL OR cs.section_name = ? OR p.section_name = ? OR cs.section_name IS NULL OR cs.section_name = '' OR cs.section_name = 'all')
+                AND (? IS NULL OR p.year_of_study IS NULL OR p.year_of_study = ?)
+              )
             )
-          )
-          AND cs.session_date >= ?
-          AND cs.session_date <= ?
-          ORDER BY cs.session_date DESC, cs.start_time ASC, cs.id ASC
+            AND cs.session_date >= DATE_SUB(?, INTERVAL 1 DAY)
+            AND cs.session_date < DATE_ADD(?, INTERVAL 1 DAY)
+          ORDER BY cs.session_date DESC, tts.slot_order ASC, cs.start_time ASC, cs.id ASC
         `,
         [
           studentId,
           student.admission_number || '',
           student.pin_no || '',
+          resolvedCollegeId, resolvedCollegeId, resolvedCollegeId,
           resolvedBranchId, resolvedBranchId, resolvedBranchId,
+          studentBatch, studentBatch,
           studentSemester, studentSemester, studentSemester,
           studentSection, studentSection, studentSection,
-          studentYear, studentYear, studentYear,
+          studentYear, studentYear,
           queryStartStr,
           todayKey
         ]
       );
 
       if (apAttRows && apAttRows.length > 0) {
-        // Filter out any sessions where student_ids is defined for specific students, but doesn't include this student
+        // Filter out rows outside exact IST date range and sessions restricted to other student_ids
         const scopedSessions = apAttRows.filter(row => {
+          if (!row.attendance_date || row.attendance_date < queryStartStr || row.attendance_date > todayKey) {
+            return false;
+          }
           if (!row.student_ids) return true;
           try {
             const sids = typeof row.student_ids === 'string' ? JSON.parse(row.student_ids) : row.student_ids;
             if (Array.isArray(sids) && sids.length > 0) {
-              return sids.some(sid => 
-                sid == studentId || 
-                (student.admission_number && sid == student.admission_number) || 
+              return sids.some(sid =>
+                sid == studentId ||
+                (student.admission_number && sid == student.admission_number) ||
                 (student.pin_no && sid == student.pin_no)
               );
             }
@@ -4235,24 +4260,46 @@ exports.getStudentAttendanceHistory = async (req, res) => {
           return true;
         });
 
-        dailyRawSessions = scopedSessions;
-
-        const existingKeys = new Set(historyRows.map(r => `${formatDateKey(new Date(r.attendance_date))}_${r.status}`));
-        dailyRawSessions.forEach(apRow => {
-          if (apRow.attendance_date && (apRow.student_status === 'present' || apRow.student_status === 'absent')) {
-            const normalizedStatus = apRow.student_status === 'present' ? 'present' : 'absent';
-            const key = `${apRow.attendance_date}_${normalizedStatus}`;
-            if (!existingKeys.has(key)) {
-              existingKeys.add(key);
-              historyRows.push({
-                attendance_date: apRow.attendance_date,
-                status: normalizedStatus,
-                subject_code: apRow.subject_code,
-                subject_name: apRow.subject_name
-              });
-            }
+        // Infer student's preferred batch_label (e.g., Batch 1 vs Batch 2) from their posted sessions
+        const batchCounts = new Map();
+        scopedSessions.forEach(r => {
+          if (r.student_post_id && r.batch_label) {
+            batchCounts.set(r.batch_label, (batchCounts.get(r.batch_label) || 0) + 1);
           }
         });
+        let preferredBatch = null;
+        let maxBatchCount = 0;
+        for (const [bLabel, cnt] of batchCounts.entries()) {
+          if (cnt > maxBatchCount) {
+            maxBatchCount = cnt;
+            preferredBatch = bLabel;
+          }
+        }
+
+        // Deduplicate combined/parallel batch sessions sharing the same period slot on a given date
+        const dedupedByDateSlot = new Map();
+        scopedSessions.forEach(row => {
+          const slotKey = row.slot_order
+            ? `ord_${row.slot_order}`
+            : row.start_time
+              ? `time_${String(row.start_time).slice(0, 5)}`
+              : `sess_${row.session_pk}`;
+          const key = `${row.attendance_date}__${slotKey}`;
+
+          let score = 0;
+          if (row.student_status === 'present' || row.student_status === 'od') score += 100;
+          else if (row.student_status === 'absent' || row.student_status === 'leave') score += 50;
+          if (row.student_post_id) score += 20;
+          if (preferredBatch && row.batch_label === preferredBatch) score += 10;
+          if (resolvedBranchId && row.branch_id === resolvedBranchId) score += 5;
+
+          const existing = dedupedByDateSlot.get(key);
+          if (!existing || score > existing.score) {
+            dedupedByDateSlot.set(key, { row, score });
+          }
+        });
+
+        dailyRawSessions = Array.from(dedupedByDateSlot.values()).map(item => item.row);
       }
     } catch (apErr) {
       console.warn('Academic Portal DB student attendance fetch notice:', apErr.message);
@@ -4289,6 +4336,7 @@ exports.getStudentAttendanceHistory = async (req, res) => {
 
     // Calculate attendance percentage based on semester dates
     let semesterAttendance = null;
+    let resolvedSemesterHolidayInfo = { dates: new Set(), details: new Map() };
     if (semesterStartDate && semesterEndDate) {
       const semesterRows = historyRows.filter(
         (row) => {
@@ -4305,6 +4353,7 @@ exports.getStudentAttendanceHistory = async (req, res) => {
       } catch (error) {
         console.warn('Failed to fetch semester holiday range:', error.message || error);
       }
+      resolvedSemesterHolidayInfo = semesterHolidayInfo;
 
       const semesterSeries = buildStudentSeries(
         semesterRows,
@@ -4365,6 +4414,7 @@ exports.getStudentAttendanceHistory = async (req, res) => {
       } catch (error) {
         console.warn('Failed to fetch fallback holiday range:', error.message || error);
       }
+      resolvedSemesterHolidayInfo = fallbackHolidayInfo;
 
       const fallbackSeries = buildStudentSeries(
         fallbackRows,
@@ -4427,8 +4477,12 @@ exports.getStudentAttendanceHistory = async (req, res) => {
 
       day.sessions.push({
         id: row.student_post_id || row.session_pk || `sess_${dateKey}_${row.start_time}`,
+        periodNumber: null,
+        slotOrder: row.slot_order || null,
+        slotLabel: row.slot_label || null,
         subjectCode: row.subject_code || '-',
         subjectName: row.subject_name || 'Class Session',
+        facultyName: row.faculty_name || null,
         startTime: row.start_time || null,
         endTime: row.end_time || null,
         status: isPresent ? 'present' : (isAbsent ? 'absent' : 'not_posted'),
@@ -4501,6 +4555,140 @@ exports.getStudentAttendanceHistory = async (req, res) => {
       }
     };
 
+    // Build Period-Wise Attendance (Academic Portal 7-hour rule)
+    // Rule:
+    //  - If at least 1 period is marked absent -> whole day is 'absent'
+    //  - Else if all 7 hours are marked present (no absent) -> whole day is 'present'
+    //  - Else if non-holiday with >=1 present (<7) or pending periods -> whole day is 'pending'
+    //  - Holiday with no attendance -> 'holiday'
+    const allHolidayDates = new Set([
+      ...(holidayRangeInfo?.dates || []),
+      ...(resolvedSemesterHolidayInfo?.dates || [])
+    ]);
+    const allHolidayDetails = new Map([
+      ...(holidayRangeInfo?.details || []),
+      ...(resolvedSemesterHolidayInfo?.details || [])
+    ]);
+
+    const hasAcademicSessions = dailyRawSessions.length > 0;
+    const periodRecordsMap = new Map();
+    if (hasAcademicSessions) {
+      dailyRecords.forEach((rec) => {
+        const sortedSessions = [...(rec.sessions || [])].sort((a, b) => {
+          if (a.slotOrder && b.slotOrder) return a.slotOrder - b.slotOrder;
+          return String(a.startTime || '').localeCompare(String(b.startTime || ''));
+        });
+
+        const hours = [];
+        for (let i = 0; i < Math.max(7, sortedSessions.length); i++) {
+          const s = sortedSessions[i];
+          if (s) {
+            hours.push({
+              id: s.id,
+              periodNumber: i + 1,
+              slotLabel: s.slotLabel || `H${i + 1}`,
+              subjectCode: s.subjectCode || '-',
+              subjectName: s.subjectName || 'Class Session',
+              facultyName: s.facultyName || null,
+              startTime: s.startTime || null,
+              endTime: s.endTime || null,
+              roomLabel: s.roomLabel || null,
+              status: s.status === 'present' ? 'present' : (s.status === 'absent' ? 'absent' : 'pending'),
+              remarks: s.remarks || null
+            });
+          } else {
+            hours.push({
+              id: `placeholder_${rec.date}_${i + 1}`,
+              periodNumber: i + 1,
+              slotLabel: `H${i + 1}`,
+              subjectCode: '—',
+              subjectName: 'Period Not Posted',
+              facultyName: null,
+              startTime: null,
+              endTime: null,
+              roomLabel: null,
+              status: 'pending',
+              remarks: null
+            });
+          }
+        }
+
+        const presentCount = hours.filter((h) => h.status === 'present').length;
+        const absentCount = hours.filter((h) => h.status === 'absent').length;
+        const pendingCount = hours.filter((h) => h.status === 'pending').length;
+        const isHol = allHolidayDates.has(rec.date) && presentCount === 0 && absentCount === 0;
+        const holObj = allHolidayDetails.get(rec.date) || null;
+
+        let periodDayStatus = 'pending';
+        if (isHol) {
+          periodDayStatus = 'holiday';
+        } else if (absentCount > 0) {
+          periodDayStatus = 'absent';
+        } else if (presentCount >= 7) {
+          periodDayStatus = 'present';
+        } else {
+          periodDayStatus = 'pending';
+        }
+
+        periodRecordsMap.set(rec.date, {
+          date: rec.date,
+          dayStatus: periodDayStatus,
+          totalHours: hours.length,
+          presentCount,
+          absentCount,
+          pendingCount,
+          isHoliday: isHol,
+          holidayReason: holObj ? (holObj.title || holObj.localName || holObj.name || 'Holiday') : null,
+          hours
+        });
+      });
+    }
+
+    const periodRecords = Array.from(periodRecordsMap.values()).sort((a, b) => b.date.localeCompare(a.date));
+
+    const computePeriodRangeTotals = (startStr, endStr) => {
+      const counts = { present: 0, absent: 0, pending: 0, holidays: 0, workingDays: 0, percentage: 0 };
+      periodRecords.forEach((rec) => {
+        if (rec.date < startStr || rec.date > endStr) return;
+        if (rec.dayStatus === 'holiday') counts.holidays++;
+        else if (rec.dayStatus === 'present') counts.present++;
+        else if (rec.dayStatus === 'absent') counts.absent++;
+        else counts.pending++;
+      });
+      // Include holiday dates from series if no academic sessions existed on those dates
+      allHolidayDates.forEach((hDate) => {
+        if (hDate >= startStr && hDate <= endStr && !periodRecordsMap.has(hDate)) {
+          counts.holidays++;
+        }
+      });
+      counts.workingDays = counts.present + counts.absent;
+      counts.percentage = counts.workingDays > 0 ? Number(((counts.present / counts.workingDays) * 100).toFixed(1)) : 0;
+      return counts;
+    };
+
+    const semStartKey = semesterAttendance?.startDate || formatDateKey(queryStartDate);
+    const semEndKey = semesterAttendance?.endDate && semesterAttendance.endDate < todayKey ? semesterAttendance.endDate : todayKey;
+
+    const periodWiseData = {
+      requiredHoursForPresent: 7,
+      records: periodRecords,
+      weekly: {
+        startDate: formatDateKey(weekStart),
+        endDate: formatDateKey(weekEnd),
+        totals: computePeriodRangeTotals(formatDateKey(weekStart), formatDateKey(weekEnd))
+      },
+      monthly: {
+        startDate: formatDateKey(monthStart),
+        endDate: todayKey,
+        totals: computePeriodRangeTotals(formatDateKey(monthStart), todayKey)
+      },
+      semester: {
+        startDate: semStartKey,
+        endDate: semEndKey,
+        totals: computePeriodRangeTotals(semStartKey, semEndKey)
+      }
+    };
+
     res.json({
       success: true,
       data: {
@@ -4518,6 +4706,7 @@ exports.getStudentAttendanceHistory = async (req, res) => {
           attendanceStartDate
         },
         daily: dailyData,
+        periodWise: periodWiseData,
         weekly: {
           startDate: formatDateKey(weekStart),
           endDate: formatDateKey(weekEnd),

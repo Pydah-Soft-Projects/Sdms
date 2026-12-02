@@ -42,7 +42,32 @@ const downloadLogo = async () => {
   });
 };
 
+/**
+ * Compute present short academic year (e.g. "2026-27") using the June-May cycle.
+ */
+const getPresentShortAcademicYear = (refDate = new Date()) => {
+  const month = refDate.getMonth() + 1;
+  const year = refDate.getFullYear();
+  const startYear = month >= 6 ? year : year - 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, '0');
+  return `${startYear}-${endShort}`;
+};
+
+/**
+ * Replace any saved academic year suffix on PYDE/STUDCCF/<year> with the present academic year at print/preview time.
+ */
+const applyPresentAcademicYearToCode = (text) => {
+  if (!text) return '';
+  const presentYear = getPresentShortAcademicYear();
+  return String(text).replace(
+    /\b(PYDE\/STUDCCF\/)\d{4}-\d{2,4}\b/gi,
+    `$1${presentYear}`
+  );
+};
+
 module.exports = {
     downloadLogo,
-    LOGO_URL
+    LOGO_URL,
+    getPresentShortAcademicYear,
+    applyPresentAcademicYearToCode
 };

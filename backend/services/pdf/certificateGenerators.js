@@ -2,7 +2,7 @@ const PDFDocument = require("pdfkit");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const { downloadLogo } = require("./utils");
+const { downloadLogo, applyPresentAcademicYearToCode } = require("./utils");
 
 // Helper to draw a centered line composed of multiple segments (Used in Study Cert)
 const drawCenteredLine = (doc, y, segments, pageWidth) => {
@@ -821,10 +821,11 @@ const generateDynamicCertificate = async (
   // Helper to resolve variables
   const replaceVariables = (text) => {
     if (!text) return "";
-    return text.replace(/{{(.*?)}}/g, (match, p1) => {
+    const resolved = text.replace(/{{(.*?)}}/g, (match, p1) => {
       const key = p1.trim();
       return data[key] !== undefined ? data[key] : match;
     });
+    return applyPresentAcademicYearToCode(resolved);
   };
 
   // Render Elements

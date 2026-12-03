@@ -1307,7 +1307,7 @@ const generateTemplatedCertificate = async (
       if (sm) sz = Math.min(Math.max(parseInt(sm[1], 10), 7), 28);
       const isB = /\[(b|bold)\]/i.test(l);
       const fn = isB ? "Helvetica-Bold" : "Helvetica";
-      const clean = l.replace(/\[\/?(?:b|bold|size:\d+|color:[^\]]+|font:[^\]]+|center|left|right|justify)\]/gi, "");
+      const clean = l.replace(/\[\/?(?:b|bold|i|italic|u|underline|s|strike|sub|sup|size:\d+|color:[^\]]+|font:[^\]]+|highlight:[^\]]+|center|left|right|justify)\]/gi, "");
       estimatedTotalHeight += doc.font(fn).fontSize(sz).heightOfString(clean, {
         width: contentWidth,
         align: "left",
@@ -1547,40 +1547,94 @@ const generateTemplatedCertificate = async (
         return;
       }
 
-      // 5.6 Support inline styles: [b]...[/b], [bold]...[/bold], [size:X]...[/size], [color:#hex]...[/color]
-      let lineFont = "Helvetica";
-      let lineFontSize = fontSize;
-      let lineColor = "#000000";
-
-      const boldMatch = cleanLine.match(/\[(b|bold)\]([\s\S]*?)\[\/\1\]/i);
-      if (boldMatch) {
-        lineFont = "Helvetica-Bold";
-        cleanLine = boldMatch[2];
-      }
-
-      const fontMatch = cleanLine.match(/\[font:([^\]]+)\]([\s\S]*?)\[\/font\]/i);
-      if (fontMatch) {
-        const fName = fontMatch[1].toLowerCase();
-        if (fName.includes("times")) {
-          lineFont = boldMatch ? "Times-Bold" : "Times-Roman";
-        } else if (fName.includes("courier")) {
-          lineFont = boldMatch ? "Courier-Bold" : "Courier";
+      // 5.6 Parse inline rich-text BBCode ([b], [i], [u], [s], [size:X], [color:...], [font:...]) into styled segments
+      const resolvePdfFontName = (family, bold, italic) => {
+        const f = String(family || "").toLowerCase();
+        if (f.includes("times")) {
+          if (bold && italic) return "Times-BoldItalic";
+          if (bold) return "Times-Bold";
+          if (italic) return "Times-Italic";
+          return "Times-Roman";
         }
-        cleanLine = fontMatch[2];
-      }
-      cleanLine = cleanLine.replace(/\[\/?font(?::[^\]]+)?\]/gi, "");
+        if (f.includes("courier")) {
+          if (bold && italic) return "Courier-BoldOblique";
+          if (bold) return "Courier-Bold";
+          if (italic) return "Courier-Oblique";
+          return "Courier";
+        }
+        if (bold && italic) return "Helvetica-BoldOblique";
+        if (bold) return "Helvetica-Bold";
+        if (italic) return "Helvetica-Oblique";
+        return "Helvetica";
+      };
 
-      const sizeMatch = cleanLine.match(/\[size:(\d+)\]([\s\S]*?)\[\/size\]/i);
-      if (sizeMatch) {
-        lineFontSize = Math.min(Math.max(parseInt(sizeMatch[1], 10), 7), 28);
-        cleanLine = sizeMatch[2];
-      }
+      const sanitizePdfColor = (col) => {
+        const c = String(col || "").trim();
+        if (!c || /var\(|transparent|inherit|initial/i.test(c)) return "#000000";
+        return c;
+      };
 
-      const colorMatch = cleanLine.match(/\[color:([^\]]+)\]([\s\S]*?)\[\/color\]/i);
-      if (colorMatch) {
-        lineColor = colorMatch[1];
-        cleanLine = colorMatch[2];
-      }
+      const parseInlineSegments = (input) => {
+        const tagRegex = /\[(\/?)(b|bold|i|italic|u|underline|s|strike|size(?::\d+(?:\.\d+)?)?|color(?::[^\]]+)?|font(?::[^\]]+)?)\]/gi;
+        const baseFont = template.font_family || "Helvetica";
+        const stateStack = [{
+          bold: false,
+          italic: false,
+          underline: false,
+          strike: false,
+          size: fontSize,
+          color: "#000000",
+          fontFamily: baseFont,
+        }];
+        const segments = [];
+        let lastIdx = 0;
+        let match;
+
+        while ((match = tagRegex.exec(input)) !== null) {
+          if (match.index > lastIdx) {
+            const textChunk = input.slice(lastIdx, match.index);
+            if (textChunk) {
+              segments.push({ text: textChunk, ...stateStack[stateStack.length - 1] });
+            }
+          }
+          const isClose = match[1] === "/";
+          const tagBody = match[2];
+          const tagLower = tagBody.toLowerCase();
+
+          if (isClose) {
+            if (stateStack.length > 1) stateStack.pop();
+          } else {
+            const nextState = { ...stateStack[stateStack.length - 1] };
+            if (tagLower === "b" || tagLower === "bold") nextState.bold = true;
+            else if (tagLower === "i" || tagLower === "italic") nextState.italic = true;
+            else if (tagLower === "u" || tagLower === "underline") nextState.underline = true;
+            else if (tagLower === "s" || tagLower === "strike") nextState.strike = true;
+            else if (tagLower.startsWith("size:")) {
+              const parsed = Math.round(parseFloat(tagBody.slice(5)));
+              if (!isNaN(parsed)) nextState.size = Math.min(Math.max(parsed, 7), 36);
+            } else if (tagLower.startsWith("color:")) {
+              nextState.color = sanitizePdfColor(tagBody.slice(6));
+            } else if (tagLower.startsWith("font:")) {
+              nextState.fontFamily = tagBody.slice(5);
+            }
+            stateStack.push(nextState);
+          }
+          lastIdx = tagRegex.lastIndex;
+        }
+
+        if (lastIdx < input.length) {
+          const tail = input.slice(lastIdx);
+          if (tail) segments.push({ text: tail, ...stateStack[stateStack.length - 1] });
+        }
+
+        // Strip any stray unsupported formatting tokens left over inside segment text
+        return segments
+          .map((seg) => ({
+            ...seg,
+            text: seg.text.replace(/\[\/?(?:highlight(?::[^\]]+)?|sub|sup)\]/gi, ""),
+          }))
+          .filter((seg) => seg.text.length > 0);
+      };
 
       // Normalize blanks for right/center alignments so PDFKit never overlaps continued segments on the right edge
       const normalizeForMeasureAndRender = (text, align) => {
@@ -1590,50 +1644,62 @@ const generateTemplatedCertificate = async (
         return text;
       };
 
-      // Helper function to render text containing blanks (underscores) as invisible gaps without collapsing spacing
-      const renderFormattedText = (textToRender, posX, posY, textWidth, textAlign) => {
-        const normalized = normalizeForMeasureAndRender(textToRender, textAlign);
-        if (/_{2,}/.test(normalized)) {
-          const parts = normalized.split(/(_{2,})/g).filter(Boolean);
-          for (let i = 0; i < parts.length; i++) {
-            const part = parts[i];
-            const isBlank = /^_{2,}$/.test(part);
-            const isLast = (i === parts.length - 1);
-
-            doc
-              .font(lineFont)
-              .fontSize(lineFontSize)
-              .fillColor(isBlank ? "#ffffff" : lineColor);
-
-            if (i === 0) {
-              doc.text(part, posX, posY, {
-                width: textWidth,
-                align: textAlign,
-                lineGap: lineGap,
-                continued: !isLast,
+      // Render rich-text segments (supporting underline, bold, italic, strike, inline sizes, colors, and invisible blanks)
+      const renderFormattedText = (rawTaggedLine, posX, posY, textWidth, textAlign) => {
+        const rawSegments = parseInlineSegments(rawTaggedLine);
+        const flatParts = [];
+        rawSegments.forEach((seg) => {
+          const normalized = normalizeForMeasureAndRender(seg.text, textAlign);
+          if (/_{2,}/.test(normalized)) {
+            normalized.split(/(_{2,})/g).filter(Boolean).forEach((part) => {
+              const isBlank = /^_{2,}$/.test(part);
+              flatParts.push({
+                ...seg,
+                text: part,
+                isBlank,
+                underline: isBlank ? false : seg.underline,
+                strike: isBlank ? false : seg.strike,
+                color: isBlank ? "#ffffff" : seg.color,
               });
-            } else {
-              doc.text(part, {
-                lineGap: lineGap,
-                continued: !isLast,
-              });
-            }
+            });
+          } else {
+            flatParts.push({ ...seg, text: normalized, isBlank: false });
           }
-        } else {
+        });
+
+        if (flatParts.length === 0) return;
+
+        for (let i = 0; i < flatParts.length; i++) {
+          const part = flatParts[i];
+          const isLast = i === flatParts.length - 1;
+          const pdfFont = resolvePdfFontName(part.fontFamily, part.bold, part.italic);
+
           doc
-            .font(lineFont)
-            .fontSize(lineFontSize)
-            .fillColor(lineColor)
-            .text(normalized, posX, posY, {
+            .font(pdfFont)
+            .fontSize(part.size)
+            .fillColor(part.color);
+
+          const textOpts = {
+            lineGap: lineGap,
+            underline: part.underline,
+            strike: part.strike,
+            continued: !isLast,
+          };
+
+          if (i === 0) {
+            doc.text(part.text, posX, posY, {
+              ...textOpts,
               width: textWidth,
               align: textAlign,
-              lineGap: lineGap,
             });
+          } else {
+            doc.text(part.text, textOpts);
+          }
         }
       };
 
       // 5.8 Dual-alignment support: text on left, date on right on the same line
-      const dualMatch = cleanLine.match(
+      const dualMatch = plainText.match(
         /^(.*?)(?:[\s\t]+)(Date\s*:?\s*.*|\d{1,2}[\.\/\-]\d{1,2}[\.\/\-]\d{2,4}|@(?:current_date|date))$/i,
       );
       if (
@@ -1644,9 +1710,13 @@ const generateTemplatedCertificate = async (
       ) {
         const leftPart = dualMatch[1].trim();
         const rightPart = dualMatch[2].trim();
+        const segs = parseInlineSegments(cleanLine);
+        const maxSz = segs.reduce((m, s) => Math.max(m, s.size), fontSize);
+        const anyBold = segs.some((s) => s.bold);
+        const measureFont = resolvePdfFontName(template.font_family, anyBold, false);
         const lh = Math.max(
-          doc.font(lineFont).fontSize(lineFontSize).heightOfString(leftPart, { width: contentWidth / 2 }),
-          doc.font(lineFont).fontSize(lineFontSize).heightOfString(rightPart, { width: contentWidth / 2 }),
+          doc.font(measureFont).fontSize(maxSz).heightOfString(leftPart, { width: contentWidth / 2 }),
+          doc.font(measureFont).fontSize(maxSz).heightOfString(rightPart, { width: contentWidth / 2 }),
         );
         if (y + lh > maxContentY) {
           doc.addPage({
@@ -1661,10 +1731,18 @@ const generateTemplatedCertificate = async (
         return;
       }
 
-      // 6. Check space to prevent overflow / truncation
-      const measuredLine = normalizeForMeasureAndRender(cleanLine, lineAlignment);
+      // 6. Measure line height using max inline size & stripped plain text
+      const lineSegs = parseInlineSegments(cleanLine);
+      const maxLineFontSize = lineSegs.reduce((m, s) => Math.max(m, s.size), fontSize);
+      const anyLineBold = lineSegs.some((s) => s.bold);
+      const anyLineItalic = lineSegs.some((s) => s.italic);
+      const measureFont = resolvePdfFontName(template.font_family, anyLineBold, anyLineItalic);
+      const plainForMeasure = normalizeForMeasureAndRender(
+        lineSegs.map((s) => s.text).join("") || plainText,
+        lineAlignment,
+      );
       const lineHeight =
-        doc.font(lineFont).fontSize(lineFontSize).heightOfString(measuredLine, {
+        doc.font(measureFont).fontSize(maxLineFontSize).heightOfString(plainForMeasure, {
           width: contentWidth,
           align: lineAlignment,
           lineGap: lineGap,
@@ -1675,7 +1753,7 @@ const generateTemplatedCertificate = async (
         y = paddingTop + 10;
       }
 
-      // 7. Render clean, perfectly aligned text
+      // 7. Render clean, perfectly aligned rich text
       renderFormattedText(cleanLine, paddingLeft, y, contentWidth, lineAlignment);
 
       y += lineHeight;

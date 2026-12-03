@@ -1301,16 +1301,11 @@ const AddServiceWizard = () => {
       // 3. Round float font sizes to integers
       out = out.replace(/\[size:(\d+(?:\.\d+)?)\]/gi, (m, s) => `[size:${Math.round(parseFloat(s))}]`);
 
-      // 4. Strip unsupported tags that PDFKit cannot render
-      out = out.replace(/\[font:[^\]]+\]([\s\S]*?)\[\/font\]/gi, "$1");
-      out = out.replace(/\[\/?font(?::[^\]]+)?\]/gi, "");
+      // 4. Strip only tags unsupported in PDFKit ([highlight], [sub], [sup]); keep [u], [i], [s], [font], [b], [size], [color]
       out = out.replace(/\[highlight:[^\]]+\]([\s\S]*?)\[\/highlight\]/gi, "$1");
       out = out.replace(/\[\/?highlight(?::[^\]]+)?\]/gi, "");
-      out = out.replace(/\[(?:i|italic)\]([\s\S]*?)\[\/(?:i|italic)\]/gi, "$1");
-      out = out.replace(/\[(?:u|underline)\]([\s\S]*?)\[\/(?:u|underline)\]/gi, "$1");
-      out = out.replace(/\[(?:s|strike)\]([\s\S]*?)\[\/(?:s|strike)\]/gi, "$1");
       out = out.replace(/\[(?:sub|sup)\]([\s\S]*?)\[\/(?:sub|sup)\]/gi, "$1");
-      out = out.replace(/\[\/?(?:i|italic|u|underline|s|strike|sub|sup)\]/gi, "");
+      out = out.replace(/\[\/?(?:sub|sup)\]/gi, "");
 
       // 4.5 Unescape HTML entities so PDFKit and previews receive clean text instead of raw &nbsp; or &amp;
       out = out
@@ -1321,7 +1316,7 @@ const AddServiceWizard = () => {
         .replace(/&quot;/gi, '"')
         .replace(/&#39;/gi, "'");
 
-      // 5. Clean up each line: prevent PDFKit line truncation from inline [b], [size], [color]
+      // 5. Normalize alignment tags per line while keeping inline [b], [i], [u], [s], [size:N], [color], [font] intact for rich PDF rendering
       const lines = out.split("\n");
       const cleanedLines = lines.map((line) => {
         let l = line.trim();
@@ -1348,73 +1343,8 @@ const AddServiceWizard = () => {
           l = l.replace(/\[\/?left\]/gi, "");
         }
 
-        // Check if bold, size, color wrap the entire line
-        let isBold = false;
-        let sizeVal = null;
-        let colorVal = null;
-
-        // Unpack wrapping tags iteratively (keep outermost size if nested)
-        let changed = true;
-        while (changed) {
-          changed = false;
-          l = l.trim();
-          const bMatch = l.match(/^\[(?:b|bold)\]([\s\S]*?)\[\/(?:b|bold)\]$/i);
-          if (bMatch) {
-            isBold = true;
-            l = bMatch[1].trim();
-            changed = true;
-            continue;
-          }
-          const sMatch = l.match(/^\[size:(\d+)\]([\s\S]*?)\[\/size\]$/i);
-          if (sMatch) {
-            if (!sizeVal) sizeVal = sMatch[1];
-            l = sMatch[2].trim();
-            changed = true;
-            continue;
-          }
-          const cMatch = l.match(/^\[color:([^\]]+)\]([\s\S]*?)\[\/color\]$/i);
-          if (cMatch) {
-            if (!colorVal) colorVal = cMatch[1];
-            l = cMatch[2].trim();
-            changed = true;
-            continue;
-          }
-        }
-
-        // Preserve font size if [size:N] wraps the substantive text alongside inline [b]/[color] or stray spaces/punctuation
-        if (!sizeVal) {
-          const inlineSizeMatches = [...l.matchAll(/\[size:(\d+)\]([\s\S]*?)\[\/size\]/gi)];
-          if (inlineSizeMatches.length > 0) {
-            const outsideSizeText = l
-              .replace(/\[size:\d+\][\s\S]*?\[\/size\]/gi, "")
-              .replace(/\[\/?(?:b|bold|color(?::[^\]]+)?)\]/gi, "")
-              .replace(/[\s.,:;!?-]+/g, "");
-            if (outsideSizeText.length === 0) {
-              sizeVal = inlineSizeMatches[0][1];
-            }
-          }
-        }
-
-        // Any remaining inline tags inside the line should be unwrapped to plain text
-        // so backend PDFKit doesn't truncate the entire line to just that word!
-        l = l.replace(/\[(?:b|bold)\]([\s\S]*?)\[\/(?:b|bold)\]/gi, "$1");
-        l = l.replace(/\[size:\d+\]([\s\S]*?)\[\/size\]/gi, "$1");
-        l = l.replace(/\[color:[^\]]+\]([\s\S]*?)\[\/color\]/gi, "$1");
-        l = l.replace(/\[\/?(?:b|bold|size(?::\d+)?|color(?::[^\]]+)?)\]/gi, "");
-
-        // If the line had wrapping tags, re-wrap them in canonical backend order:
-        // [b][size:N][color:C]...[/color][/size][/b]
-        if (colorVal && colorVal !== "black" && colorVal !== "#000000") {
-          l = `[color:${colorVal}]${l}[/color]`;
-        }
-        if (sizeVal) {
-          l = `[size:${sizeVal}]${l}[/size]`;
-        }
-        if (isBold) {
-          l = `[b]${l}[/b]`;
-        }
-
-        if (!l || l.trim() === "") return "";
+        l = l.trim();
+        if (!l) return "";
 
         if (alignTag) {
           return `[${alignTag}]${l}[/${alignTag}]`;

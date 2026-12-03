@@ -14,10 +14,14 @@ import {
   Eye,
   GraduationCap,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   RefreshCw,
   LayoutGrid,
   Layers,
+  Sparkles,
+  User,
+  FolderOpen,
   Table as TableIcon
 } from 'lucide-react';
 
@@ -50,6 +54,7 @@ const StudentAcademicContent = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [fileSearchQuery, setFileSearchQuery] = useState('');
   const [showSearchBar, setShowSearchBar] = useState(false);
+  const [subjectFilter, setSubjectFilter] = useState('all');
 
   // --- Examinations (EMS Marks) State ---
   const [marksData, setMarksData] = useState([]);
@@ -349,38 +354,43 @@ const StudentAcademicContent = () => {
       </div>
 
       {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* ── TAB 1: MATERIALS (SUBJECT CARDS -> UPLOADED FILES) ── */}
+      {/* ── TAB 1: MATERIALS (REDESIGNED HERO + SUBJECT CARDS -> FILES) ── */}
       {/* ═══════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'classwork' && (
+      {activeTab === 'classwork' && (() => {
+        const totalMaterialsCount = contentList.length;
+        const subjectsWithUploadsCount = subjectGroups.filter((g) => g.items.length > 0).length;
+        const visibleSubjectGroups =
+          subjectFilter === 'uploaded'
+            ? subjectGroups.filter((g) => g.items.length > 0)
+            : subjectGroups;
+
+        return (
         <div className="space-y-4">
-          {/* Materials Heading + Collapsible Search */}
-          <div className="bg-surface p-3 sm:p-4 rounded-2xl border border-border shadow-xs space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 min-w-0">
-                {activeSubjectGroup && (
-                  <button
-                    onClick={() => {
-                      setSelectedSubjectKey(null);
-                      setFileSearchQuery('');
-                      setShowSearchBar(false);
-                    }}
-                    className="p-1.5 rounded-xl bg-background text-main hover:bg-[var(--primary-light)] hover:text-primary transition-colors cursor-pointer shrink-0"
-                    title="Back to Subjects"
-                  >
-                    <ArrowLeft size={16} />
-                  </button>
-                )}
-                <div className="min-w-0">
-                  <h2 className="text-sm sm:text-base font-extrabold text-main truncate">
-                    {activeSubjectGroup ? activeSubjectGroup.subjectName : 'Materials'}
-                  </h2>
-                  {activeSubjectGroup?.subjectCode && (
-                    <p className="text-[11px] font-semibold text-muted-text truncate">
-                      {activeSubjectGroup.subjectCode}
-                    </p>
-                  )}
-                </div>
-              </div>
+          {/* Hero Banner Card */}
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0B245B] via-[#17429E] to-[#2563EB] p-4 sm:p-5 text-white shadow-md">
+            <div className="pointer-events-none absolute -right-8 -top-8 w-36 h-36 rounded-full bg-white/10" />
+            <div className="pointer-events-none absolute right-10 -bottom-10 w-24 h-24 rounded-full bg-white/5" />
+
+            <div className="relative flex items-center justify-between gap-3">
+              {activeSubjectGroup ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSubjectKey(null);
+                    setFileSearchQuery('');
+                    setShowSearchBar(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold text-white transition-colors cursor-pointer"
+                >
+                  <ArrowLeft size={14} />
+                  Subjects
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[10px] font-bold tracking-wider uppercase text-blue-100">
+                  <Sparkles size={12} />
+                  Academic Portal
+                </span>
+              )}
 
               <button
                 type="button"
@@ -393,10 +403,8 @@ const StudentAcademicContent = () => {
                     setShowSearchBar(true);
                   }
                 }}
-                className={`p-2 rounded-xl border transition-colors cursor-pointer shrink-0 ${
-                  showSearchBar
-                    ? 'bg-[var(--primary-light)] text-primary border-primary/30'
-                    : 'bg-background text-sub border-border hover:text-main'
+                className={`p-2 rounded-xl transition-colors cursor-pointer shrink-0 ${
+                  showSearchBar ? 'bg-white/30 text-white' : 'bg-white/15 hover:bg-white/25 text-white'
                 }`}
                 title={showSearchBar ? 'Close search' : 'Search'}
               >
@@ -404,18 +412,44 @@ const StudentAcademicContent = () => {
               </button>
             </div>
 
+            <div className="relative mt-3.5">
+              <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-white">
+                {activeSubjectGroup ? activeSubjectGroup.subjectName : 'Materials'}
+              </h2>
+              <p className="text-xs text-blue-100/90 mt-1">
+                {activeSubjectGroup
+                  ? `${activeSubjectGroup.subjectCode ? `${activeSubjectGroup.subjectCode} • ` : ''}${activeSubjectGroup.items.length} ${
+                      activeSubjectGroup.items.length === 1 ? 'Material Uploaded' : 'Materials Uploaded'
+                    }`
+                  : 'Lecture notes, study guides & subject resources'}
+              </p>
+            </div>
+
+            {!activeSubjectGroup && (
+              <div className="relative flex flex-wrap items-center gap-2 mt-3.5">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/15 text-[11px] font-bold">
+                  <BookOpen size={13} className="text-blue-200" />
+                  {subjectGroups.length} {subjectGroups.length === 1 ? 'Subject' : 'Subjects'}
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/15 text-[11px] font-bold">
+                  <FileText size={13} className="text-blue-200" />
+                  {totalMaterialsCount} {totalMaterialsCount === 1 ? 'File' : 'Files'}
+                </span>
+              </div>
+            )}
+
             {showSearchBar && (
-              <div className="relative w-full">
+              <div className="relative mt-3.5">
                 <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-text" />
                 <input
                   type="text"
                   autoFocus
-                  placeholder={activeSubjectGroup ? 'Search files, title, faculty...' : 'Search subject, title...'}
+                  placeholder={activeSubjectGroup ? 'Search files, title, faculty...' : 'Search subject, code, title...'}
                   value={activeSubjectGroup ? fileSearchQuery : searchQuery}
                   onChange={(e) =>
                     activeSubjectGroup ? setFileSearchQuery(e.target.value) : setSearchQuery(e.target.value)
                   }
-                  className="w-full pl-9 pr-9 py-2 text-xs rounded-xl border border-border bg-[var(--background)]/50 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-[var(--primary-light)] focus:border-primary transition-all"
+                  className="w-full pl-9 pr-9 py-2 text-xs text-main rounded-xl bg-white border border-white/20 focus:outline-none focus:ring-2 focus:ring-blue-300 transition-all"
                 />
                 {(activeSubjectGroup ? fileSearchQuery : searchQuery).length > 0 && (
                   <button
@@ -482,7 +516,10 @@ const StudentAcademicContent = () => {
 
                         <h3 className="text-sm font-bold text-main leading-snug">{item.title}</h3>
                         {item.faculty_name && (
-                          <p className="text-xs font-semibold text-primary mt-0.5">{item.faculty_name}</p>
+                          <p className="text-xs font-semibold text-primary mt-0.5 inline-flex items-center gap-1">
+                            <User size={12} />
+                            by {item.faculty_name}
+                          </p>
                         )}
                         {item.description && (
                           <p className="text-xs text-muted-text mt-2 line-clamp-3 leading-relaxed whitespace-pre-wrap">
@@ -524,65 +561,118 @@ const StudentAcademicContent = () => {
                 })}
               </div>
             )
-          ) : subjectGroups.length === 0 ? (
-            <div className="flex flex-col items-center justify-center p-16 bg-surface rounded-2xl border border-border text-center">
-              <div className="w-14 h-14 rounded-2xl bg-[var(--primary-light)] text-primary flex items-center justify-center mb-3">
-                <BookOpen size={26} />
-              </div>
-              <h3 className="text-base font-bold text-main">No subjects or materials available</h3>
-              <p className="text-xs text-muted-text mt-1 max-w-sm">
-                {searchQuery
-                  ? 'No subjects or materials matched your search criteria.'
-                  : 'No subjects or study materials found for your section yet.'}
-              </p>
-            </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {subjectGroups.map((group) => {
-                const count = group.items.length;
-                return (
+            <>
+              {subjectGroups.length > 0 && (
+                <div className="flex items-center gap-2 flex-wrap">
                   <button
-                    key={group.key}
                     type="button"
-                    onClick={() => setSelectedSubjectKey(group.key)}
-                    className="text-left bg-surface rounded-2xl border border-border p-4 shadow-xs hover:shadow-md hover:border-primary/40 transition-all flex items-center justify-between gap-3 cursor-pointer"
+                    onClick={() => setSubjectFilter('all')}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                      subjectFilter === 'all'
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-surface text-sub border-border hover:text-main'
+                    }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                          count > 0
-                            ? 'bg-[var(--primary-light)] text-primary'
-                            : 'bg-background text-muted-text'
+                    All Subjects ({subjectGroups.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubjectFilter('uploaded')}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                      subjectFilter === 'uploaded'
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-surface text-sub border-border hover:text-main'
+                    }`}
+                  >
+                    With Uploads ({subjectsWithUploadsCount})
+                  </button>
+                </div>
+              )}
+
+              {visibleSubjectGroups.length === 0 ? (
+                <div className="flex flex-col items-center justify-center p-16 bg-surface rounded-2xl border border-border text-center">
+                  <div className="w-14 h-14 rounded-2xl bg-[var(--primary-light)] text-primary flex items-center justify-center mb-3">
+                    <BookOpen size={26} />
+                  </div>
+                  <h3 className="text-base font-bold text-main">No subjects or materials available</h3>
+                  <p className="text-xs text-muted-text mt-1 max-w-sm">
+                    {searchQuery
+                      ? 'No subjects or materials matched your search criteria.'
+                      : 'No subjects or study materials found for your section yet.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {visibleSubjectGroups.map((group) => {
+                    const count = group.items.length;
+                    const hasFiles = count > 0;
+                    return (
+                      <button
+                        key={group.key}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSubjectKey(group.key);
+                          setFileSearchQuery('');
+                          setShowSearchBar(false);
+                        }}
+                        className={`relative overflow-hidden text-left bg-surface rounded-2xl border p-4 shadow-xs hover:shadow-md transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                          hasFiles ? 'border-blue-200 hover:border-primary' : 'border-border hover:border-primary/40'
                         }`}
                       >
-                        <BookOpen size={18} />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-main truncate">{group.subjectName}</h3>
-                        {group.subjectCode && (
-                          <p className="text-[11px] font-semibold text-muted-text truncate mt-0.5">
-                            {group.subjectCode}
-                          </p>
-                        )}
-                      </div>
-                    </div>
+                        <span
+                          className={`absolute left-0 top-3 bottom-3 w-1 rounded-r-full ${
+                            hasFiles ? 'bg-primary' : 'bg-border'
+                          }`}
+                        />
+                        <div className="flex items-center gap-3 min-w-0 pl-1.5">
+                          <div
+                            className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
+                              hasFiles
+                                ? 'bg-[var(--primary-light)] border-blue-200 text-primary'
+                                : 'bg-background border-border text-muted-text'
+                            }`}
+                          >
+                            <GraduationCap size={20} />
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-bold text-main truncate">{group.subjectName}</h3>
+                            <div className="flex items-center gap-2 mt-1">
+                              {group.subjectCode && (
+                                <span className="px-1.5 py-0.5 rounded bg-background text-[10px] font-bold text-sub">
+                                  {group.subjectCode}
+                                </span>
+                              )}
+                              <span className="text-[11px] text-muted-text truncate">
+                                {hasFiles ? 'Click to open files' : 'No uploads yet'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
 
-                    <span
-                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 ${
-                        count > 0
-                          ? 'bg-[var(--primary-light)] text-primary'
-                          : 'bg-background text-muted-text border border-border'
-                      }`}
-                    >
-                      {count} {count === 1 ? 'Material' : 'Materials'}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div
+                            className={`min-w-[44px] px-2.5 py-1 rounded-xl border text-center ${
+                              hasFiles
+                                ? 'bg-[var(--primary-light)] border-blue-200 text-primary'
+                                : 'bg-background border-border text-muted-text'
+                            }`}
+                          >
+                            <div className="text-xs font-extrabold leading-tight">{count}</div>
+                            <div className="text-[9px] font-bold uppercase">{count === 1 ? 'File' : 'Files'}</div>
+                          </div>
+                          <ChevronRight size={17} className="text-muted-text" />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* ═══════════════════════════════════════════════════════════════════ */}
       {/* ── TAB 2: EXAMINATIONS (EXACT EMS PORTAL DESIGN) ── */}

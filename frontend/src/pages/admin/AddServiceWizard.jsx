@@ -137,6 +137,7 @@ const AddServiceWizard = () => {
   const isRestoringSelectionRef = React.useRef(false);
   const [activeFontFamily, setActiveFontFamily] = useState("Calibri");
   const [activeFontSize, setActiveFontSize] = useState(12);
+  const [fontSizeDraft, setFontSizeDraft] = useState(null);
   const [activeBold, setActiveBold] = useState(false);
   const [activeItalic, setActiveItalic] = useState(false);
   const [activeUnderline, setActiveUnderline] = useState(false);
@@ -693,7 +694,7 @@ const AddServiceWizard = () => {
         return `<ol style="list-style-type: decimal; margin-left: 28px; padding-left: 4px;">${items}</ol>`;
       });
 
-    // Formatting tags
+    // Formatting tags (replace innermost [size:] first so nested sizes never break closing tags)
     html = html
       .replace(/\[font:([^\]]+)\]([\s\S]*?)\[\/font\]/gi, '<span style="font-family: $1;">$2</span>')
       .replace(/\[(?:b|bold)\]([\s\S]*?)\[\/(?:b|bold)\]/gi, "<strong>$1</strong>")
@@ -701,8 +702,19 @@ const AddServiceWizard = () => {
       .replace(/\[(?:u|underline)\]([\s\S]*?)\[\/(?:u|underline)\]/gi, '<span style="text-decoration: underline;">$1</span>')
       .replace(/\[(?:s|strike)\]([\s\S]*?)\[\/(?:s|strike)\]/gi, "<del>$1</del>")
       .replace(/\[sub\]([\s\S]*?)\[\/sub\]/gi, "<sub>$1</sub>")
-      .replace(/\[sup\]([\s\S]*?)\[\/sup\]/gi, "<sup>$1</sup>")
-      .replace(/\[size:(\d+(?:\.\d+)?)\]([\s\S]*?)\[\/size\]/gi, '<span style="font-size: $1px;">$2</span>')
+      .replace(/\[sup\]([\s\S]*?)\[\/sup\]/gi, "<sup>$1</sup>");
+    while (/\[size:(\d+(?:\.\d+)?)\]((?:(?!\[size:).)*?)\[\/size\]/is.test(html)) {
+      html = html.replace(/\[size:(\d+(?:\.\d+)?)\]((?:(?!\[size:).)*?)\[\/size\]/gis, (m, sz, inner) => {
+        if (inner.includes("\n")) {
+          return inner
+            .split("\n")
+            .map((part) => (part === "" ? "" : `<span style="font-size: ${sz}px;">${part}</span>`))
+            .join("\n");
+        }
+        return `<span style="font-size: ${sz}px;">${inner}</span>`;
+      });
+    }
+    html = html
       .replace(/\[color:([^\]]+)\]([\s\S]*?)\[\/color\]/gi, '<span style="color: $1;">$2</span>')
       .replace(/\[highlight:([^\]]+)\]([\s\S]*?)\[\/highlight\]/gi, '<span style="background-color: $1;">$2</span>');
 
@@ -726,6 +738,15 @@ const AddServiceWizard = () => {
         return `<div>${l}</div>`;
       })
       .join("");
+  };
+
+  const normalizeCssFontSizeToPx = (raw) => {
+    if (!raw) return null;
+    const m = String(raw).trim().match(/^(\d+(?:\.\d+)?)\s*(pt|px)$/i);
+    if (!m) return null;
+    const num = parseFloat(m[1]);
+    if (!num || num <= 0) return null;
+    return m[2].toLowerCase() === "pt" ? Math.round((num * 4) / 3) : Math.round(num);
   };
 
   const htmlToBbcode = (html) => {
@@ -775,29 +796,123 @@ const AddServiceWizard = () => {
       .replace(/<(?:div|p)[^>]*>\s*(?:<br\s*\/?>|&nbsp;|\u00a0)+\s*<\/(?:div|p)>/gi, "\n")
       .replace(/<br\s*\/?>\s*(?=<\/(?:div|p|li)>)/gi, "");
 
-    // Paragraph / Div / Span / Alignments
-    out = out
+    // Convert inline formatting elements cleanly bottom-up (preserving nested spans, multi-style spans, and pt->px sizing)
+    const inlineContainer = document.createElement("div");
+    inlineContainer.innerHTML = out;
+
+    const legacyFontSizeMap = { 1: 10, 2: 13, 3: 16, 4: 18, 5: 24, 6: 32, 7: 48 };
+    const wrapElementChildren = (el, openTag, closeTag, unwrap) => {
+      const frag = document.createDocumentFragment();
+      if (openTag) frag.appendChild(document.createTextNode(openTag));
+      while (el.firstChild) frag.appendChild(el.firstChild);
+      if (closeTag) frag.appendChild(document.createTextNode(closeTag));
+      if (unwrap) {
+        el.replaceWith(frag);
+      } else {
+        el.appendChild(frag);
+      }
+    };
+
+    Array.from(
+      inlineContainer.querySelectorAll("div, p, h1, h2, h3, h4, h5, h6, span, font, b, strong, i, em, u, del, s, strike, sub, sup")
+    )
+      .reverse()
+      .forEach((el) => {
+        const tag = el.tagName;
+        const isBlock = /^(DIV|P|H[1-6])$/.test(tag);
+        let open = "";
+        let close = "";
+
+        if (tag === "B" || tag === "STRONG") {
+          open += "[b]";
+          close = "[/b]" + close;
+        } else if (tag === "I" || tag === "EM") {
+          open += "[i]";
+          close = "[/i]" + close;
+        } else if (tag === "U") {
+          open += "[u]";
+          close = "[/u]" + close;
+        } else if (tag === "DEL" || tag === "S" || tag === "STRIKE") {
+          open += "[s]";
+          close = "[/s]" + close;
+        } else if (tag === "SUB") {
+          open += "[sub]";
+          close = "[/sub]" + close;
+        } else if (tag === "SUP") {
+          open += "[sup]";
+          close = "[/sup]" + close;
+        } else if (tag === "FONT") {
+          const face = el.getAttribute("face");
+          const color = el.getAttribute("color");
+          const fSize = el.getAttribute("size");
+          if (face) {
+            open += `[font:${face}]`;
+            close = "[/font]" + close;
+          }
+          if (fSize && legacyFontSizeMap[fSize]) {
+            open += `[size:${legacyFontSizeMap[fSize]}]`;
+            close = "[/size]" + close;
+          }
+          if (color) {
+            open += `[color:${color}]`;
+            close = "[/color]" + close;
+          }
+        }
+
+        if (el.style) {
+          const fw = (el.style.fontWeight || "").toLowerCase();
+          if ((fw === "bold" || fw === "bolder" || parseInt(fw, 10) >= 600) && tag !== "B" && tag !== "STRONG") {
+            open += "[b]";
+            close = "[/b]" + close;
+          }
+          if ((el.style.fontStyle || "").toLowerCase() === "italic" && tag !== "I" && tag !== "EM") {
+            open += "[i]";
+            close = "[/i]" + close;
+          }
+          const td = `${el.style.textDecoration || ""} ${el.style.textDecorationLine || ""}`.toLowerCase();
+          if (td.includes("underline") && tag !== "U") {
+            open += "[u]";
+            close = "[/u]" + close;
+          }
+          if (td.includes("line-through") && tag !== "DEL" && tag !== "S" && tag !== "STRIKE") {
+            open += "[s]";
+            close = "[/s]" + close;
+          }
+          if (el.style.fontFamily) {
+            open += `[font:${el.style.fontFamily}]`;
+            close = "[/font]" + close;
+          }
+          const px = normalizeCssFontSizeToPx(el.style.fontSize);
+          if (px) {
+            open += `[size:${px}]`;
+            close = "[/size]" + close;
+          }
+          const col = el.style.color;
+          if (col && col !== "inherit" && col !== "initial") {
+            open += `[color:${col}]`;
+            close = "[/color]" + close;
+          }
+          const bg = el.style.backgroundColor;
+          if (bg && bg !== "transparent" && bg !== "inherit" && bg !== "initial" && bg !== "rgba(0, 0, 0, 0)") {
+            open += `[highlight:${bg}]`;
+            close = "[/highlight]" + close;
+          }
+        }
+
+        if (isBlock) {
+          if (open) wrapElementChildren(el, open, close, false);
+        } else {
+          wrapElementChildren(el, open, close, true);
+        }
+      });
+
+    // Paragraph / Div / Span / Alignments (after inline styles are wrapped so block font-size + alignment both survive)
+    out = inlineContainer.innerHTML
       .replace(/<center[^>]*>([\s\S]*?)<\/center>/gi, "\n[center]$1[/center]")
       .replace(/<(div|p|h[1-6]|span)[^>]*?(?:style=['"][^'"]*text-align:\s*center[^'"]*['"]|align=['"]?center['"]?)[^>]*>([\s\S]*?)<\/\1>/gi, "\n[center]$2[/center]")
       .replace(/<(div|p|h[1-6]|span)[^>]*?(?:style=['"][^'"]*text-align:\s*right[^'"]*['"]|align=['"]?right['"]?|style=['"][^'"]*float:\s*right[^'"]*['"])[^>]*>([\s\S]*?)<\/\1>/gi, "\n[right]$2[/right]")
       .replace(/<(div|p|h[1-6]|span)[^>]*?(?:style=['"][^'"]*text-align:\s*justify[^'"]*['"]|align=['"]?justify['"]?)[^>]*>([\s\S]*?)<\/\1>/gi, "\n[justify]$2[/justify]")
-      .replace(/<(div|p|h[1-6]|span)[^>]*?(?:style=['"][^'"]*text-align:\s*left[^'"]*['"]|align=['"]?left['"]?)[^>]*>([\s\S]*?)<\/\1>/gi, "\n[left]$2[/left]");
-
-    // Formatting tags
-    out = out
-      .replace(/<span[^>]*style=['"][^'"]*font-size:\s*(\d+(?:\.\d+)?)(?:pt|px);?[^'"]*['"][^>]*>([\s\S]*?)<\/span>/gi, (m, size, inner) => `[size:${Math.round(parseFloat(size))}]${inner}[/size]`)
-      .replace(/<span[^>]*style=['"][^'"]*font-family:\s*([^;"]+);?[^'"]*['"][^>]*>([\s\S]*?)<\/span>/gi, "[font:$1]$2[/font]")
-      .replace(/<font[^>]*face=['"]?([^'">]+)['"]?[^>]*>([\s\S]*?)<\/font>/gi, "[font:$1]$2[/font]")
-      .replace(/<(?:strong|b)>([\s\S]*?)<\/(?:strong|b)>/gi, "[b]$1[/b]")
-      .replace(/<(?:em|i)>([\s\S]*?)<\/(?:em|i)>/gi, "[i]$1[/i]")
-      .replace(/<span[^>]*style=['"][^'"]*text-decoration:\s*underline;?[^'"]*['"][^>]*>([\s\S]*?)<\/span>/gi, "[u]$1[/u]")
-      .replace(/<u>([\s\S]*?)<\/u>/gi, "[u]$1[/u]")
-      .replace(/<(?:del|s|strike)>([\s\S]*?)<\/(?:del|s|strike)>/gi, "[s]$1[/s]")
-      .replace(/<sub>([\s\S]*?)<\/sub>/gi, "[sub]$1[/sub]")
-      .replace(/<sup>([\s\S]*?)<\/sup>/gi, "[sup]$1[/sup]")
-      .replace(/<span[^>]*style=['"][^'"]*color:\s*([^;"]+);?[^'"]*['"][^>]*>([\s\S]*?)<\/span>/gi, "[color:$1]$2[/color]")
-      .replace(/<font color="([^"]+)">([\s\S]*?)<\/font>/gi, "[color:$1]$2[/color]")
-      .replace(/<span[^>]*style=['"][^'"]*background-color:\s*([^;"]+);?[^'"]*['"][^>]*>([\s\S]*?)<\/span>/gi, "[highlight:$1]$2[/highlight]")
+      .replace(/<(div|p|h[1-6]|span)[^>]*?(?:style=['"][^'"]*text-align:\s*left[^'"]*['"]|align=['"]?left['"]?)[^>]*>([\s\S]*?)<\/\1>/gi, "\n[left]$2[/left]")
       .replace(/<div[^>]*>\s*<br\s*\/?>\s*<\/div>/gi, "\n")
       .replace(/<p[^>]*>\s*<br\s*\/?>\s*<\/p>/gi, "\n")
       .replace(/<br\s*\/?>/gi, "\n")
@@ -993,7 +1108,14 @@ const AddServiceWizard = () => {
         el.replaceWith(div);
       });
 
-      // Preserve tabs, leading spaces, and consecutive multi-space gaps across paste
+      // Preserve tabs, leading spaces, consecutive multi-space gaps, and convert pt font sizes to px
+      temp.querySelectorAll("[style]").forEach((el) => {
+        if (el.style?.fontSize && /pt$/i.test(el.style.fontSize.trim())) {
+          const px = normalizeCssFontSizeToPx(el.style.fontSize);
+          if (px) el.style.fontSize = `${px}px`;
+        }
+      });
+
       const walker = document.createTreeWalker(temp, NodeFilter.SHOW_TEXT, null);
       let textNode;
       while ((textNode = walker.nextNode())) {
@@ -1231,30 +1353,45 @@ const AddServiceWizard = () => {
         let sizeVal = null;
         let colorVal = null;
 
-        // Unpack wrapping tags iteratively
+        // Unpack wrapping tags iteratively (keep outermost size if nested)
         let changed = true;
         while (changed) {
           changed = false;
+          l = l.trim();
           const bMatch = l.match(/^\[(?:b|bold)\]([\s\S]*?)\[\/(?:b|bold)\]$/i);
           if (bMatch) {
             isBold = true;
-            l = bMatch[1];
+            l = bMatch[1].trim();
             changed = true;
             continue;
           }
           const sMatch = l.match(/^\[size:(\d+)\]([\s\S]*?)\[\/size\]$/i);
           if (sMatch) {
-            sizeVal = sMatch[1];
-            l = sMatch[2];
+            if (!sizeVal) sizeVal = sMatch[1];
+            l = sMatch[2].trim();
             changed = true;
             continue;
           }
           const cMatch = l.match(/^\[color:([^\]]+)\]([\s\S]*?)\[\/color\]$/i);
           if (cMatch) {
-            colorVal = cMatch[1];
-            l = cMatch[2];
+            if (!colorVal) colorVal = cMatch[1];
+            l = cMatch[2].trim();
             changed = true;
             continue;
+          }
+        }
+
+        // Preserve font size if [size:N] wraps the substantive text alongside inline [b]/[color] or stray spaces/punctuation
+        if (!sizeVal) {
+          const inlineSizeMatches = [...l.matchAll(/\[size:(\d+)\]([\s\S]*?)\[\/size\]/gi)];
+          if (inlineSizeMatches.length > 0) {
+            const outsideSizeText = l
+              .replace(/\[size:\d+\][\s\S]*?\[\/size\]/gi, "")
+              .replace(/\[\/?(?:b|bold|color(?::[^\]]+)?)\]/gi, "")
+              .replace(/[\s.,:;!?-]+/g, "");
+            if (outsideSizeText.length === 0) {
+              sizeVal = inlineSizeMatches[0][1];
+            }
           }
         }
 
@@ -1346,21 +1483,86 @@ const AddServiceWizard = () => {
     isRestoringSelectionRef.current = true;
     let sel = window.getSelection();
 
-    try {
-      ed.focus();
-      if (targetRange) {
-        try {
-          if (ed.contains(targetRange.commonAncestorContainer) || ed === targetRange.commonAncestorContainer) {
-            sel?.removeAllRanges();
-            sel?.addRange(targetRange);
+    const stripNestedFontSize = (root) => {
+      root.querySelectorAll("*").forEach((el) => {
+        if (el.style?.fontSize) {
+          el.style.removeProperty("font-size");
+          if (el.hasAttribute("style") && !el.getAttribute("style")?.trim()) {
+            el.removeAttribute("style");
           }
-        } catch (e) {
-          // Ignore
+          if (el.tagName === "SPAN" && el.attributes.length === 0) {
+            const inner = document.createDocumentFragment();
+            while (el.firstChild) inner.appendChild(el.firstChild);
+            el.replaceWith(inner);
+          }
+        }
+      });
+    };
+
+    const applySizeToRange = (range, newSize, keepDomFocus) => {
+      let targetEl = null;
+      let containerEl =
+        range.commonAncestorContainer?.nodeType === 1
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer?.parentElement;
+
+      if (
+        containerEl &&
+        containerEl !== ed &&
+        containerEl.tagName === "SPAN" &&
+        containerEl.style?.fontSize &&
+        range.toString().trim() === (containerEl.textContent || "").trim()
+      ) {
+        // Update enclosing font-size <span> in place instead of nesting spans
+        containerEl.style.fontSize = `${newSize}px`;
+        stripNestedFontSize(containerEl);
+        targetEl = containerEl;
+      } else {
+        const span = document.createElement("span");
+        span.style.fontSize = `${newSize}px`;
+        const frag = range.extractContents();
+        stripNestedFontSize(frag);
+        span.appendChild(frag);
+        range.insertNode(span);
+        targetEl = span;
+      }
+
+      const updatedRange = document.createRange();
+      updatedRange.selectNodeContents(targetEl);
+      if (!keepDomFocus) {
+        sel.removeAllRanges();
+        sel.addRange(updatedRange);
+      }
+      savedRangeRef.current = updatedRange.cloneRange();
+      setActiveFontSize(newSize);
+    };
+
+    try {
+      const hasSavedSel =
+        targetRange &&
+        !targetRange.collapsed &&
+        (ed.contains(targetRange.commonAncestorContainer) || ed === targetRange.commonAncestorContainer);
+      const hasLiveSel =
+        sel && !sel.isCollapsed && sel.rangeCount > 0 && ed.contains(sel.anchorNode);
+
+      const isToolbarInput = document.activeElement?.tagName === "INPUT" && formatType === "size";
+      if ((hasSavedSel || hasLiveSel) && !isToolbarInput) {
+        ed.focus();
+        if (targetRange) {
+          try {
+            if (ed.contains(targetRange.commonAncestorContainer) || ed === targetRange.commonAncestorContainer) {
+              sel?.removeAllRanges();
+              sel?.addRange(targetRange);
+            }
+          } catch (e) {
+            // Ignore
+          }
         }
       }
 
       sel = window.getSelection();
-      const hasSelection = sel && !sel.isCollapsed && sel.rangeCount > 0 && ed.contains(sel.anchorNode);
+      const hasLiveSelectionAfter = sel && !sel.isCollapsed && sel.rangeCount > 0 && ed.contains(sel.anchorNode);
+      const hasSelection = hasLiveSelectionAfter || (isToolbarInput && hasSavedSel);
 
       if (!hasSelection) {
         if (formatType === "bold") {
@@ -1373,10 +1575,14 @@ const AddServiceWizard = () => {
           setActiveStrike((prev) => !prev);
         } else if (formatType === "size") {
           setActiveFontSize(value);
+          if (value >= 8 && value <= 72) {
+            setTemplateData((prev) => ({ ...prev, font_size: value }));
+          }
         } else if (formatType === "size_step") {
-          const curSize = activeFontSize || 12;
+          const curSize = activeFontSize || templateData.font_size || 12;
           const newSize = Math.min(Math.max(curSize + value, 8), 36);
           setActiveFontSize(newSize);
+          setTemplateData((prev) => ({ ...prev, font_size: newSize }));
         } else if (formatType === "font") {
           setActiveFontFamily(normalizeFamily(value));
         } else if (formatType === "color") {
@@ -1412,44 +1618,29 @@ const AddServiceWizard = () => {
       } else if (formatType === "highlight") {
         document.execCommand("hiliteColor", false, value === "transparent" ? "inherit" : value);
       } else if (formatType === "size") {
-        const range = sel.getRangeAt(0);
-        const span = document.createElement("span");
-        span.style.fontSize = `${value}px`;
-        span.appendChild(range.extractContents());
-        range.insertNode(span);
-        sel.removeAllRanges();
-        const newRange = document.createRange();
-        newRange.selectNodeContents(span);
-        sel.addRange(newRange);
-        savedRangeRef.current = newRange.cloneRange();
-        setActiveFontSize(value);
+        const range = hasLiveSelectionAfter ? sel.getRangeAt(0) : targetRange;
+        applySizeToRange(range, value, isToolbarInput);
       } else if (formatType === "size_step") {
         const range = sel.getRangeAt(0);
-        let curSize = activeFontSize || 12;
-        if (range.commonAncestorContainer) {
-          const el = range.commonAncestorContainer.nodeType === 1
+        let curSize = activeFontSize || templateData.font_size || 12;
+        const anchorTarget = sel.anchorNode?.nodeType === 1
+          ? sel.anchorNode
+          : sel.anchorNode?.parentElement;
+        const inspectEl = anchorTarget && ed.contains(anchorTarget)
+          ? anchorTarget
+          : (range.commonAncestorContainer.nodeType === 1
             ? range.commonAncestorContainer
-            : range.commonAncestorContainer.parentElement;
-          if (el) {
-            const comp = window.getComputedStyle(el);
-            const parsed = parseInt(comp.fontSize, 10);
-            if (parsed) curSize = parsed;
-          }
+            : range.commonAncestorContainer.parentElement);
+        if (inspectEl) {
+          const comp = window.getComputedStyle(inspectEl);
+          const parsed = parseInt(comp.fontSize, 10);
+          if (parsed) curSize = parsed;
         }
         const newSize = Math.min(Math.max(curSize + value, 8), 36);
-        const span = document.createElement("span");
-        span.style.fontSize = `${newSize}px`;
-        span.appendChild(range.extractContents());
-        range.insertNode(span);
-        sel.removeAllRanges();
-        const newRange = document.createRange();
-        newRange.selectNodeContents(span);
-        sel.addRange(newRange);
-        savedRangeRef.current = newRange.cloneRange();
-        setActiveFontSize(newSize);
+        applySizeToRange(range, newSize, false);
       }
 
-      if (sel && sel.rangeCount > 0) {
+      if (!isToolbarInput && sel && sel.rangeCount > 0 && ed.contains(sel.anchorNode)) {
         savedRangeRef.current = sel.getRangeAt(0).cloneRange();
       }
 
@@ -2340,6 +2531,15 @@ const AddServiceWizard = () => {
         is_active: !!service.is_active,
       });
 
+      let parsedServiceConfig = service.template_config;
+      if (typeof parsedServiceConfig === "string") {
+        try {
+          parsedServiceConfig = JSON.parse(parsedServiceConfig);
+        } catch (e) {
+          parsedServiceConfig = null;
+        }
+      }
+
       // Fetch template to get college_id
       const templatesRes = await certificateTemplateService.getTemplates({
         service_id: id,
@@ -2358,9 +2558,13 @@ const AddServiceWizard = () => {
         }));
 
         setTemplateData({
-          top_content: template.top_content || "",
-          middle_content: template.middle_content || "",
-          bottom_content: template.bottom_content || "",
+          top_content: template.top_content || parsedServiceConfig?.top_content || "",
+          middle_content:
+            template.middle_content ||
+            parsedServiceConfig?.editor_middle_content ||
+            parsedServiceConfig?.middle_content ||
+            "",
+          bottom_content: template.bottom_content || parsedServiceConfig?.bottom_content || "",
           top_alignment: template.top_alignment || "center",
           middle_alignment: template.middle_alignment || "left",
           bottom_alignment: template.bottom_alignment || "center",
@@ -2479,7 +2683,14 @@ const AddServiceWizard = () => {
 
       let serviceId = editServiceId;
 
-      const cleanConfig = prepareConfigForBackend(templateData);
+      const rawMiddleContent = contentEditableRef.current
+        ? htmlToBbcode(contentEditableRef.current.innerHTML)
+        : templateData.middle_content;
+      const latestTemplateData = {
+        ...templateData,
+        middle_content: rawMiddleContent,
+      };
+      const cleanConfig = prepareConfigForBackend(latestTemplateData);
 
       // 1. Create/Update Service (without college_id - that's stored in template)
       const servicePayload = {
@@ -2488,7 +2699,10 @@ const AddServiceWizard = () => {
         price: serviceData.price,
         is_active: serviceData.is_active,
         template_type: "dynamic",
-        template_config: cleanConfig,
+        template_config: {
+          ...cleanConfig,
+          editor_middle_content: rawMiddleContent,
+        },
       };
 
       if (isEditing) {
@@ -2504,7 +2718,7 @@ const AddServiceWizard = () => {
 
       if (!serviceId) throw new Error("Failed to get Service ID");
 
-      // 2. Create/Update Template (college_id is stored here)
+      // 2. Create/Update Template (preserve full inline formatting & word font sizes for editor reopen)
       const templatesRes = await certificateTemplateService.getTemplates({
         service_id: serviceId,
       });
@@ -2515,6 +2729,9 @@ const AddServiceWizard = () => {
 
       const finalTemplateData = {
         ...cleanConfig,
+        top_content: latestTemplateData.top_content || cleanConfig.top_content,
+        middle_content: rawMiddleContent || cleanConfig.middle_content,
+        bottom_content: latestTemplateData.bottom_content || cleanConfig.bottom_content,
         service_id: serviceId,
         college_id: serviceData.college_id, // Store college_id in template table
       };
@@ -2554,11 +2771,10 @@ const AddServiceWizard = () => {
           <React.Fragment key={step.num}>
             <div className="flex flex-col items-center">
               <div
-                className={`flex items-center justify-center w-10 h-10 rounded-full border-2 transition ${
-                  currentStep >= step.num
-                    ? "bg-primary border-primary text-white"
-                    : "bg-surface border-border-strong text-muted-text"
-                }`}
+                className={`flex items-center justify-center w-10 h-10 rounded-full border-2 transition ${currentStep >= step.num
+                  ? "bg-primary border-primary text-white"
+                  : "bg-surface border-border-strong text-muted-text"
+                  }`}
               >
                 {currentStep > step.num ? <Check size={20} /> : index + 1}
               </div>
@@ -2566,9 +2782,8 @@ const AddServiceWizard = () => {
             </div>
             {index < steps.length - 1 && (
               <div
-                className={`w-16 h-1 transition mb-6 ${
-                  currentStep > step.num ? "bg-primary" : "bg-background"
-                }`}
+                className={`w-16 h-1 transition mb-6 ${currentStep > step.num ? "bg-primary" : "bg-background"
+                  }`}
               />
             )}
           </React.Fragment>
@@ -2724,7 +2939,7 @@ const AddServiceWizard = () => {
     );
   };
 
-const renderStep2 = () => {
+  const renderStep2 = () => {
     // College header information
     const selectedCollege = colleges.find(
       (c) => String(c.id) === String(serviceData.college_id),
@@ -2802,11 +3017,11 @@ const renderStep2 = () => {
       const activeTextDecoration = isContentEmpty
         ? "none"
         : [
-            templateData.font_underline ? "underline" : "",
-            templateData.font_strikethrough ? "line-through" : "",
-          ]
-            .filter(Boolean)
-            .join(" ") || "none";
+          templateData.font_underline ? "underline" : "",
+          templateData.font_strikethrough ? "line-through" : "",
+        ]
+          .filter(Boolean)
+          .join(" ") || "none";
       const activeColor = isContentEmpty ? "var(--text-primary)" : templateData.font_color || "var(--text-primary)";
       const activeBgColor = isContentEmpty
         ? "transparent"
@@ -2907,7 +3122,7 @@ const renderStep2 = () => {
         content && content.trim()
           ? content
           : selectedCollege?.metadata?.header_content ||
-            `[center][b][size:16]${(selectedCollege?.name || "PYDAH COLLEGE").toUpperCase()}[/size][/b][/center]\n[center][size:10](Approved by AICTE, Affiliated to Andhra University, Accredited by NAAC 'A+' Grade)[/size][/center]\n----------------------------------------`;
+          `[center][b][size:16]${(selectedCollege?.name || "PYDAH COLLEGE").toUpperCase()}[/size][/b][/center]\n[center][size:10](Approved by AICTE, Affiliated to Andhra University, Accredited by NAAC 'A+' Grade)[/size][/center]\n----------------------------------------`;
 
       const lines = headerText
         .replace(/\r\n/g, "\n")
@@ -3049,7 +3264,7 @@ const renderStep2 = () => {
       );
     };
 
-        // Process content to show input fields for ___ and replace @ variables with individual line alignment
+    // Process content to show input fields for ___ and replace @ variables with individual line alignment
     const processContentForPreview = (content, defaultAlignment = "left") => {
       if (!content) return "";
 
@@ -3329,11 +3544,10 @@ const renderStep2 = () => {
             <button
               type="button"
               onClick={() => handleSwitchViewMode("word-canvas")}
-              className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition ${
-                viewMode === "word-canvas"
-                  ? "bg-surface text-[var(--primary)] shadow-xs"
-                  : "text-primary hover:text-white hover:bg-[var(--primary-light)]"
-              }`}
+              className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition ${viewMode === "word-canvas"
+                ? "bg-surface text-[var(--primary)] shadow-xs"
+                : "text-primary hover:text-white hover:bg-[var(--primary-light)]"
+                }`}
               title="Full Microsoft Word Document Canvas (WYSIWYG on Paper)"
             >
               <FileText size={13} /> Word Canvas
@@ -3341,11 +3555,10 @@ const renderStep2 = () => {
             <button
               type="button"
               onClick={() => handleSwitchViewMode("split")}
-              className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition ${
-                viewMode === "split"
-                  ? "bg-surface text-[var(--primary)] shadow-xs"
-                  : "text-primary hover:text-white hover:bg-[var(--primary-light)]"
-              }`}
+              className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition ${viewMode === "split"
+                ? "bg-surface text-[var(--primary)] shadow-xs"
+                : "text-primary hover:text-white hover:bg-[var(--primary-light)]"
+                }`}
               title="Side-by-Side: Word Editor on Left, Live Result on Right"
             >
               <Columns size={13} /> Split View
@@ -3353,11 +3566,10 @@ const renderStep2 = () => {
             <button
               type="button"
               onClick={() => handleSwitchViewMode("preview")}
-              className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition ${
-                viewMode === "preview"
-                  ? "bg-surface text-[var(--primary)] shadow-xs"
-                  : "text-primary hover:text-white hover:bg-[var(--primary-light)]"
-              }`}
+              className={`px-3 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition ${viewMode === "preview"
+                ? "bg-surface text-[var(--primary)] shadow-xs"
+                : "text-primary hover:text-white hover:bg-[var(--primary-light)]"
+                }`}
               title="Full Print Layout Preview"
             >
               <Eye size={13} /> Print Preview
@@ -3398,11 +3610,10 @@ const renderStep2 = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveRibbonTab(tab.id)}
-                className={`px-4 py-1.5 font-medium transition text-xs border-t-2 ${
-                  activeRibbonTab === tab.id
-                    ? "bg-surface text-[var(--primary)] font-bold border-t-[var(--primary)] border-x border-x-[var(--border)] -mb-px shadow-2xs"
-                    : "border-t-transparent text-sub hover:bg-[var(--warning-light)] hover:text-main"
-                }`}
+                className={`px-4 py-1.5 font-medium transition text-xs border-t-2 ${activeRibbonTab === tab.id
+                  ? "bg-surface text-[var(--primary)] font-bold border-t-[var(--primary)] border-x border-x-[var(--border)] -mb-px shadow-2xs"
+                  : "border-t-transparent text-sub hover:bg-[var(--warning-light)] hover:text-main"
+                  }`}
               >
                 {tab.label}
               </button>
@@ -3414,22 +3625,20 @@ const renderStep2 = () => {
             <button
               type="button"
               onClick={() => setEditingSection("body")}
-              className={`px-2.5 py-1 rounded text-xs font-bold flex items-center gap-1.5 transition ${
-                editingSection === "body"
-                  ? "bg-surface text-primary shadow-xs"
-                  : "text-sub hover:text-main"
-              }`}
+              className={`px-2.5 py-1 rounded text-xs font-bold flex items-center gap-1.5 transition ${editingSection === "body"
+                ? "bg-surface text-primary shadow-xs"
+                : "text-sub hover:text-main"
+                }`}
             >
               <FileText size={12} /> Certificate Body
             </button>
             <button
               type="button"
               onClick={() => setEditingSection("header")}
-              className={`px-2.5 py-1 rounded text-xs font-bold flex items-center gap-1.5 transition ${
-                editingSection === "header"
-                  ? "bg-primary text-white shadow-xs"
-                  : "text-sub hover:text-main"
-              }`}
+              className={`px-2.5 py-1 rounded text-xs font-bold flex items-center gap-1.5 transition ${editingSection === "header"
+                ? "bg-primary text-white shadow-xs"
+                : "text-sub hover:text-main"
+                }`}
             >
               <Building2 size={12} /> Dynamic College Header
             </button>
@@ -3513,11 +3722,31 @@ const renderStep2 = () => {
                         type="number"
                         min="8"
                         max="36"
-                        value={activeFontSize || templateData.font_size || 12}
+                        value={fontSizeDraft !== null ? fontSizeDraft : (activeFontSize || templateData.font_size || 12)}
                         onMouseDown={() => saveCurrentRange()}
                         onChange={(e) => {
-                          const newSize = parseInt(e.target.value) || 12;
-                          applyFormatToSelection("size", newSize);
+                          const raw = e.target.value;
+                          setFontSizeDraft(raw);
+                          const parsed = parseInt(raw, 10);
+                          if (!isNaN(parsed) && parsed >= 8 && parsed <= 72) {
+                            applyFormatToSelection("size", parsed);
+                          }
+                        }}
+                        onBlur={() => {
+                          if (fontSizeDraft !== null) {
+                            const parsed = parseInt(fontSizeDraft, 10);
+                            if (!isNaN(parsed)) {
+                              const clamped = Math.min(Math.max(parsed, 8), 72);
+                              applyFormatToSelection("size", clamped);
+                            }
+                            setFontSizeDraft(null);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            e.currentTarget.blur();
+                          }
                         }}
                         className="w-7 text-center text-xs font-bold text-main bg-transparent outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                       />
@@ -3628,11 +3857,10 @@ const renderStep2 = () => {
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => applyFormatToSelection("bold")}
-                      className={`w-6 h-6 flex items-center justify-center rounded text-xs transition ${
-                        (activeBold ?? templateData.font_bold)
-                          ? "bg-[var(--primary-light)] text-primary font-extrabold ring-1 ring-primary"
-                          : "hover:bg-background text-main font-bold"
-                      }`}
+                      className={`w-6 h-6 flex items-center justify-center rounded text-xs transition ${(activeBold ?? templateData.font_bold)
+                        ? "bg-[var(--primary-light)] text-primary font-extrabold ring-1 ring-primary"
+                        : "hover:bg-background text-main font-bold"
+                        }`}
                       title="Bold (Ctrl+B)"
                     >
                       <Bold size={13} />
@@ -3642,11 +3870,10 @@ const renderStep2 = () => {
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => applyFormatToSelection("italic")}
-                      className={`w-6 h-6 flex items-center justify-center rounded text-xs transition ${
-                        (activeItalic ?? templateData.font_italic)
-                          ? "bg-[var(--primary-light)] text-primary ring-1 ring-primary italic"
-                          : "hover:bg-background text-main italic"
-                      }`}
+                      className={`w-6 h-6 flex items-center justify-center rounded text-xs transition ${(activeItalic ?? templateData.font_italic)
+                        ? "bg-[var(--primary-light)] text-primary ring-1 ring-primary italic"
+                        : "hover:bg-background text-main italic"
+                        }`}
                       title="Italic (Ctrl+I)"
                     >
                       <Italic size={13} />
@@ -3656,11 +3883,10 @@ const renderStep2 = () => {
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => applyFormatToSelection("underline")}
-                      className={`w-6 h-6 flex items-center justify-center rounded text-xs transition ${
-                        (activeUnderline ?? templateData.font_underline)
-                          ? "bg-[var(--primary-light)] text-primary ring-1 ring-primary underline"
-                          : "hover:bg-background text-main underline"
-                      }`}
+                      className={`w-6 h-6 flex items-center justify-center rounded text-xs transition ${(activeUnderline ?? templateData.font_underline)
+                        ? "bg-[var(--primary-light)] text-primary ring-1 ring-primary underline"
+                        : "hover:bg-background text-main underline"
+                        }`}
                       title="Underline (Ctrl+U)"
                     >
                       <Underline size={13} />
@@ -3670,11 +3896,10 @@ const renderStep2 = () => {
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => applyFormatToSelection("strike")}
-                      className={`w-6 h-6 flex items-center justify-center rounded text-xs transition ${
-                        (activeStrike ?? templateData.font_strikethrough)
-                          ? "bg-[var(--primary-light)] text-primary ring-1 ring-primary"
-                          : "hover:bg-background text-main"
-                      }`}
+                      className={`w-6 h-6 flex items-center justify-center rounded text-xs transition ${(activeStrike ?? templateData.font_strikethrough)
+                        ? "bg-[var(--primary-light)] text-primary ring-1 ring-primary"
+                        : "hover:bg-background text-main"
+                        }`}
                       title="Strikethrough"
                     >
                       <Strikethrough size={13} />
@@ -3713,11 +3938,10 @@ const renderStep2 = () => {
                           setShowFontColorDropdown(false);
                           setShowCaseDropdown(false);
                         }}
-                        className={`h-6 px-1 flex items-center gap-0.5 rounded text-main text-xs transition ${
-                          templateData.font_highlight && templateData.font_highlight !== "transparent"
-                            ? "bg-[var(--warning-light)] ring-1 ring-warning"
-                            : "hover:bg-background"
-                        }`}
+                        className={`h-6 px-1 flex items-center gap-0.5 rounded text-main text-xs transition ${templateData.font_highlight && templateData.font_highlight !== "transparent"
+                          ? "bg-[var(--warning-light)] ring-1 ring-warning"
+                          : "hover:bg-background"
+                          }`}
                         title="Text Highlight Color"
                       >
                         <Highlighter size={13} className="text-warning" />
@@ -3945,11 +4169,10 @@ const renderStep2 = () => {
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => deleteTable()}
-                      className={`h-6 px-1.5 flex items-center gap-1 rounded text-xs transition ${
-                        isInsideTable
-                          ? "bg-[var(--danger-light)] hover:bg-[var(--danger-light)] border border-danger text-danger font-bold shadow-xs"
-                          : "bg-[var(--danger-light)] hover:bg-[var(--danger-light)] border border-[var(--danger-light)] text-danger"
-                      }`}
+                      className={`h-6 px-1.5 flex items-center gap-1 rounded text-xs transition ${isInsideTable
+                        ? "bg-[var(--danger-light)] hover:bg-[var(--danger-light)] border border-danger text-danger font-bold shadow-xs"
+                        : "bg-[var(--danger-light)] hover:bg-[var(--danger-light)] border border-[var(--danger-light)] text-danger"
+                        }`}
                       title="Delete Table (Remove table from canvas)"
                     >
                       <Trash2 size={13} className="text-danger" />
@@ -3964,11 +4187,10 @@ const renderStep2 = () => {
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => applyDocumentAlignment("left")}
-                        className={`p-1 rounded transition ${
-                          templateData.middle_alignment === "left"
-                            ? "bg-primary text-white shadow-2xs"
-                            : "text-sub hover:bg-surface"
-                        }`}
+                        className={`p-1 rounded transition ${templateData.middle_alignment === "left"
+                          ? "bg-primary text-white shadow-2xs"
+                          : "text-sub hover:bg-surface"
+                          }`}
                         title="Align Left (All Text)"
                       >
                         <AlignLeft size={12} />
@@ -3977,11 +4199,10 @@ const renderStep2 = () => {
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => applyDocumentAlignment("center")}
-                        className={`p-1 rounded transition ${
-                          templateData.middle_alignment === "center"
-                            ? "bg-primary text-white shadow-2xs"
-                            : "text-sub hover:bg-surface"
-                        }`}
+                        className={`p-1 rounded transition ${templateData.middle_alignment === "center"
+                          ? "bg-primary text-white shadow-2xs"
+                          : "text-sub hover:bg-surface"
+                          }`}
                         title="Center (All Text)"
                       >
                         <AlignCenter size={12} />
@@ -3990,11 +4211,10 @@ const renderStep2 = () => {
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => applyDocumentAlignment("right")}
-                        className={`p-1 rounded transition ${
-                          templateData.middle_alignment === "right"
-                            ? "bg-primary text-white shadow-2xs"
-                            : "text-sub hover:bg-surface"
-                        }`}
+                        className={`p-1 rounded transition ${templateData.middle_alignment === "right"
+                          ? "bg-primary text-white shadow-2xs"
+                          : "text-sub hover:bg-surface"
+                          }`}
                         title="Align Right (All Text)"
                       >
                         <AlignRight size={12} />
@@ -4003,11 +4223,10 @@ const renderStep2 = () => {
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => applyDocumentAlignment("justify")}
-                        className={`p-1 rounded transition ${
-                          templateData.middle_alignment === "justify"
-                            ? "bg-primary text-white shadow-2xs"
-                            : "text-sub hover:bg-surface"
-                        }`}
+                        className={`p-1 rounded transition ${templateData.middle_alignment === "justify"
+                          ? "bg-primary text-white shadow-2xs"
+                          : "text-sub hover:bg-surface"
+                          }`}
                         title="Justify (All Text)"
                       >
                         <AlignJustify size={12} />
@@ -4020,11 +4239,10 @@ const renderStep2 = () => {
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => applyLineAlignment("left")}
-                        className={`p-1 rounded transition ${
-                          currentAlign === "left"
-                            ? "bg-primary text-white shadow-2xs"
-                            : "text-sub hover:bg-surface hover:text-primary"
-                        }`}
+                        className={`p-1 rounded transition ${currentAlign === "left"
+                          ? "bg-primary text-white shadow-2xs"
+                          : "text-sub hover:bg-surface hover:text-primary"
+                          }`}
                         title="Format Current Line Left"
                       >
                         <AlignLeft size={12} />
@@ -4033,11 +4251,10 @@ const renderStep2 = () => {
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => applyLineAlignment("center")}
-                        className={`p-1 rounded transition ${
-                          currentAlign === "center"
-                            ? "bg-primary text-white shadow-2xs"
-                            : "text-sub hover:bg-surface hover:text-primary"
-                        }`}
+                        className={`p-1 rounded transition ${currentAlign === "center"
+                          ? "bg-primary text-white shadow-2xs"
+                          : "text-sub hover:bg-surface hover:text-primary"
+                          }`}
                         title="Format Current Line Center"
                       >
                         <AlignCenter size={12} />
@@ -4046,11 +4263,10 @@ const renderStep2 = () => {
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => applyLineAlignment("right")}
-                        className={`p-1 rounded transition ${
-                          currentAlign === "right"
-                            ? "bg-primary text-white shadow-2xs"
-                            : "text-sub hover:bg-surface hover:text-primary"
-                        }`}
+                        className={`p-1 rounded transition ${currentAlign === "right"
+                          ? "bg-primary text-white shadow-2xs"
+                          : "text-sub hover:bg-surface hover:text-primary"
+                          }`}
                         title="Format Current Line Right"
                       >
                         <AlignRight size={12} />
@@ -4059,11 +4275,10 @@ const renderStep2 = () => {
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => applyLineAlignment("justify")}
-                        className={`p-1 rounded transition ${
-                          currentAlign === "justify"
-                            ? "bg-primary text-white shadow-2xs"
-                            : "text-sub hover:bg-surface hover:text-primary"
-                        }`}
+                        className={`p-1 rounded transition ${currentAlign === "justify"
+                          ? "bg-primary text-white shadow-2xs"
+                          : "text-sub hover:bg-surface hover:text-primary"
+                          }`}
                         title="Format Current Line Justify"
                       >
                         <AlignJustify size={12} />
@@ -4113,11 +4328,10 @@ const renderStep2 = () => {
                           setTemplateData((prev) => ({ ...prev, page_size: sz }));
                           toast.success(`Sheet size: ${sz}`);
                         }}
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition ${
-                          activeSheetKey === sz
-                            ? "bg-primary text-white shadow-2xs"
-                            : "bg-background text-sub hover:bg-background"
-                        }`}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition ${activeSheetKey === sz
+                          ? "bg-primary text-white shadow-2xs"
+                          : "bg-background text-sub hover:bg-background"
+                          }`}
                         title={`Switch to ${sz}`}
                       >
                         {sz}
@@ -4132,11 +4346,10 @@ const renderStep2 = () => {
                           page_orientation: isLandscape ? "portrait" : "landscape",
                         }))
                       }
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition ${
-                        isLandscape
-                          ? "bg-primary text-white"
-                          : "bg-background text-sub hover:bg-background"
-                      }`}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition ${isLandscape
+                        ? "bg-primary text-white"
+                        : "bg-background text-sub hover:bg-background"
+                        }`}
                       title={isLandscape ? "Landscape Orientation" : "Portrait Orientation"}
                     >
                       {isLandscape ? "Land" : "Port"}
@@ -4497,11 +4710,10 @@ const renderStep2 = () => {
                                     setHoverCols(c);
                                   }}
                                   onClick={() => insertTable(r, c)}
-                                  className={`w-6 h-6 border rounded-xs cursor-pointer transition-all ${
-                                    isSelected
-                                      ? "bg-primary border-primary shadow-2xs scale-105"
-                                      : "bg-surface border-border-strong hover:border-border-strong"
-                                  }`}
+                                  className={`w-6 h-6 border rounded-xs cursor-pointer transition-all ${isSelected
+                                    ? "bg-primary border-primary shadow-2xs scale-105"
+                                    : "bg-surface border-border-strong hover:border-border-strong"
+                                    }`}
                                 />
                               );
                             })}
@@ -4805,11 +5017,10 @@ const renderStep2 = () => {
                           page_orientation: "portrait",
                         }))
                       }
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
-                        !isLandscape
-                          ? "bg-primary text-white"
-                          : "bg-surface border border-border-strong text-sub hover:bg-background"
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${!isLandscape
+                        ? "bg-primary text-white"
+                        : "bg-surface border border-border-strong text-sub hover:bg-background"
+                        }`}
                     >
                       Portrait
                     </button>
@@ -4821,11 +5032,10 @@ const renderStep2 = () => {
                           page_orientation: "landscape",
                         }))
                       }
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
-                        isLandscape
-                          ? "bg-primary text-white"
-                          : "bg-surface border border-border-strong text-sub hover:bg-background"
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${isLandscape
+                        ? "bg-primary text-white"
+                        : "bg-surface border border-border-strong text-sub hover:bg-background"
+                        }`}
                     >
                       Landscape
                     </button>
@@ -4845,33 +5055,30 @@ const renderStep2 = () => {
                 <button
                   type="button"
                   onClick={() => handleSwitchViewMode("word-canvas")}
-                  className={`px-3 py-1 rounded text-xs font-semibold flex items-center gap-1.5 ${
-                    viewMode === "word-canvas"
-                      ? "bg-primary text-white shadow-xs"
-                      : "text-sub hover:bg-surface"
-                  }`}
+                  className={`px-3 py-1 rounded text-xs font-semibold flex items-center gap-1.5 ${viewMode === "word-canvas"
+                    ? "bg-primary text-white shadow-xs"
+                    : "text-sub hover:bg-surface"
+                    }`}
                 >
                   <FileText size={13} /> Word Canvas
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSwitchViewMode("split")}
-                  className={`px-3 py-1 rounded text-xs font-semibold flex items-center gap-1.5 ${
-                    viewMode === "split"
-                      ? "bg-primary text-white shadow-xs"
-                      : "text-sub hover:bg-surface"
-                  }`}
+                  className={`px-3 py-1 rounded text-xs font-semibold flex items-center gap-1.5 ${viewMode === "split"
+                    ? "bg-primary text-white shadow-xs"
+                    : "text-sub hover:bg-surface"
+                    }`}
                 >
                   <Columns size={13} /> Split View
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSwitchViewMode("preview")}
-                  className={`px-3 py-1 rounded text-xs font-semibold flex items-center gap-1.5 ${
-                    viewMode === "preview"
-                      ? "bg-primary text-white shadow-xs"
-                      : "text-sub hover:bg-surface"
-                  }`}
+                  className={`px-3 py-1 rounded text-xs font-semibold flex items-center gap-1.5 ${viewMode === "preview"
+                    ? "bg-primary text-white shadow-xs"
+                    : "text-sub hover:bg-surface"
+                    }`}
                 >
                   <Eye size={13} /> Print Preview
                 </button>
@@ -4896,11 +5103,10 @@ const renderStep2 = () => {
                     key={z}
                     type="button"
                     onClick={() => setZoomLevel(z)}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                      zoomLevel === z
-                        ? "bg-primary text-white"
-                        : "text-sub hover:bg-background"
-                    }`}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${zoomLevel === z
+                      ? "bg-primary text-white"
+                      : "text-sub hover:bg-background"
+                      }`}
                   >
                     {z}%
                   </button>
@@ -5021,11 +5227,10 @@ const renderStep2 = () => {
               >
                 {/* Dynamic College Header Section */}
                 <div
-                  className={`w-full flex-shrink-0 flex flex-col justify-center mb-3 relative transition-all ${
-                    editingSection === "header"
-                      ? "p-3 bg-[var(--primary-light)] border-2 border-dashed border-primary rounded-lg shadow-sm"
-                      : "pb-2 border-b border-border cursor-pointer hover:bg-[var(--background)]/80 rounded group"
-                  }`}
+                  className={`w-full flex-shrink-0 flex flex-col justify-center mb-3 relative transition-all ${editingSection === "header"
+                    ? "p-3 bg-[var(--primary-light)] border-2 border-dashed border-primary rounded-lg shadow-sm"
+                    : "pb-2 border-b border-border cursor-pointer hover:bg-[var(--background)]/80 rounded group"
+                    }`}
                   style={{
                     minHeight: `${templateData.header_height || 80}px`,
                     fontFamily: "Calibri, 'Segoe UI', Arial, sans-serif",
@@ -5186,11 +5391,10 @@ const renderStep2 = () => {
                                       header_image_position: pos,
                                     })
                                   }
-                                  className={`px-1.5 py-0.5 rounded capitalize text-[10px] font-bold ${
-                                    (templateData.header_image_position || "left") === pos
-                                      ? "bg-primary text-white"
-                                      : "text-sub hover:bg-background"
-                                  }`}
+                                  className={`px-1.5 py-0.5 rounded capitalize text-[10px] font-bold ${(templateData.header_image_position || "left") === pos
+                                    ? "bg-primary text-white"
+                                    : "text-sub hover:bg-background"
+                                    }`}
                                 >
                                   {pos}
                                 </button>
@@ -5240,9 +5444,8 @@ const renderStep2 = () => {
 
                 {/* Direct Word Paper Editor (The Editable Document Body - Pure WYSIWYG) */}
                 <div
-                  className={`flex-1 flex flex-col relative transition-all ${
-                    editingSection === "body" ? "ring-1 ring-[var(--primary-light)] rounded-md p-1" : ""
-                  }`}
+                  className={`flex-1 flex flex-col relative transition-all ${editingSection === "body" ? "ring-1 ring-[var(--primary-light)] rounded-md p-1" : ""
+                    }`}
                   style={{
                     paddingTop: `${templateData.middle_section_padding || 20}px`,
                     paddingBottom: `${templateData.middle_section_padding || 20}px`,
@@ -5776,7 +5979,7 @@ const renderStep2 = () => {
     );
   };
 
-    const renderStep3 = () => (
+  const renderStep3 = () => (
     <div className="space-y-8 max-w-6xl mx-auto py-6">
       <div className="text-center mb-8">
         <h2 className="text-4xl font-bold text-main flex items-center justify-center gap-4 mb-3">

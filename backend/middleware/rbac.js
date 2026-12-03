@@ -53,6 +53,31 @@ const verifyRole = (...allowedRoles) => {
 };
 
 /**
+ * Load latest active status and permissions for RBAC users from DB so permission
+ * updates take effect immediately without forcing re-login; falls back to JWT permissions.
+ */
+const resolveEffectivePermissions = async (user) => {
+  if (!user || !user.id || user.role === 'student' || user.role === 'parent' || user.role === 'staff') {
+    return { active: true, permissions: user?.permissions };
+  }
+  try {
+    const [rows] = await masterPool.query(
+      'SELECT permissions, is_active FROM rbac_users WHERE id = ? LIMIT 1',
+      [user.id]
+    );
+    if (rows && rows.length > 0) {
+      return {
+        active: Boolean(rows[0].is_active),
+        permissions: rows[0].permissions ?? user.permissions
+      };
+    }
+  } catch (err) {
+    console.error('Error loading live RBAC permissions:', err.message);
+  }
+  return { active: true, permissions: user.permissions };
+};
+
+/**
  * Verify user has permission for a module
  * Usage: verifyPermission('student_management', 'write')
  */
@@ -72,8 +97,17 @@ const verifyPermission = (module, operation = 'read') => {
       return next();
     }
 
+    const { active, permissions } = await resolveEffectivePermissions(user);
+    if (!active) {
+      return res.status(403).json({
+        success: false,
+        message: 'Account deactivated'
+      });
+    }
+    user.permissions = permissions;
+
     // Check if user has the required permission
-    if (!hasPermission(user.permissions, module, operation)) {
+    if (!hasPermission(permissions, module, operation)) {
       return res.status(403).json({
         success: false,
         message: `Access denied. Required permission: ${module} (${operation})`
@@ -558,8 +592,15 @@ const verifyPermissionAny = (pairs) => {
     const user = req.user || req.admin;
     if (!user) return res.status(401).json({ success: false, message: 'Authentication required' });
     if (isSuperAdmin(user)) return next();
+
+    const { active, permissions } = await resolveEffectivePermissions(user);
+    if (!active) {
+      return res.status(403).json({ success: false, message: 'Account deactivated' });
+    }
+    user.permissions = permissions;
+
     for (const [module, action] of pairs) {
-      if (hasPermission(user.permissions, module, action)) return next();
+      if (hasPermission(permissions, module, action)) return next();
     }
     return res.status(403).json({
       success: false,

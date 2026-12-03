@@ -132,7 +132,7 @@ const AddServiceWizard = () => {
   const [activeCursorPos, setActiveCursorPos] = useState({ start: 0, end: 0 });
   const [activeHeaderCursorPos, setActiveHeaderCursorPos] = useState({ start: 0, end: 0 });
   const lastValidSelectionRef = React.useRef({ start: 0, end: 0, field: "middle_content", section: "body" });
-  const [currentAlign, setCurrentAlign] = useState("left");
+  const [currentAlign, setCurrentAlign] = useState(null);
   const savedRangeRef = React.useRef(null);
   const isRestoringSelectionRef = React.useRef(false);
   const [activeFontFamily, setActiveFontFamily] = useState("Calibri");
@@ -175,22 +175,34 @@ const AddServiceWizard = () => {
 
   const updateActiveCommandStates = () => {
     try {
-      if (document.queryCommandState("justifyCenter")) {
-        setCurrentAlign("center");
-      } else if (document.queryCommandState("justifyRight")) {
-        setCurrentAlign("right");
-      } else if (document.queryCommandState("justifyFull")) {
-        setCurrentAlign("justify");
-      } else {
-        setCurrentAlign("left");
+      const sel = window.getSelection();
+      const ed = contentEditableRef.current;
+
+      // Track only explicit per-line alignment overrides so Line: buttons stay distinct from Document Alignment
+      let lineAlign = null;
+      if (sel && sel.anchorNode && ed?.contains(sel.anchorNode)) {
+        let alignNode = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentNode : sel.anchorNode;
+        while (alignNode && alignNode !== ed && !/^(DIV|P|H[1-6]|LI|TD|TH|CENTER)$/i.test(alignNode.tagName)) {
+          alignNode = alignNode.parentNode;
+        }
+        if (alignNode && alignNode !== ed) {
+          if (alignNode.tagName === "CENTER") {
+            lineAlign = "center";
+          } else {
+            const explicitAlign = (alignNode.style?.textAlign || alignNode.getAttribute("align") || "").toLowerCase();
+            if (["left", "center", "right", "justify"].includes(explicitAlign)) {
+              lineAlign = explicitAlign;
+            }
+          }
+        }
       }
+      setCurrentAlign(lineAlign);
 
       // Check if cursor is inside a table
-      const sel = window.getSelection();
       let foundTable = null;
-      if (sel && sel.anchorNode && contentEditableRef.current?.contains(sel.anchorNode)) {
+      if (sel && sel.anchorNode && ed?.contains(sel.anchorNode)) {
         let node = sel.anchorNode;
-        while (node && node !== contentEditableRef.current) {
+        while (node && node !== ed) {
           if (node.tagName === "TABLE" || node.classList?.contains("word-canvas-table")) {
             foundTable = node;
             break;
@@ -758,6 +770,11 @@ const AddServiceWizard = () => {
         return `\n[list=1]${items}\n[/list]\n`;
       });
 
+    // Collapse empty block lines before alignment extraction so blank lines never acquire [center]/[left] tags
+    out = out
+      .replace(/<(?:div|p)[^>]*>\s*(?:<br\s*\/?>|&nbsp;|\u00a0)+\s*<\/(?:div|p)>/gi, "\n")
+      .replace(/<br\s*\/?>\s*(?=<\/(?:div|p|li)>)/gi, "");
+
     // Paragraph / Div / Span / Alignments
     out = out
       .replace(/<center[^>]*>([\s\S]*?)<\/center>/gi, "\n[center]$1[/center]")
@@ -781,12 +798,13 @@ const AddServiceWizard = () => {
       .replace(/<span[^>]*style=['"][^'"]*color:\s*([^;"]+);?[^'"]*['"][^>]*>([\s\S]*?)<\/span>/gi, "[color:$1]$2[/color]")
       .replace(/<font color="([^"]+)">([\s\S]*?)<\/font>/gi, "[color:$1]$2[/color]")
       .replace(/<span[^>]*style=['"][^'"]*background-color:\s*([^;"]+);?[^'"]*['"][^>]*>([\s\S]*?)<\/span>/gi, "[highlight:$1]$2[/highlight]")
-      .replace(/<div>\s*<br\s*\/?>\s*<\/div>/gi, "\n")
-      .replace(/<p>\s*<br\s*\/?>\s*<\/p>/gi, "\n")
+      .replace(/<div[^>]*>\s*<br\s*\/?>\s*<\/div>/gi, "\n")
+      .replace(/<p[^>]*>\s*<br\s*\/?>\s*<\/p>/gi, "\n")
       .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<div>([\s\S]*?)<\/div>/gi, "\n$1")
-      .replace(/<p>([\s\S]*?)<\/p>/gi, "\n$1")
+      .replace(/<div[^>]*>([\s\S]*?)<\/div>/gi, "\n$1")
+      .replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, "\n$1")
       .replace(/<\/?[a-z0-9_-]+[^>]*>/gi, "")
+      .replace(/&nbsp;|\u00a0/gi, " ")
       .replace(/&amp;/gi, "&")
       .replace(/&lt;/gi, "<")
       .replace(/&gt;/gi, ">")
@@ -794,7 +812,80 @@ const AddServiceWizard = () => {
       .replace(/&#39;/gi, "'")
       .replace(/\[(left|center|right|justify|b|bold|i|italic|u|underline|s|strike|sub|sup)\]\s*\[\/\1\]/gi, "");
 
-    return out.replace(/\r/g, "").replace(/\n{6,}/g, "\n\n\n\n\n");
+    return out.replace(/\r/g, "");
+  };
+
+  /**
+   * Splits a block container on separating <br> descendants (including inside inline spans) into flat <div> lines.
+   * Returns an array of <div> elements, or null if no internal line break separates content.
+   */
+  const splitBlockElementOnBr = (container, inheritStyle = "") => {
+    const allBrs = Array.from(container.querySelectorAll("br")).filter(
+      (br) => !br.closest("table")
+    );
+    if (allBrs.length === 0) return null;
+
+    // A single trailing <br> at the very end of an empty or single-line block does not split lines
+    const isContentAfterNode = (node) => {
+      const rangeAfter = document.createRange();
+      rangeAfter.setStartAfter(node);
+      rangeAfter.setEnd(container, container.childNodes.length);
+      const frag = rangeAfter.cloneContents();
+      if (frag.querySelector("br, img")) return true;
+      const walker = document.createTreeWalker(frag, NodeFilter.SHOW_TEXT, null);
+      let txt;
+      while ((txt = walker.nextNode())) {
+        if (txt.nodeValue && txt.nodeValue.length > 0) return true;
+      }
+      return false;
+    };
+
+    const separatingBrs = allBrs.filter((br) => isContentAfterNode(br));
+    if (separatingBrs.length === 0) return null;
+
+    const createdDivs = [];
+    let lastStartNode = null;
+
+    const makeLineDiv = (frag) => {
+      const lineDiv = document.createElement("div");
+      if (inheritStyle) lineDiv.setAttribute("style", inheritStyle);
+      lineDiv.appendChild(frag);
+      const hasBr = !!lineDiv.querySelector("br");
+      const hasVisibleText = Array.from(lineDiv.childNodes).some((n) => {
+        if (n.nodeType === 1 && n.hasAttribute("data-align-marker")) return false;
+        return (n.textContent || "").length > 0;
+      });
+      if (!hasVisibleText && !hasBr) {
+        lineDiv.appendChild(document.createElement("br"));
+      }
+      return lineDiv;
+    };
+
+    separatingBrs.forEach((br) => {
+      const segRange = document.createRange();
+      if (lastStartNode) {
+        segRange.setStartAfter(lastStartNode);
+      } else {
+        segRange.setStart(container, 0);
+      }
+      segRange.setEndBefore(br);
+      createdDivs.push(makeLineDiv(segRange.extractContents()));
+      lastStartNode = br;
+    });
+
+    const tailRange = document.createRange();
+    tailRange.setStartAfter(lastStartNode);
+    tailRange.setEnd(container, container.childNodes.length);
+    const tailDiv = makeLineDiv(tailRange.extractContents());
+    // Drop a lone trailing placeholder <br> at the end of a non-empty last line
+    const tailBrs = Array.from(tailDiv.querySelectorAll("br"));
+    if (tailBrs.length === 1 && (tailDiv.textContent || "").length > 0 && tailDiv.lastChild === tailBrs[0]) {
+      tailBrs[0].remove();
+    }
+    createdDivs.push(tailDiv);
+
+    separatingBrs.forEach((br) => br.remove());
+    return createdDivs;
   };
 
   const processPastedContent = (html, text) => {
@@ -812,6 +903,12 @@ const AddServiceWizard = () => {
       // Strip raw BBCode alignment tags if accidentally copied
       fragment = fragment.replace(/\[\/?(?:center|right|justify|left)\]/gi, "");
 
+      // Preserve Word tab spans before stripping mso-* properties
+      fragment = fragment.replace(
+        /<span[^>]*mso-tab-count\s*:\s*(\d+)[^>]*>[\s\S]*?<\/span>/gi,
+        (m, count) => "\u00a0".repeat(Math.min((parseInt(count, 10) || 1) * 4, 48))
+      );
+
       // Strip office XML, scripts, styles, meta, comments
       fragment = fragment
         .replace(/<o:p[\s\S]*?<\/o:p>/gi, "")
@@ -827,26 +924,104 @@ const AddServiceWizard = () => {
       // Clean Word margins, excessive line heights, and text-justify safely without corrupting tags
       fragment = fragment.replace(/(?:margin(?:-[a-z]+)?|line-height|text-justify)\s*:\s*[^;'"<>]+;?/gi, "");
 
-      // Convert Word paragraphs to divs with preserved alignment
-      fragment = fragment.replace(/<p([^>]*)>([\s\S]*?)<\/p>/gi, (match, attrs, inner) => {
-        const stripped = inner.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
-        if (!stripped) {
-          return "<div><br></div>";
-        }
-        let align = "";
-        if (/center/i.test(attrs)) align = "text-align: center;";
-        else if (/right/i.test(attrs)) align = "text-align: right;";
-        else if (/justify/i.test(attrs)) align = "text-align: justify; text-justify: inter-word;";
-        else if (/left/i.test(attrs)) align = "text-align: left;";
+      const temp = document.createElement("div");
+      temp.innerHTML = fragment;
 
-        const styleAttr = align ? ` style="${align}"` : "";
-        return `<div${styleAttr}>${inner.replace(/[\r\n]+/g, " ")}</div>`;
+      const extractExplicitAlign = (el) => {
+        if (!el || el.nodeType !== 1) return "";
+        if (el.tagName === "CENTER") return "center";
+        const styleVal = (el.style?.textAlign || "").toLowerCase();
+        if (["center", "right", "justify", "left"].includes(styleVal)) return styleVal;
+        const attrVal = (el.getAttribute("align") || "").toLowerCase();
+        if (["center", "right", "justify", "left"].includes(attrVal)) return attrVal;
+        return "";
+      };
+
+      const hasBlockChildren = (el) =>
+        Array.from(el.children).some((c) =>
+          /^(DIV|P|H[1-6]|UL|OL|LI|TABLE|CENTER|SECTION|ARTICLE|BLOCKQUOTE)$/i.test(c.tagName)
+        );
+
+      // Recursively unwrap container wrappers (e.g. WordSection1, Google Docs wrapper) while propagating explicit alignment
+      const unwrapBlockWrappers = (root) => {
+        let changed = true;
+        while (changed) {
+          changed = false;
+          const wrappers = Array.from(
+            root.querySelectorAll("div, section, article, span, b, strong, font, center")
+          );
+          for (const wrap of wrappers) {
+            if (wrap.closest("table")) continue;
+            if (!hasBlockChildren(wrap)) continue;
+            const parentAlign = extractExplicitAlign(wrap);
+            const children = Array.from(wrap.childNodes);
+            const frag = document.createDocumentFragment();
+            children.forEach((child) => {
+              if (child.nodeType === 1 && parentAlign && !extractExplicitAlign(child)) {
+                if (/^(DIV|P|H[1-6])$/i.test(child.tagName)) {
+                  child.style.textAlign = parentAlign;
+                }
+              } else if (child.nodeType === 3 && child.nodeValue?.trim()) {
+                const div = document.createElement("div");
+                if (parentAlign) div.style.textAlign = parentAlign;
+                div.textContent = child.nodeValue;
+                frag.appendChild(div);
+                return;
+              }
+              frag.appendChild(child);
+            });
+            wrap.replaceWith(frag);
+            changed = true;
+            break;
+          }
+        }
+      };
+      unwrapBlockWrappers(temp);
+
+      // Convert <p>, <h1>-<h6>, <center> into clean flat <div> lines; preserve Word/Docs default-left alignment
+      const isRichParagraphDoc = /<(?:p|h[1-6])\b/i.test(html);
+      Array.from(temp.querySelectorAll("p, h1, h2, h3, h4, h5, h6, center")).forEach((el) => {
+        if (el.closest("table")) return;
+        const div = document.createElement("div");
+        const explicit = extractExplicitAlign(el);
+        const alignToSet = explicit || (isRichParagraphDoc && el.tagName !== "CENTER" ? "left" : "");
+        if (alignToSet) {
+          div.style.textAlign = alignToSet;
+          if (alignToSet === "justify") div.style.textJustify = "inter-word";
+        }
+        while (el.firstChild) div.appendChild(el.firstChild);
+        el.replaceWith(div);
       });
 
-      // Clean empty breaks
-      fragment = fragment.replace(/<br\s*\/?>/gi, "<br>");
+      // Preserve tabs, leading spaces, and consecutive multi-space gaps across paste
+      const walker = document.createTreeWalker(temp, NodeFilter.SHOW_TEXT, null);
+      let textNode;
+      while ((textNode = walker.nextNode())) {
+        let val = textNode.nodeValue || "";
+        val = val.replace(/[\r\n]+/g, " ");
+        val = val.replace(/\t/g, "\u00a0\u00a0\u00a0\u00a0");
+        val = val.replace(/^ +/g, (m) => "\u00a0".repeat(m.length));
+        val = val.replace(/ {2,}/g, (m) => "\u00a0".repeat(m.length));
+        textNode.nodeValue = val;
+      }
 
-      resultHtml = fragment.trim();
+      // Split any <br>-separated multi-line block into independent <div> lines
+      Array.from(temp.querySelectorAll("div")).forEach((div) => {
+        if (div.closest("table")) return;
+        const inheritStyle = div.getAttribute("style") || "";
+        const splitDivs = splitBlockElementOnBr(div, inheritStyle);
+        if (splitDivs && splitDivs.length > 0) {
+          splitDivs.forEach((d) => div.parentNode.insertBefore(d, div));
+          div.remove();
+        } else {
+          const textLen = (div.textContent || "").replace(/\u00a0/g, " ").trim().length;
+          if (textLen === 0 && !div.querySelector("br, img")) {
+            div.innerHTML = "<br>";
+          }
+        }
+      });
+
+      resultHtml = temp.innerHTML.trim();
     }
 
     // Fallback to plain text if no HTML or if HTML stripped to empty
@@ -855,21 +1030,77 @@ const AddServiceWizard = () => {
       resultHtml = lines
         .map((line) => {
           if (!line.trim()) return "<div><br></div>";
-          const leading = line.match(/^ +/);
           let formatted = line
+            .replace(/\t/g, "    ")
             .replace(/&/g, "&amp;")
             .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;");
-          if (leading) {
-            const count = leading[0].length;
-            formatted = "&nbsp;".repeat(count) + formatted.substring(count);
-          }
+            .replace(/>/g, "&gt;")
+            .replace(/^ +/g, (m) => "&nbsp;".repeat(m.length))
+            .replace(/ {2,}/g, (m) => "&nbsp;".repeat(m.length));
           return `<div>${formatted}</div>`;
         })
         .join("");
     }
 
     return resultHtml;
+  };
+
+  /**
+   * Inserts processed paste HTML into the contentEditable canvas and flattens any nested <div> blocks
+   * accidentally trapped inside a styled line block.
+   */
+  const insertPastedHtmlIntoEditor = (ed, cleanHtml) => {
+    if (!ed || !cleanHtml) return;
+    ed.focus();
+    document.execCommand("insertHTML", false, cleanHtml);
+
+    // Promote any non-table <div> nested inside another <div> up to direct children of ed
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const nestedDivs = Array.from(ed.querySelectorAll("div div")).filter(
+        (d) => !d.closest("table")
+      );
+      for (const nested of nestedDivs) {
+        const parentDiv = nested.parentNode;
+        if (!parentDiv || parentDiv === ed || parentDiv.tagName !== "DIV") continue;
+        const parentAlign = (parentDiv.style?.textAlign || "").toLowerCase();
+        const children = Array.from(parentDiv.childNodes);
+        const frag = document.createDocumentFragment();
+        let bufferDiv = null;
+
+        children.forEach((child) => {
+          if (child.nodeType === 1 && child.tagName === "DIV") {
+            if (bufferDiv) {
+              frag.appendChild(bufferDiv);
+              bufferDiv = null;
+            }
+            if (parentAlign && !child.style?.textAlign) {
+              child.style.textAlign = parentAlign;
+            }
+            frag.appendChild(child);
+          } else {
+            if (!bufferDiv) {
+              bufferDiv = document.createElement("div");
+              const pStyle = parentDiv.getAttribute("style");
+              if (pStyle) bufferDiv.setAttribute("style", pStyle);
+            }
+            bufferDiv.appendChild(child);
+          }
+        });
+        if (bufferDiv) {
+          const hasContent = (bufferDiv.textContent || "").length > 0 || bufferDiv.querySelector("br, img");
+          if (hasContent) frag.appendChild(bufferDiv);
+        }
+        parentDiv.replaceWith(frag);
+        changed = true;
+        break;
+      }
+    }
+
+    const bbcode = htmlToBbcode(ed.innerHTML);
+    setTemplateData((prev) => ({ ...prev, middle_content: bbcode }));
+    saveCurrentRange();
   };
 
   // Extract active styles and strip all raw BBCode tags
@@ -1628,10 +1859,7 @@ const AddServiceWizard = () => {
       const cleanHtml = processPastedContent(html, text);
       const ed = contentEditableRef.current;
       if (ed && cleanHtml) {
-        ed.focus();
-        document.execCommand("insertHTML", false, cleanHtml);
-        const bbcode = htmlToBbcode(ed.innerHTML);
-        setTemplateData((prev) => ({ ...prev, middle_content: bbcode }));
+        insertPastedHtmlIntoEditor(ed, cleanHtml);
         toast.success("Pasted");
       }
     } catch {
@@ -1657,6 +1885,59 @@ const AddServiceWizard = () => {
     setTemplateData((prev) => ({ ...prev, [field]: nextContent }));
   };
 
+  const applyDocumentAlignment = (alignment) => {
+    // Document Alignment (All Text) controls middle_alignment across the whole document; keep Line: buttons separate
+    setCurrentAlign(null);
+
+    const ed = contentEditableRef.current;
+    if (ed) {
+      // Unwrap any legacy <center> tags outside tables so parent document alignment applies cleanly
+      ed.querySelectorAll("center").forEach((centerEl) => {
+        if (centerEl.closest("table")) return;
+        const div = document.createElement("div");
+        while (centerEl.firstChild) {
+          div.appendChild(centerEl.firstChild);
+        }
+        centerEl.replaceWith(div);
+      });
+
+      // Clear explicit per-block text alignment outside tables so all document text follows middle_alignment
+      ed.querySelectorAll("*").forEach((el) => {
+        if (el.tagName === "TABLE" || el.closest("table")) return;
+        el.style.removeProperty("text-align");
+        el.style.removeProperty("text-justify");
+        el.removeAttribute("align");
+        if (el.hasAttribute("style") && !el.getAttribute("style")?.trim()) {
+          el.removeAttribute("style");
+        }
+      });
+
+      ed.style.textAlign = alignment;
+      ed.style.textJustify = alignment === "justify" ? "inter-word" : "";
+
+      const bbcode = htmlToBbcode(ed.innerHTML);
+      setTemplateData((prev) => ({
+        ...prev,
+        middle_alignment: alignment,
+        middle_content: bbcode,
+      }));
+      return;
+    }
+
+    // Fallback for split/raw mode where contentEditableRef is not mounted
+    setTemplateData((prev) => {
+      const cleanedContent = (prev.middle_content || "")
+        .split("\n")
+        .map((line) => line.replace(/^\s*\[(left|center|right|justify)\]([\s\S]*?)\[\/\1\]\s*$/i, "$2"))
+        .join("\n");
+      return {
+        ...prev,
+        middle_alignment: alignment,
+        middle_content: cleanedContent,
+      };
+    });
+  };
+
   const applyLineAlignment = (alignment) => {
     if (editingSection === "header") {
       setTemplateData((prev) => ({ ...prev, top_alignment: alignment }));
@@ -1666,45 +1947,172 @@ const AddServiceWizard = () => {
     const ed = contentEditableRef.current;
     if (ed) {
       ed.focus();
-      if (savedRangeRef.current) {
+      const sel = window.getSelection();
+      if (savedRangeRef.current && (!sel || !sel.rangeCount || !ed.contains(sel.anchorNode))) {
         try {
-          const sel = window.getSelection();
           sel.removeAllRanges();
           sel.addRange(savedRangeRef.current);
         } catch (e) {
           // Ignore
         }
       }
-      let cmd = "justifyLeft";
-      if (alignment === "center") cmd = "justifyCenter";
-      else if (alignment === "right") cmd = "justifyRight";
-      else if (alignment === "justify") cmd = "justifyFull";
 
-      try {
-        document.execCommand(cmd, false, null);
-      } catch (e) {
-        // Ignore
+      if (!sel || !sel.rangeCount || !ed.contains(sel.anchorNode)) {
+        return;
       }
 
-      // Also directly apply textAlign style to current block node for instant visual alignment
-      try {
-        const sel = window.getSelection();
-        if (sel && sel.anchorNode) {
-          let node = sel.anchorNode;
-          if (node.nodeType === 3) node = node.parentNode;
-          while (node && node !== ed && !/^(DIV|P|H[1-6]|LI|TD|TH)$/i.test(node.tagName)) {
-            node = node.parentNode;
-          }
-          if (node && node !== ed) {
-            node.style.textAlign = alignment;
-          }
+      const range = sel.getRangeAt(0);
+      const isCollapsed = range.collapsed;
+
+      // Insert temporary markers so splitting <br>-separated lines preserves exact cursor/selection
+      const startMarker = document.createElement("span");
+      startMarker.setAttribute("data-align-marker", "start");
+      let endMarker = null;
+
+      if (isCollapsed) {
+        range.insertNode(startMarker);
+      } else {
+        const endRange = range.cloneRange();
+        endRange.collapse(false);
+        endMarker = document.createElement("span");
+        endMarker.setAttribute("data-align-marker", "end");
+        endRange.insertNode(endMarker);
+
+        const startRange = range.cloneRange();
+        startRange.collapse(true);
+        startRange.insertNode(startMarker);
+      }
+
+      const findBlockInEditor = (node) => {
+        let cur = node;
+        if (cur && cur.nodeType === 3) cur = cur.parentNode;
+        while (cur && cur !== ed && !/^(DIV|P|H[1-6]|LI|TD|TH|CENTER)$/i.test(cur.tagName)) {
+          cur = cur.parentNode;
         }
-      } catch (e) {
-        // Ignore
+        return cur && cur !== ed ? cur : null;
+      };
+
+      const wrapBareInlineRunForMarker = (marker) => {
+        if (findBlockInEditor(marker)) return;
+        const nodes = Array.from(ed.childNodes);
+        const idx = nodes.indexOf(marker);
+        if (idx === -1) return;
+
+        const isInlineNode = (n) =>
+          n.nodeName !== "BR" &&
+          !/^(DIV|P|H[1-6]|UL|OL|LI|TABLE|CENTER)$/i.test(n.nodeName);
+
+        let startIdx = idx;
+        while (startIdx > 0 && isInlineNode(nodes[startIdx - 1])) startIdx--;
+        let endIdx = idx;
+        while (endIdx < nodes.length - 1 && isInlineNode(nodes[endIdx + 1])) endIdx++;
+
+        const div = document.createElement("div");
+        const firstNode = nodes[startIdx];
+        ed.insertBefore(div, firstNode);
+        for (let i = startIdx; i <= endIdx; i++) {
+          div.appendChild(nodes[i]);
+        }
+        if (nodes[endIdx + 1] && nodes[endIdx + 1].nodeName === "BR") {
+          nodes[endIdx + 1].remove();
+        }
+      };
+
+      // Normalize bare text directly under editor and split any <br>-separated multi-line DIV/P (including nested <span><br></span>)
+      wrapBareInlineRunForMarker(startMarker);
+      if (endMarker) wrapBareInlineRunForMarker(endMarker);
+
+      const startBlockInit = findBlockInEditor(startMarker);
+      const endBlockInit = endMarker ? findBlockInEditor(endMarker) : startBlockInit;
+      const blocksToCheck = [];
+      if (startBlockInit) blocksToCheck.push(startBlockInit);
+      if (endBlockInit && endBlockInit !== startBlockInit) blocksToCheck.push(endBlockInit);
+
+      blocksToCheck.forEach((blk) => {
+        if (!/^(DIV|P)$/i.test(blk.tagName) || blk.closest("table")) return;
+        const inheritStyle = blk.getAttribute("style") || "";
+        const splitDivs = splitBlockElementOnBr(blk, inheritStyle);
+        if (splitDivs && splitDivs.length > 1) {
+          splitDivs.forEach((d) => blk.parentNode.insertBefore(d, blk));
+          blk.remove();
+        }
+      });
+
+      // Collect specific leaf block(s): strictly single block when collapsed, or exact block range when selected
+      let candidateBlocks = [];
+      if (isCollapsed) {
+        const singleBlock = findBlockInEditor(startMarker);
+        if (singleBlock) candidateBlocks = [singleBlock];
+      } else {
+        const selectionRange = document.createRange();
+        selectionRange.setStartBefore(startMarker);
+        selectionRange.setEndAfter(endMarker || startMarker);
+
+        candidateBlocks = Array.from(
+          ed.querySelectorAll("div, p, h1, h2, h3, h4, h5, h6, li, td, th, center")
+        ).filter((el) => {
+          const hasChildBlock = Array.from(el.children).some((c) =>
+            /^(DIV|P|H[1-6]|LI|TD|TH|CENTER|UL|OL|TABLE)$/i.test(c.tagName)
+          );
+          if (hasChildBlock) return false;
+          return (
+            el.contains(startMarker) ||
+            (endMarker && el.contains(endMarker)) ||
+            selectionRange.intersectsNode(el)
+          );
+        });
       }
 
-      setCurrentAlign(alignment);
-      saveCurrentRange();
+      const targetBlocks = candidateBlocks.map((el) => {
+        if (el.tagName === "CENTER") {
+          const div = document.createElement("div");
+          while (el.firstChild) div.appendChild(el.firstChild);
+          el.replaceWith(div);
+          return div;
+        }
+        return el;
+      });
+
+      let nextLineAlign = alignment;
+      if (targetBlocks.length > 0) {
+        const allAlreadySame = targetBlocks.every(
+          (el) => (el.style.textAlign || "").toLowerCase() === alignment
+        );
+        if (allAlreadySame) {
+          nextLineAlign = null;
+          targetBlocks.forEach((el) => {
+            el.style.removeProperty("text-align");
+            el.style.removeProperty("text-justify");
+            el.removeAttribute("align");
+            if (el.hasAttribute("style") && !el.getAttribute("style")?.trim()) {
+              el.removeAttribute("style");
+            }
+          });
+        } else {
+          targetBlocks.forEach((el) => {
+            el.style.textAlign = alignment;
+            el.style.textJustify = alignment === "justify" ? "inter-word" : "";
+          });
+        }
+      }
+
+      // Restore cursor/selection and clean up markers
+      const restored = document.createRange();
+      if (isCollapsed) {
+        restored.setStartAfter(startMarker);
+        restored.collapse(true);
+        startMarker.remove();
+      } else {
+        restored.setStartAfter(startMarker);
+        restored.setEndBefore(endMarker);
+        startMarker.remove();
+        endMarker.remove();
+      }
+      sel.removeAllRanges();
+      sel.addRange(restored);
+      savedRangeRef.current = restored.cloneRange();
+      setCurrentAlign(nextLineAlign);
+
       const bbcode = htmlToBbcode(ed.innerHTML);
       setTemplateData((prev) => ({
         ...prev,
@@ -3555,12 +3963,7 @@ const renderStep2 = () => {
                       <button
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
-                        onClick={() =>
-                          setTemplateData((prev) => ({
-                            ...prev,
-                            middle_alignment: "left",
-                          }))
-                        }
+                        onClick={() => applyDocumentAlignment("left")}
                         className={`p-1 rounded transition ${
                           templateData.middle_alignment === "left"
                             ? "bg-primary text-white shadow-2xs"
@@ -3573,12 +3976,7 @@ const renderStep2 = () => {
                       <button
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
-                        onClick={() =>
-                          setTemplateData((prev) => ({
-                            ...prev,
-                            middle_alignment: "center",
-                          }))
-                        }
+                        onClick={() => applyDocumentAlignment("center")}
                         className={`p-1 rounded transition ${
                           templateData.middle_alignment === "center"
                             ? "bg-primary text-white shadow-2xs"
@@ -3591,12 +3989,7 @@ const renderStep2 = () => {
                       <button
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
-                        onClick={() =>
-                          setTemplateData((prev) => ({
-                            ...prev,
-                            middle_alignment: "right",
-                          }))
-                        }
+                        onClick={() => applyDocumentAlignment("right")}
                         className={`p-1 rounded transition ${
                           templateData.middle_alignment === "right"
                             ? "bg-primary text-white shadow-2xs"
@@ -3609,12 +4002,7 @@ const renderStep2 = () => {
                       <button
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
-                        onClick={() =>
-                          setTemplateData((prev) => ({
-                            ...prev,
-                            middle_alignment: "justify",
-                          }))
-                        }
+                        onClick={() => applyDocumentAlignment("justify")}
                         className={`p-1 rounded transition ${
                           templateData.middle_alignment === "justify"
                             ? "bg-primary text-white shadow-2xs"
@@ -4965,9 +5353,7 @@ const renderStep2 = () => {
                         const text = e.clipboardData.getData("text/plain");
                         const cleanHtml = processPastedContent(html, text);
                         if (cleanHtml) {
-                          document.execCommand("insertHTML", false, cleanHtml);
-                          const bbcode = htmlToBbcode(e.currentTarget.innerHTML);
-                          setTemplateData((prev) => ({ ...prev, middle_content: bbcode }));
+                          insertPastedHtmlIntoEditor(e.currentTarget, cleanHtml);
                         }
                       }}
                       onKeyDown={(e) => {
@@ -5032,6 +5418,8 @@ const renderStep2 = () => {
                         fontSize: `${templateData.font_size || 12}px`,
                         lineHeight: templateData.line_spacing || 1.6,
                         color: templateData.font_color || "var(--text-primary)",
+                        textAlign: templateData.middle_alignment || "left",
+                        textJustify: templateData.middle_alignment === "justify" ? "inter-word" : undefined,
                         whiteSpace: "pre-wrap",
                         wordBreak: "break-word",
                       }}

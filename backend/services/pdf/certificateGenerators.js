@@ -823,7 +823,9 @@ const generateDynamicCertificate = async (
     if (!text) return "";
     const resolved = text.replace(/{{(.*?)}}/g, (match, p1) => {
       const key = p1.trim();
-      return data[key] !== undefined ? data[key] : match;
+      const val = data[key];
+      if (Buffer.isBuffer(val)) return "";
+      return val !== undefined ? val : match;
     });
     return applyPresentAcademicYearToCode(resolved);
   };
@@ -1296,6 +1298,10 @@ const generateTemplatedCertificate = async (
         emptyLineCount++;
         return;
       }
+      if (/__PRINCIPAL_SIGNATURE__/i.test(tr)) {
+        estimatedTotalHeight += 42;
+        return;
+      }
       let sz = fontSize;
       const sm = l.match(/\[size:(\d+)\]/i);
       if (sm) sz = Math.min(Math.max(parseInt(sm[1], 10), 7), 28);
@@ -1386,7 +1392,7 @@ const generateTemplatedCertificate = async (
         return;
       }
 
-      // 1. Sanitize tabs, unprintable chars, and decode HTML entities (e.g. &nbsp;, &amp;)
+      // 1. Sanitize tabs, unprintable binary/control chars, and decode HTML entities (e.g. &nbsp;, &amp;)
       const sanitized = line
         .replace(/&nbsp;/gi, " ")
         .replace(/&amp;/gi, "&")
@@ -1394,6 +1400,7 @@ const generateTemplatedCertificate = async (
         .replace(/&gt;/gi, ">")
         .replace(/&quot;/gi, '"')
         .replace(/&#39;/gi, "'")
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFD]/g, "")
         .replace(/[\t\r]/g, " ");
 
       if (sanitized.trim() === "") {
@@ -1408,7 +1415,7 @@ const generateTemplatedCertificate = async (
           ? template.middle_alignment.toLowerCase()
           : "left";
 
-      // 4. Robust Alignment Match: check for [right], [center], [justify], [left] anywhere in the line
+      // 4. Robust Alignment Match: respect leading alignment tag first, then Date / inline tags
       let lineAlignment = defaultAlign;
       let cleanLine = sanitized;
 
@@ -1417,24 +1424,24 @@ const generateTemplatedCertificate = async (
         .replace(/\[\/?(?:b|bold|size(?::\d+)?|color(?::[^\]]+)?|font(?::[^\]]+)?|highlight(?::[^\]]+)?|u|underline|i|italic|s|strike|sub|sup)\]/gi, "")
         .trim();
 
-      if (
+      const leadingAlignMatch = cleanLine.match(/^\s*\[(left|center|right|justify)\]/i);
+      if (leadingAlignMatch) {
+        lineAlignment = leadingAlignMatch[1].toLowerCase();
+      } else if (
         /\[right\]/i.test(cleanLine) ||
         /^(?:Date\s*:?\s*)?(?:\d{1,2}[\.\/\-]\d{1,2}[\.\/\-]\d{2,4}|@(?:current_date|date))\s*$/i.test(plainText) ||
         /^Date\s*:\s*.*$/i.test(plainText) ||
         /@date\b/i.test(plainText)
       ) {
         lineAlignment = "right";
-        cleanLine = cleanLine.replace(/\[\/?right\]/gi, "");
       } else if (/\[center\]/i.test(cleanLine)) {
         lineAlignment = "center";
-        cleanLine = cleanLine.replace(/\[\/?center\]/gi, "");
       } else if (/\[justify\]/i.test(cleanLine)) {
         lineAlignment = "justify";
-        cleanLine = cleanLine.replace(/\[\/?justify\]/gi, "");
       } else if (/\[left\]/i.test(cleanLine)) {
         lineAlignment = "left";
-        cleanLine = cleanLine.replace(/\[\/?left\]/gi, "");
       }
+      cleanLine = cleanLine.replace(/\[\/?(?:left|center|right|justify)\]/gi, "");
 
       // 5. Clean cleanLine: decode entities and trim edges appropriately based on alignment
       cleanLine = cleanLine
@@ -1479,6 +1486,67 @@ const generateTemplatedCertificate = async (
         return;
       }
 
+      // 5.55 Render Principal Signature image cleanly instead of raw binary text
+      if (/__PRINCIPAL_SIGNATURE__/i.test(cleanLine)) {
+        const sigWidth = 105;
+        const sigHeight = 36;
+        const textWithoutSig = cleanLine
+          .replace(/__PRINCIPAL_SIGNATURE__/gi, "")
+          .replace(/\[\/?(?:b|bold|size(?::\d+)?|color(?::[^\]]+)?|font(?::[^\]]+)?)\]/gi, "")
+          .trim();
+
+        if (y + sigHeight + 10 > maxContentY) {
+          doc.addPage({
+            size: [pageWidth, pageHeight],
+            margins: { top: paddingTop, bottom: paddingBottom, left: paddingLeft, right: paddingRight },
+          });
+          y = paddingTop + 10;
+        }
+
+        let sigX = paddingLeft;
+        if (lineAlignment === "right") {
+          sigX = paddingLeft + contentWidth - sigWidth;
+        } else if (lineAlignment === "center") {
+          sigX = paddingLeft + (contentWidth - sigWidth) / 2;
+        }
+
+        let drewImage = false;
+        if (collegeDetails?.principal_signature && Buffer.isBuffer(collegeDetails.principal_signature)) {
+          try {
+            doc.image(collegeDetails.principal_signature, sigX, y, { fit: [sigWidth, sigHeight] });
+            drewImage = true;
+          } catch (sigErr) {
+            console.error("Error rendering principal signature image:", sigErr);
+          }
+        }
+
+        if (!drewImage) {
+          doc.save()
+            .strokeColor("#0f172a")
+            .lineWidth(0.8)
+            .moveTo(sigX, y + sigHeight - 4)
+            .lineTo(sigX + sigWidth, y + sigHeight - 4)
+            .stroke()
+            .restore();
+        }
+        y += sigHeight + 4;
+
+        if (textWithoutSig) {
+          const remH = doc.font(fontSize ? "Helvetica" : "Helvetica").fontSize(fontSize).heightOfString(textWithoutSig, {
+            width: contentWidth,
+            align: lineAlignment,
+            lineGap: lineGap,
+          });
+          doc.font("Helvetica").fontSize(fontSize).fillColor("#000000").text(textWithoutSig, paddingLeft, y, {
+            width: contentWidth,
+            align: lineAlignment,
+            lineGap: lineGap,
+          });
+          y += remH;
+        }
+        return;
+      }
+
       // 5.6 Support inline styles: [b]...[/b], [bold]...[/bold], [size:X]...[/size], [color:#hex]...[/color]
       let lineFont = "Helvetica";
       let lineFontSize = fontSize;
@@ -1514,10 +1582,19 @@ const generateTemplatedCertificate = async (
         cleanLine = colorMatch[2];
       }
 
+      // Normalize blanks for right/center alignments so PDFKit never overlaps continued segments on the right edge
+      const normalizeForMeasureAndRender = (text, align) => {
+        if ((align === "right" || align === "center") && /_{2,}/.test(text)) {
+          return text.replace(/_{2,}/g, (m) => "\u00A0".repeat(Math.min(m.length * 2, 48)));
+        }
+        return text;
+      };
+
       // Helper function to render text containing blanks (underscores) as invisible gaps without collapsing spacing
       const renderFormattedText = (textToRender, posX, posY, textWidth, textAlign) => {
-        if (/_{2,}/.test(textToRender)) {
-          const parts = textToRender.split(/(_{2,})/g).filter(Boolean);
+        const normalized = normalizeForMeasureAndRender(textToRender, textAlign);
+        if (/_{2,}/.test(normalized)) {
+          const parts = normalized.split(/(_{2,})/g).filter(Boolean);
           for (let i = 0; i < parts.length; i++) {
             const part = parts[i];
             const isBlank = /^_{2,}$/.test(part);
@@ -1547,7 +1624,7 @@ const generateTemplatedCertificate = async (
             .font(lineFont)
             .fontSize(lineFontSize)
             .fillColor(lineColor)
-            .text(textToRender, posX, posY, {
+            .text(normalized, posX, posY, {
               width: textWidth,
               align: textAlign,
               lineGap: lineGap,
@@ -1585,8 +1662,9 @@ const generateTemplatedCertificate = async (
       }
 
       // 6. Check space to prevent overflow / truncation
+      const measuredLine = normalizeForMeasureAndRender(cleanLine, lineAlignment);
       const lineHeight =
-        doc.font(lineFont).fontSize(lineFontSize).heightOfString(cleanLine, {
+        doc.font(lineFont).fontSize(lineFontSize).heightOfString(measuredLine, {
           width: contentWidth,
           align: lineAlignment,
           lineGap: lineGap,

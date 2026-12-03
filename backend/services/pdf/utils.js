@@ -65,9 +65,24 @@ const applyPresentAcademicYearToCode = (text) => {
   );
 };
 
+/**
+ * Safely convert a template variable value to string, blocking raw binary/Buffer image data.
+ */
+const resolveSafeTemplateValue = (val, fallback = '') => {
+  if (val === undefined || val === null) return fallback;
+  if (Buffer.isBuffer(val)) return '';
+  if (typeof val === 'object') return '';
+  const str = String(val);
+  if (/^\s*data:image\//i.test(str) || str.includes('\x89PNG') || str.includes('\uFFFD')) {
+    return '';
+  }
+  return str;
+};
+
 module.exports = {
     downloadLogo,
     LOGO_URL,
     getPresentShortAcademicYear,
-    applyPresentAcademicYearToCode
+    applyPresentAcademicYearToCode,
+    resolveSafeTemplateValue
 };

@@ -3,7 +3,7 @@ const { buildScopeConditions } = require("../utils/scoping");
 const { sendNotificationToUser } = require("./pushController");
 const { createNotification } = require("../services/notificationService");
 const pdfService = require("../services/pdfService");
-const { applyPresentAcademicYearToCode } = require("../services/pdf/utils");
+const { applyPresentAcademicYearToCode, resolveSafeTemplateValue } = require("../services/pdf/utils");
 const fs = require("fs");
 const FeeHead = require('../MongoDb-Models/FeeHead');
 const {
@@ -1151,7 +1151,8 @@ exports.downloadCertificate = async (req, res) => {
     const query = `
             SELECT sr.*, s.name as service_name, s.price as service_price, s.template_type, s.template_config, st.*,
             c.id as college_id, c.name as college_name, c.metadata as college_metadata, c.address as college_address,
-            c.header_image as college_header_image, c.header_image_type as college_header_image_type
+            c.header_image as college_header_image, c.header_image_type as college_header_image_type,
+            c.principal_signature as college_principal_signature, c.principal_signature_type as college_principal_signature_type
             FROM service_requests sr
             JOIN services s ON sr.service_id = s.id
             JOIN students st ON sr.student_id = st.id
@@ -1234,6 +1235,10 @@ exports.downloadCertificate = async (req, res) => {
       collegeDetails.header_image = request.college_header_image;
       collegeDetails.header_image_type = request.college_header_image_type;
     }
+    if (request.college_principal_signature) {
+      collegeDetails.principal_signature = request.college_principal_signature;
+      collegeDetails.principal_signature_type = request.college_principal_signature_type;
+    }
 
     // Header Option: whether to include headers or print only content (for pre-printed letterheads)
     const includeHeader = req.query.include_header !== "false" && req.query.include_header !== "0" && req.query.with_header !== "false";
@@ -1296,6 +1301,7 @@ exports.downloadCertificate = async (req, res) => {
           ...request,
           ...request.request_data,
           ...collegeDetails,
+          principal_signature: "__PRINCIPAL_SIGNATURE__",
         };
         if (!studentData.current_date) studentData.current_date = todayDateStr;
         if (!studentData.date) studentData.date = todayDateStr;
@@ -1327,8 +1333,9 @@ exports.downloadCertificate = async (req, res) => {
             processedLine = processedLine.replace(/(?:___(?:\[(\d+)\])?(?:\s*___)*)+|_{2,}|[.\u2026]{2,}/g, (match, customLen) => {
               blankIdx++;
               const val = studentData[`field_${blankIdx}`] || studentData[`input_field_${blankIdx}`] || studentData[`blank_${blankIdx}`];
-              if (val !== undefined && val !== null && String(val).trim() !== "") {
-                return String(val).toUpperCase();
+              const safeVal = resolveSafeTemplateValue(val, "");
+              if (safeVal.trim() !== "") {
+                return safeVal.toUpperCase();
               }
               return "        ";
             });
@@ -1337,16 +1344,19 @@ exports.downloadCertificate = async (req, res) => {
             processedLine = processedLine.replace(/{{(.*?)}}/g, (match, p1) => {
               const key = p1.trim();
               if (key === "current_date" || key === "date") return todayDateStr;
-              return studentData[key] !== undefined && studentData[key] !== null ? String(studentData[key]).toUpperCase() : "";
+              if (key === "principal_signature") return "__PRINCIPAL_SIGNATURE__";
+              return resolveSafeTemplateValue(studentData[key], "").toUpperCase();
             });
             // Handle @[label](variable) or @variable syntax
             processedLine = processedLine.replace(/@\[.*?\]\((.*?)\)/g, (match, p1) => {
               if (p1 === "current_date" || p1 === "date") return todayDateStr;
-              return studentData[p1] !== undefined && studentData[p1] !== null ? String(studentData[p1]).toUpperCase() : "";
+              if (p1 === "principal_signature") return "__PRINCIPAL_SIGNATURE__";
+              return resolveSafeTemplateValue(studentData[p1], "").toUpperCase();
             });
             processedLine = processedLine.replace(/@(\w+)/g, (match, p1) => {
               if (p1 === "current_date" || p1 === "date") return todayDateStr;
-              return studentData[p1] !== undefined && studentData[p1] !== null ? String(studentData[p1]).toUpperCase() : "";
+              if (p1 === "principal_signature") return "__PRINCIPAL_SIGNATURE__";
+              return resolveSafeTemplateValue(studentData[p1], "").toUpperCase();
             });
 
             return processedLine;
@@ -1604,7 +1614,7 @@ exports.previewTemplate = async (req, res) => {
       date: todayDateStr,
       current_date: todayDateStr,
       college_name: collegeDetails.name || "",
-      principal_signature: "_".repeat(VARIABLE_FIXED_CHARS.principal_signature || 20),
+      principal_signature: "__PRINCIPAL_SIGNATURE__",
     };
 
     // Blank Request Data (dynamic from request body, zero hardcoded values)
@@ -1641,6 +1651,7 @@ exports.previewTemplate = async (req, res) => {
           ...blankStudent,
           ...JSON.parse(blankRequest.request_data),
           ...collegeDetails,
+          principal_signature: "__PRINCIPAL_SIGNATURE__",
         };
         if (!data.current_date) data.current_date = todayDateStr;
         if (!data.date) data.date = todayDateStr;
@@ -1663,8 +1674,9 @@ exports.previewTemplate = async (req, res) => {
           processed = processed.replace(/(?:___(?:\[(\d+)\])?(?:\s*___)*)+|_{2,}|[.\u2026]{2,}|[—–―-]{2,}/g, (match, customLen) => {
             blankIdx++;
             const val = data[`field_${blankIdx}`] || data[`input_field_${blankIdx}`] || data[`blank_${blankIdx}`];
-            if (val !== undefined && val !== null && String(val).trim() !== "") {
-              return String(val);
+            const safeVal = resolveSafeTemplateValue(val, "");
+            if (safeVal.trim() !== "") {
+              return safeVal;
             }
             const len = customLen ? Math.min(Math.max(parseInt(customLen), 4), 40) : inputSize;
             return "_".repeat(len);
@@ -1674,16 +1686,22 @@ exports.previewTemplate = async (req, res) => {
           processed = processed.replace(/{{(.*?)}}/g, (match, p1) => {
             const key = p1.trim();
             if (key === "current_date" || key === "date") return todayDateStr;
-            return data[key] !== undefined && data[key] !== null ? String(data[key]) : defaultBlank;
+            if (key === "principal_signature") return "__PRINCIPAL_SIGNATURE__";
+            const safe = resolveSafeTemplateValue(data[key], defaultBlank);
+            return safe === "" ? defaultBlank : safe;
           });
           // 6. Handle @[label](variable) or @variable syntax
           processed = processed.replace(/@\[.*?\]\((.*?)\)/g, (match, p1) => {
             if (p1 === "current_date" || p1 === "date") return todayDateStr;
-            return data[p1] !== undefined && data[p1] !== null ? String(data[p1]) : defaultBlank;
+            if (p1 === "principal_signature") return "__PRINCIPAL_SIGNATURE__";
+            const safe = resolveSafeTemplateValue(data[p1], defaultBlank);
+            return safe === "" ? defaultBlank : safe;
           });
           processed = processed.replace(/@(\w+)/g, (match, p1) => {
             if (p1 === "current_date" || p1 === "date") return todayDateStr;
-            return data[p1] !== undefined && data[p1] !== null ? String(data[p1]) : defaultBlank;
+            if (p1 === "principal_signature") return "__PRINCIPAL_SIGNATURE__";
+            const safe = resolveSafeTemplateValue(data[p1], defaultBlank);
+            return safe === "" ? defaultBlank : safe;
           });
 
           return applyPresentAcademicYearToCode(processed);

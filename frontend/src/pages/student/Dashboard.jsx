@@ -1452,24 +1452,6 @@ const Dashboard = () => {
 
             {/* Mobile View (Exact SDMS-Mobile-App Dashboard Replica) */}
             <div className="md:hidden -mx-2 sm:-mx-4 px-4 max-[359px]:px-3 pt-4 pb-6 bg-[#F8FAFC] max-w-[720px] mx-auto">
-                {isOffline && (
-                    <div className="mb-3 flex items-center justify-between gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800">
-                        <div className="flex items-center gap-2 min-w-0">
-                            <WifiOff size={15} className="text-red-600 shrink-0" />
-                            <span className="font-semibold leading-snug">
-                                No internet connection. Connect to the internet to load updates.
-                            </span>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={retryNetwork}
-                            className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-red-600"
-                        >
-                            <RefreshCw size={11} />
-                            <span>Retry</span>
-                        </button>
-                    </div>
-                )}
                 {/* 1. STUDENT ACADEMIC INFO BANNER */}
                 <div
                     onClick={() => navigate('/student/profile')}
@@ -1620,6 +1602,24 @@ const Dashboard = () => {
                 )}
 
                 {/* 3. DYNAMIC SDMS PORTALS & SERVICES */}
+                {isOffline && (
+                    <div className="mb-4 flex items-center justify-between gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <WifiOff size={15} className="text-red-600 shrink-0" />
+                            <span className="font-semibold leading-snug">
+                                No internet connection. Connect to the internet to load updates.
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={retryNetwork}
+                            className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-red-600"
+                        >
+                            <RefreshCw size={11} />
+                            <span>Retry</span>
+                        </button>
+                    </div>
+                )}
                 <div className="flex items-center justify-between mb-3">
                     <h2 className="text-[15px] font-bold text-[#1E293B]">Portals &amp; Services</h2>
                 </div>
@@ -1934,24 +1934,6 @@ const Dashboard = () => {
 
             {/* Desktop View (Unchanged) */}
             <div className="hidden md:block space-y-4 sm:space-y-5 lg:space-y-5">
-                {isOffline && (
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800">
-                        <div className="flex items-center gap-2">
-                            <WifiOff size={16} className="text-red-600 shrink-0" />
-                            <span className="font-semibold">
-                                No internet connection. Please connect to the internet to refresh data.
-                            </span>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={retryNetwork}
-                            className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-bold text-red-600 hover:bg-red-50 transition cursor-pointer"
-                        >
-                            <RefreshCw size={12} />
-                            <span>Retry</span>
-                        </button>
-                    </div>
-                )}
             {/* Premium Welcome Header (Image 1 Exact Replica) */}
             <header className={`relative overflow-hidden rounded-[20px] p-3.5 sm:p-4 w-full shadow-md border border-primary text-white ${isBirthday ? 'bg-gradient-to-br from-warning to-warning' : 'bg-gradient-to-r from-[var(--primary)] via-[var(--primary)] to-[var(--primary)]'}`}>
                 {/* Subtle Background Glow */}
@@ -2114,6 +2096,24 @@ const Dashboard = () => {
             </div>
 
             {/* Quick Action Buttons Side-by-Side Horizontal Row (All Portal Functions from Menu) */}
+            {isOffline && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800">
+                    <div className="flex items-center gap-2">
+                        <WifiOff size={16} className="text-red-600 shrink-0" />
+                        <span className="font-semibold">
+                            No internet connection. Please connect to the internet to refresh data.
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={retryNetwork}
+                        className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-bold text-red-600 hover:bg-red-50 transition cursor-pointer"
+                    >
+                        <RefreshCw size={12} />
+                        <span>Retry</span>
+                    </button>
+                </div>
+            )}
             <div ref={portalScrollRef} className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1 -mx-4 px-4 sm:mx-0 sm:px-0 my-1 scroll-smooth">
                 {menuActions.map((action) => {
                     const Icon = action.icon;

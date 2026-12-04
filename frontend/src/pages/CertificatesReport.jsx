@@ -114,6 +114,7 @@ const CertificatesReport = () => {
     course: '',
     branch: '',
     section: '',
+    stud_type: [],
     student_status: ['Regular'],
     certificates_status: []
   });
@@ -136,6 +137,7 @@ const CertificatesReport = () => {
     courses: [],
     branches: [],
     sections: ['A', 'B', 'C', 'D', 'E'],
+    quotas: [],
     student_statuses: STUDENT_STATUS_OPTIONS
   });
 
@@ -150,8 +152,13 @@ const CertificatesReport = () => {
         ]);
 
         let dynamicStatuses = STUDENT_STATUS_OPTIONS;
+        let dynamicQuotas = [];
         if (filterOptionsRes.status === 'fulfilled' && filterOptionsRes.value.data?.success) {
           const apiStatuses = filterOptionsRes.value.data.data?.student_status || [];
+          const apiQuotas = filterOptionsRes.value.data.data?.stud_type || [];
+          if (Array.isArray(apiQuotas) && apiQuotas.length > 0) {
+            dynamicQuotas = apiQuotas.map(q => (typeof q === 'object' ? q.name || q.code || q.id || q : q)).filter(Boolean);
+          }
           if (Array.isArray(apiStatuses) && apiStatuses.length > 0) {
             const merged = Array.from(new Set([
               ...STUDENT_STATUS_OPTIONS,
@@ -169,11 +176,13 @@ const CertificatesReport = () => {
             batches: d.batches || [],
             courses: d.courses || [],
             branches: d.branches || [],
+            quotas: dynamicQuotas,
             student_statuses: dynamicStatuses
           }));
         } else {
           setFilterOptions(prev => ({
             ...prev,
+            quotas: dynamicQuotas,
             student_statuses: dynamicStatuses
           }));
         }
@@ -314,6 +323,7 @@ const CertificatesReport = () => {
       course: '',
       branch: '',
       section: '',
+      stud_type: [],
       student_status: ['Regular'],
       certificates_status: []
     });
@@ -407,6 +417,7 @@ const CertificatesReport = () => {
         'Student Mobile',
         'Batch',
         'Branch',
+        'Quota',
         'Student Status',
         'Overall Certificates Status',
         ...allCertColumns.map(c => `${c.name} (${c.level})`)
@@ -429,6 +440,8 @@ const CertificatesReport = () => {
         const branch = typeof (s.branch_name || s.branch) === 'object'
           ? (s.branch_name?.name || s.branch?.name || '')
           : (s.branch_name || s.branch || '');
+        const rawQuota = s.stud_type ?? s.quota ?? s.student_data?.['Quota'] ?? s.student_data?.['StudType'] ?? s.student_data?.['Student Type'] ?? '';
+        const quota = typeof rawQuota === 'object' ? (rawQuota?.name || rawQuota?.code || '') : String(rawQuota || '');
         const studentStatus = typeof s.student_status === 'object' ? (s.student_status?.name || 'Regular') : (s.student_status || 'Regular');
         const p = s.course_name || s.program || s.course || '';
         const courseLvl = getCourseType(p) || 'UG';
@@ -453,6 +466,7 @@ const CertificatesReport = () => {
           `"${String(studentMobile).replace(/"/g, '""')}"`,
           `"${String(batch).replace(/"/g, '""')}"`,
           `"${String(branch).replace(/"/g, '""')}"`,
+          `"${String(quota).replace(/"/g, '""')}"`,
           `"${String(studentStatus).replace(/"/g, '""')}"`,
           `"${String(certStatus).replace(/"/g, '""')}"`,
           ...certValues.map(v => `"${v}"`)
@@ -561,7 +575,7 @@ const CertificatesReport = () => {
               {isExporting ? 'Exporting...' : 'Export Report'}
             </button>
 
-            {(filters.college || filters.level || filters.batch || filters.course || filters.branch || filters.section || (Array.isArray(filters.student_status) ? (filters.student_status.length !== 1 || filters.student_status[0] !== 'Regular') : (filters.student_status && filters.student_status !== 'Regular')) || (Array.isArray(filters.certificates_status) ? filters.certificates_status.length > 0 : !!filters.certificates_status) || searchTerm) && (
+            {(filters.college || filters.level || filters.batch || filters.course || filters.branch || filters.section || (Array.isArray(filters.stud_type) ? filters.stud_type.length > 0 : !!filters.stud_type) || (Array.isArray(filters.student_status) ? (filters.student_status.length !== 1 || filters.student_status[0] !== 'Regular') : (filters.student_status && filters.student_status !== 'Regular')) || (Array.isArray(filters.certificates_status) ? filters.certificates_status.length > 0 : !!filters.certificates_status) || searchTerm) && (
               <button
                 onClick={handleClearFilters}
                 className="flex items-center gap-1 px-2.5 py-2 text-xs text-danger hover:bg-[var(--danger-light)] rounded-lg transition-colors border border-[var(--danger-light)] whitespace-nowrap"
@@ -574,7 +588,7 @@ const CertificatesReport = () => {
         </div>
 
         {/* Dropdown Filters */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-3">
           {/* Level Filter */}
           <div>
             <label className="block text-xs font-semibold text-sub mb-1">
@@ -713,6 +727,15 @@ const CertificatesReport = () => {
                 return <option key={val || idx} value={val}>{label}</option>;
               })}
             </select>
+          </div>
+
+          {/* Quota Filter (Multi-Check Dropdown) */}
+          <div>
+            <MultiSelectQuotaDropdown
+              options={filterOptions.quotas || []}
+              selectedQuotas={filters.stud_type}
+              onChange={(selected) => handleFilterChange('stud_type', selected)}
+            />
           </div>
 
           {/* Student Status Filter (Multi-Check Dropdown) */}
@@ -1564,6 +1587,143 @@ const MultiSelectStudentStatusDropdown = ({
                 </label>
               );
             })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* --- Sub-component: Multi-Select Quota Dropdown --- */
+const MultiSelectQuotaDropdown = ({
+  options = [],
+  selectedQuotas = [],
+  onChange
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = React.useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const normalizedOptions = useMemo(() => {
+    const seen = new Set();
+    return (options || [])
+      .map((q) => ({
+        value: getOptionValue(q),
+        label: getOptionLabel(q)
+      }))
+      .filter((item) => {
+        if (!item.value || seen.has(item.value)) return false;
+        seen.add(item.value);
+        return true;
+      });
+  }, [options]);
+
+  const selectedArray = Array.isArray(selectedQuotas)
+    ? selectedQuotas
+    : (selectedQuotas ? String(selectedQuotas).split(',').filter(Boolean) : []);
+
+  const toggleOption = (val) => {
+    const next = selectedArray.includes(val)
+      ? selectedArray.filter((item) => item !== val)
+      : [...selectedArray, val];
+    onChange(next);
+  };
+
+  const handleSelectAll = () => {
+    onChange(normalizedOptions.map((o) => o.value));
+  };
+
+  const handleClearAll = () => {
+    onChange([]);
+  };
+
+  const isSubsetSelected = selectedArray.length > 0 && selectedArray.length < normalizedOptions.length;
+
+  const displayText = () => {
+    if (selectedArray.length === 0 || (normalizedOptions.length > 0 && selectedArray.length === normalizedOptions.length)) {
+      return 'All Quotas';
+    }
+    if (selectedArray.length === 1) return selectedArray[0];
+    return `${selectedArray.length} Selected (${selectedArray.slice(0, 2).join(', ')}${selectedArray.length > 2 ? '...' : ''})`;
+  };
+
+  return (
+    <div className="relative w-full" ref={containerRef}>
+      <label className="block text-xs font-semibold text-sub mb-1">
+        Quota
+      </label>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className={`w-full text-xs border rounded-lg p-2 bg-surface flex justify-between items-center hover:border-primary focus:ring-2 focus:ring-primary outline-none transition-colors ${isSubsetSelected ? 'border-primary bg-[var(--primary-light)]' : 'border-border-strong'}`}
+      >
+        <span className="truncate font-medium text-sub">
+          {displayText()}
+        </span>
+        <div className="flex items-center gap-1 shrink-0 ml-1">
+          {isSubsetSelected && (
+            <span className="px-1.5 py-0.5 text-[10px] font-bold bg-primary text-white rounded-full">
+              {selectedArray.length}
+            </span>
+          )}
+          <ChevronDown size={14} className={`text-muted-text transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+        </div>
+      </button>
+
+      {isOpen && (
+        <div className="absolute right-0 left-0 sm:left-auto sm:w-64 z-30 mt-1 bg-surface border border-border rounded-lg shadow-xl p-2.5 space-y-2 text-xs animate-fade-in max-h-72 overflow-y-auto">
+          <div className="flex justify-between items-center border-b border-border pb-1.5 px-1">
+            <span className="text-[11px] font-bold text-muted-text uppercase tracking-wider">Select Quotas</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSelectAll}
+                className="text-[11px] font-semibold text-primary hover:text-primary transition-colors"
+              >
+                Select All
+              </button>
+              <span className="text-muted-text">|</span>
+              <button
+                type="button"
+                onClick={handleClearAll}
+                className="text-[11px] font-semibold text-danger hover:text-danger transition-colors"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            {normalizedOptions.length === 0 ? (
+              <div className="px-2 py-2 text-xs text-muted-text text-center">No quotas available</div>
+            ) : (
+              normalizedOptions.map((q) => {
+                const isChecked = selectedArray.includes(q.value);
+                return (
+                  <label
+                    key={q.value}
+                    className={`flex items-center gap-2 px-2 py-1.5 hover:bg-[var(--primary-light)] rounded cursor-pointer transition-colors ${isChecked ? 'bg-[var(--primary-light)]' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleOption(q.value)}
+                      className="w-3.5 h-3.5 text-primary rounded border-border-strong focus:ring-primary cursor-pointer"
+                    />
+                    <span className="text-xs font-medium text-sub">{q.label}</span>
+                  </label>
+                );
+              })
+            )}
           </div>
         </div>
       )}

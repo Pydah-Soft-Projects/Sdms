@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   RefreshCw,
   Download,
@@ -148,33 +148,63 @@ function ScholarshipReport() {
     setFilters({ college: '', batch: '', course: '', branch: '', academic_year: '', scholarship_status: '' });
   };
 
+  const hasInitializedFiltersRef = useRef(false);
+
   useEffect(() => {
-    const fetchInitial = async () => {
-      try {
-        const [quickRes, coursesRes, collegesRes] = await Promise.all([
-          api.get('/students/quick-filters?applyExclusions=true'),
-          api.get('/courses?includeInactive=false'),
-          api.get('/colleges?includeInactive=false')
-        ]);
-        if (quickRes.data?.success) {
-          const d = quickRes.data.data || {};
-          setFilterOptions({
-            colleges: d.colleges || [],
-            batches: d.batches || [],
-            courses: d.courses || [],
-            branches: d.branches || []
-          });
-        }
-        if (coursesRes.data?.success) setCoursesWithLevels(coursesRes.data.data || []);
-        if (collegesRes.data?.success) setCollegesList(collegesRes.data.data || []);
-      } catch (err) {
+    let isMounted = true;
+
+    api
+      .get('/colleges?includeInactive=false')
+      .then((res) => {
+        if (!isMounted || !res.data?.success) return;
+        const rows = res.data.data || [];
+        setCollegesList(rows);
+        setFilterOptions((prev) => ({
+          ...prev,
+          colleges: prev.colleges?.length ? prev.colleges : rows
+        }));
+      })
+      .catch((err) => {
+        console.warn('Failed to fetch colleges:', err);
+      });
+
+    api
+      .get('/courses?includeInactive=false')
+      .then((res) => {
+        if (!isMounted || !res.data?.success) return;
+        setCoursesWithLevels(res.data.data || []);
+      })
+      .catch((err) => {
+        console.warn('Failed to fetch courses:', err);
+      });
+
+    api
+      .get('/students/quick-filters?applyExclusions=true')
+      .then((res) => {
+        if (!isMounted || !res.data?.success) return;
+        const d = res.data.data || {};
+        setFilterOptions((prev) => ({
+          ...prev,
+          colleges: d.colleges?.length ? d.colleges : prev.colleges,
+          batches: d.batches || [],
+          courses: d.courses || [],
+          branches: d.branches || []
+        }));
+      })
+      .catch((err) => {
         console.warn('Failed to fetch filter options:', err);
-      }
+      });
+
+    return () => {
+      isMounted = false;
     };
-    fetchInitial();
   }, []);
 
   useEffect(() => {
+    if (!hasInitializedFiltersRef.current) {
+      hasInitializedFiltersRef.current = true;
+      return;
+    }
     const update = async () => {
       try {
         const params = new URLSearchParams();
@@ -201,16 +231,45 @@ function ScholarshipReport() {
   }, [filters.college, filters.batch, filters.course, filters.branch]);
 
   const availableCourses = useMemo(() => {
-    if (!coursesWithLevels?.length) return (filterOptions.courses || []).sort();
+    const fallbackNames = [
+      ...new Set(
+        (filterOptions.courses || [])
+          .map((c) => (typeof c === 'object' ? c?.name || c?.label : c))
+          .filter(Boolean)
+      )
+    ].sort();
+
+    if (!coursesWithLevels?.length) return fallbackNames;
+
     let list = coursesWithLevels;
     if (filters.college) {
-      const college = collegesList.find((c) => c.name === filters.college);
-      if (college?.id) {
-        list = list.filter((c) => (c.collegeId || c.college_id) === college.id);
-      } else return [];
+      const targetCollege = String(filters.college).trim().toLowerCase();
+      const sourceColleges = collegesList?.length ? collegesList : (filterOptions.colleges || []);
+      const college = sourceColleges.find(
+        (c) =>
+          typeof c === 'object' &&
+          (String(c.id) === String(filters.college) ||
+            String(c.name || '').trim().toLowerCase() === targetCollege)
+      );
+      if (college?.id !== undefined && college?.id !== null) {
+        const matchedCourses = list.filter(
+          (c) => String(c.collegeId ?? c.college_id ?? '') === String(college.id)
+        );
+        if (matchedCourses.length > 0) {
+          list = matchedCourses;
+        } else if (fallbackNames.length > 0) {
+          return fallbackNames;
+        } else {
+          return [];
+        }
+      } else if (fallbackNames.length > 0) {
+        return fallbackNames;
+      } else {
+        return [];
+      }
     }
     return [...new Set(list.map((c) => c.name).filter(Boolean))].sort();
-  }, [coursesWithLevels, collegesList, filters.college, filterOptions.courses]);
+  }, [coursesWithLevels, collegesList, filters.college, filterOptions.courses, filterOptions.colleges]);
 
   // Resolve total years for the selected course; default academic year to current cycle
   useEffect(() => {
@@ -421,9 +480,14 @@ function ScholarshipReport() {
               className="w-full rounded-lg border border-border-strong px-3 py-2 text-sm focus:ring-2 focus:ring-warning"
             >
               <option value="">Select College</option>
-              {(filterOptions.colleges || []).map((c) => (
-                <option key={c} value={c.id || c}>{c.name || c}</option>
-              ))}
+              {(filterOptions.colleges || []).map((c, idx) => {
+                const label = typeof c === 'object' ? (c.name || c.label || String(c.id || '')) : String(c);
+                return (
+                  <option key={(typeof c === 'object' ? (c.id ?? label) : label) || idx} value={label}>
+                    {label}
+                  </option>
+                );
+              })}
             </select>
           </div>
           <div>
@@ -434,9 +498,14 @@ function ScholarshipReport() {
               className="w-full rounded-lg border border-border-strong px-3 py-2 text-sm focus:ring-2 focus:ring-warning"
             >
               <option value="">Select Batch</option>
-              {(filterOptions.batches || []).map((b) => (
-                <option key={b} value={b.id || b}>{b.name || b}</option>
-              ))}
+              {(filterOptions.batches || []).map((b, idx) => {
+                const label = typeof b === 'object' ? (b.name || b.label || String(b.id || '')) : String(b);
+                return (
+                  <option key={(typeof b === 'object' ? (b.id ?? label) : label) || idx} value={label}>
+                    {label}
+                  </option>
+                );
+              })}
             </select>
           </div>
           <div>
@@ -447,9 +516,14 @@ function ScholarshipReport() {
               className="w-full rounded-lg border border-border-strong px-3 py-2 text-sm focus:ring-2 focus:ring-warning"
             >
               <option value="">Select Program</option>
-              {availableCourses.map((c) => (
-                <option key={c} value={c.id || c}>{c.name || c}</option>
-              ))}
+              {availableCourses.map((c, idx) => {
+                const label = typeof c === 'object' ? (c.name || c.label || String(c.id || '')) : String(c);
+                return (
+                  <option key={label || idx} value={label}>
+                    {label}
+                  </option>
+                );
+              })}
             </select>
           </div>
           <div>
@@ -460,9 +534,14 @@ function ScholarshipReport() {
               className="w-full rounded-lg border border-border-strong px-3 py-2 text-sm focus:ring-2 focus:ring-warning"
             >
               <option value="">Select Branch</option>
-              {(filterOptions.branches || []).map((b) => (
-                <option key={b} value={b.id || b}>{b.name || b}</option>
-              ))}
+              {(filterOptions.branches || []).map((b, idx) => {
+                const label = typeof b === 'object' ? (b.name || b.label || String(b.id || '')) : String(b);
+                return (
+                  <option key={(typeof b === 'object' ? (b.id ?? label) : label) || idx} value={label}>
+                    {label}
+                  </option>
+                );
+              })}
             </select>
           </div>
           <div>

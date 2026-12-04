@@ -63,6 +63,8 @@ import { resolveRegistrationBranchYear } from '../../config/registrationBranchYe
 import { computeRegistrationStageDisplays, isRegistrationPortalUnlocked } from '../../config/registrationStages.jsx';
 import TopHeaderBar from '../student/TopHeaderBar';
 import LogoutConfirmModal from '../LogoutConfirmModal';
+import { WifiOff, RefreshCw } from 'lucide-react';
+import useNetworkStatus from '../../utils/useNetworkStatus';
 
 const StudentLayout = ({ children }) => {
     // State
@@ -81,6 +83,7 @@ const StudentLayout = ({ children }) => {
     const [hasHostelAccount, setHasHostelAccount] = useState(false);
     const [layoutSettings, setLayoutSettings] = useState(null);
     const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
+    const { isOffline, retry: retryNetwork } = useNetworkStatus();
 
     const navigate = useNavigate();
     const location = useLocation();
@@ -682,7 +685,41 @@ const StudentLayout = ({ children }) => {
                 )}
 
                 <div className="w-full max-w-none">
-                    <Outlet />
+                    {isOffline && location.pathname !== '/student/dashboard' ? (
+                        <div className="min-h-[60vh] flex items-center justify-center p-4">
+                            <div className="w-full max-w-sm rounded-2xl bg-surface border border-border shadow-lg p-6 text-center space-y-4">
+                                <div className="w-16 h-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+                                    <WifiOff size={30} />
+                                </div>
+                                <div>
+                                    <h2 className="text-lg font-bold text-main">Internet Not Connected</h2>
+                                    <p className="text-xs text-muted-text mt-1 leading-relaxed">
+                                        You are not connected to the internet. Please check your Wi-Fi or mobile data and try again.
+                                    </p>
+                                </div>
+                                <div className="flex flex-col gap-2 pt-1">
+                                    <button
+                                        type="button"
+                                        onClick={retryNetwork}
+                                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary-hover text-white py-2.5 text-xs font-bold transition cursor-pointer"
+                                    >
+                                        <RefreshCw size={14} />
+                                        <span>Retry Connection</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => navigate('/student/dashboard')}
+                                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-background border border-border text-sub py-2.5 text-xs font-semibold hover:bg-background/80 transition cursor-pointer"
+                                    >
+                                        <Home size={14} />
+                                        <span>Back to Dashboard</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <Outlet />
+                    )}
                 </div>
             </main>
 

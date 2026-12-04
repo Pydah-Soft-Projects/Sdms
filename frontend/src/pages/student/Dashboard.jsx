@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, User, CheckCircle, CheckCircle2, Smartphone, MapPin, BarChart3, Clock, Vote, FileText, ArrowRight, Calendar, X, Users, AlertCircle, RefreshCw, BadgeCheck, ShieldAlert, Sparkles, LogOut, ChevronRight, IndianRupee, Megaphone, Award, Bell, Ticket } from 'lucide-react';
+import { BookOpen, User, CheckCircle, CheckCircle2, Smartphone, MapPin, BarChart3, Clock, Vote, FileText, ArrowRight, Calendar, X, Users, AlertCircle, RefreshCw, BadgeCheck, ShieldAlert, Sparkles, LogOut, ChevronRight, IndianRupee, Megaphone, Award, Bell, Ticket, WifiOff } from 'lucide-react';
+import useNetworkStatus from '../../utils/useNetworkStatus';
 import { SkeletonBox, SkeletonCard } from '../../components/SkeletonLoader';
 import { VerifyProfileDialog } from '../../components/student/VerifyProfileDialog';
 import TopHeaderBar from '../../components/student/TopHeaderBar';
@@ -66,6 +67,32 @@ const Dashboard = () => {
     const [eventRegistrationSubmitting, setEventRegistrationSubmitting] = useState(false);
     const [showBirthday, setShowBirthday] = useState(false);
     const [showVerifyProfile, setShowVerifyProfile] = useState(false);
+    const { isOffline, retry: retryNetwork } = useNetworkStatus();
+    const portalScrollRef = useRef(null);
+    const [portalItemWidth, setPortalItemWidth] = useState(74);
+
+    useEffect(() => {
+        const el = portalScrollRef.current;
+        if (!el) return;
+        const updateWidth = () => {
+            const style = typeof window !== 'undefined' ? window.getComputedStyle(el) : null;
+            const padL = style ? parseFloat(style.paddingLeft) || 0 : 0;
+            const padR = style ? parseFloat(style.paddingRight) || 0 : 0;
+            const w = el.clientWidth - padL - padR;
+            if (!w || w <= 0) return;
+            const gap = 12;
+            const whole = Math.max(3, Math.floor((w + gap) / (72 + gap)));
+            setPortalItemWidth(Math.floor((w - whole * gap) / (whole + 0.5)));
+        };
+        updateWidth();
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateWidth) : null;
+        if (ro) ro.observe(el);
+        window.addEventListener('resize', updateWidth);
+        return () => {
+            if (ro) ro.disconnect();
+            window.removeEventListener('resize', updateWidth);
+        };
+    }, [loading]);
 
     // Is today the student's birthday? (for theme and welcome styling)
     const isBirthday = useMemo(() => {
@@ -1410,6 +1437,24 @@ const Dashboard = () => {
 
             {/* Mobile View (Exact SDMS-Mobile-App Dashboard Replica) */}
             <div className="md:hidden -mx-2 sm:-mx-4 px-4 max-[359px]:px-3 pt-4 pb-6 bg-[#F8FAFC] max-w-[720px] mx-auto">
+                {isOffline && (
+                    <div className="mb-3 flex items-center justify-between gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <WifiOff size={15} className="text-red-600 shrink-0" />
+                            <span className="font-semibold leading-snug">
+                                No internet connection. Connect to the internet to load updates.
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={retryNetwork}
+                            className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-red-600"
+                        >
+                            <RefreshCw size={11} />
+                            <span>Retry</span>
+                        </button>
+                    </div>
+                )}
                 {/* 1. STUDENT ACADEMIC INFO BANNER */}
                 <div
                     onClick={() => navigate('/student/profile')}
@@ -1874,6 +1919,24 @@ const Dashboard = () => {
 
             {/* Desktop View (Unchanged) */}
             <div className="hidden md:block space-y-4 sm:space-y-5 lg:space-y-5">
+                {isOffline && (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800">
+                        <div className="flex items-center gap-2">
+                            <WifiOff size={16} className="text-red-600 shrink-0" />
+                            <span className="font-semibold">
+                                No internet connection. Please connect to the internet to refresh data.
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={retryNetwork}
+                            className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-bold text-red-600 hover:bg-red-50 transition cursor-pointer"
+                        >
+                            <RefreshCw size={12} />
+                            <span>Retry</span>
+                        </button>
+                    </div>
+                )}
             {/* Premium Welcome Header (Image 1 Exact Replica) */}
             <header className={`relative overflow-hidden rounded-[20px] p-3.5 sm:p-4 w-full shadow-md border border-primary text-white ${isBirthday ? 'bg-gradient-to-br from-warning to-warning' : 'bg-gradient-to-r from-[var(--primary)] via-[var(--primary)] to-[var(--primary)]'}`}>
                 {/* Subtle Background Glow */}
@@ -2036,11 +2099,12 @@ const Dashboard = () => {
             </div>
 
             {/* Quick Action Buttons Side-by-Side Horizontal Row (All Portal Functions from Menu) */}
-            <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1 -mx-4 px-4 sm:mx-0 sm:px-0 my-1 scroll-smooth">
+            <div ref={portalScrollRef} className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1 -mx-4 px-4 sm:mx-0 sm:px-0 my-1 scroll-smooth">
                 {menuActions.map((action) => {
                     const Icon = action.icon;
+                    const itemStyle = { width: `${portalItemWidth}px` };
                     const cardContent = (
-                        <div className="flex flex-col items-center justify-center shrink-0 w-[72px] sm:w-[78px] group cursor-pointer">
+                        <div className="flex flex-col items-center justify-center w-full group cursor-pointer">
                             <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full ${action.image ? 'bg-surface border border-border shadow-xs' : `${action.iconBg} ${action.iconColor}`} flex items-center justify-center group-hover:scale-105 group-active:scale-95 transition-all`}>
                                 {action.image ? (
                                     <img src={action.image} alt={action.label} className="w-11 h-11 sm:w-12 sm:h-12 object-contain drop-shadow-xs" />
@@ -2059,6 +2123,8 @@ const Dashboard = () => {
                             <button
                                 key={action.key}
                                 type="button"
+                                style={itemStyle}
+                                className="shrink-0"
                                 onClick={() => navigateToCrtApp('/student/dashboard')}
                             >
                                 {cardContent}
@@ -2068,14 +2134,14 @@ const Dashboard = () => {
 
                     if (action.isExternal) {
                         return (
-                            <a key={action.key} href={action.href}>
+                            <a key={action.key} href={action.href} style={itemStyle} className="shrink-0">
                                 {cardContent}
                             </a>
                         );
                     }
 
                     return (
-                        <Link key={action.key} to={action.path}>
+                        <Link key={action.key} to={action.path} style={itemStyle} className="shrink-0">
                             {cardContent}
                         </Link>
                     );

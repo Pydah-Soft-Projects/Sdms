@@ -335,6 +335,9 @@ exports.getMyTransportDetails = async (req, res) => {
     }
 };
 
+// In-memory cache for last-known live GPS locations per upstream URL
+const liveGpsCache = new Map();
+
 /**
  * GET /api/gps/live-location/:busNumber? OR /api/gps/live-location?routeId=...
  * Proxies real-time GPS telemetry from Pydah Transport Live GPS Tracking API
@@ -343,6 +346,8 @@ exports.getMyTransportDetails = async (req, res) => {
  * - Endpoint 2: All active buses live locations (/live-location OR ?routeId=...)
  */
 exports.getBusLiveLocation = async (req, res) => {
+    let gpsUrl = 'https://transport.pydah.edu.in/api/gps/live-location';
+
     try {
         let busNumber = req.params.busNumber || req.query.busNumber;
         const routeId = req.query.routeId;
@@ -371,8 +376,6 @@ exports.getBusLiveLocation = async (req, res) => {
             }
         }
 
-        let gpsUrl = 'https://transport.pydah.edu.in/api/gps/live-location';
-
         if (busNumber) {
             const cleanKey = encodeURIComponent(String(busNumber).trim());
             gpsUrl = `https://transport.pydah.edu.in/api/gps/live-location/${cleanKey}`;
@@ -383,17 +386,29 @@ exports.getBusLiveLocation = async (req, res) => {
 
         const response = await fetch(gpsUrl, {
             headers: { 'Accept': 'application/json' },
-            signal: AbortSignal.timeout(5000)
+            signal: AbortSignal.timeout(8000)
         });
 
         const data = await response.json();
+        if (response.ok && data?.success && data?.data) {
+            liveGpsCache.set(gpsUrl, { data, cachedAt: Date.now() });
+        }
         return res.status(response.status).json(data);
     } catch (error) {
-        console.error('Error fetching live GPS location:', error.message);
-        return res.status(502).json({
+        const cached = liveGpsCache.get(gpsUrl);
+        if (cached) {
+            return res.status(200).json({
+                ...cached.data,
+                stale: true,
+                cachedAt: cached.cachedAt,
+            });
+        }
+        console.warn('Live GPS tracker unreachable/timed out:', error.message);
+        return res.status(200).json({
             success: false,
-            message: 'Failed to retrieve live GPS telemetry from vehicle tracker',
-            error: error.message
+            unavailable: true,
+            message: 'Live GPS telemetry temporarily unavailable',
+            data: null,
         });
     }
 };

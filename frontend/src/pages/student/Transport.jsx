@@ -25,7 +25,11 @@ import {
     RiCloseLine,
     RiFocus3Line,
     RiSunLine,
-    RiMoonLine
+    RiMoonLine,
+    RiCheckLine,
+    RiArrowRightLine,
+    RiArrowLeftLine,
+    RiArrowDownLine
 } from 'react-icons/ri';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, Circle, LayersControl, Tooltip, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -77,6 +81,88 @@ const getCompassDirection = (deg) => {
     const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
     const index = Math.round(((deg % 360) + 360) % 360 / 45) % 8;
     return directions[index];
+};
+
+const haversineKm = (lat1, lon1, lat2, lon2) => {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * (Math.PI / 180);
+    const dLon = (lon2 - lon1) * (Math.PI / 180);
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * (Math.PI / 180)) *
+        Math.cos(lat2 * (Math.PI / 180)) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+};
+
+const computeBusRouteProgress = (stages, liveLocation) => {
+    if (!Array.isArray(stages) || stages.length === 0) {
+        return { hasGps: false, atStageIndex: null, inTransitAfterIdx: null, reachedIdx: -1, statusText: '' };
+    }
+    const busLat = Number(liveLocation?.latitude);
+    const busLng = Number(liveLocation?.longitude);
+    if (!Number.isFinite(busLat) || !Number.isFinite(busLng) || (busLat === 0 && busLng === 0)) {
+        return { hasGps: false, atStageIndex: null, inTransitAfterIdx: null, reachedIdx: -1, statusText: '' };
+    }
+
+    let nearestIdx = 0;
+    let nearestDist = Infinity;
+    const dists = stages.map((s, idx) => {
+        const d = haversineKm(busLat, busLng, Number(s.latitude), Number(s.longitude));
+        if (d < nearestDist) {
+            nearestDist = d;
+            nearestIdx = idx;
+        }
+        return d;
+    });
+
+    if (nearestDist <= 0.35) {
+        return {
+            hasGps: true,
+            atStageIndex: nearestIdx,
+            inTransitAfterIdx: null,
+            reachedIdx: nearestIdx,
+            nearestDistKm: nearestDist,
+            statusText: `At ${stages[nearestIdx].stageName}`,
+        };
+    }
+
+    if (stages.length === 1) {
+        return {
+            hasGps: true,
+            atStageIndex: 0,
+            inTransitAfterIdx: null,
+            reachedIdx: 0,
+            nearestDistKm: nearestDist,
+            statusText: `Near ${stages[0].stageName}`,
+        };
+    }
+
+    let bestSegIdx = Math.min(nearestIdx, stages.length - 2);
+    let bestDetour = Infinity;
+    for (let i = 0; i < stages.length - 1; i++) {
+        const segLen = haversineKm(
+            Number(stages[i].latitude),
+            Number(stages[i].longitude),
+            Number(stages[i + 1].latitude),
+            Number(stages[i + 1].longitude)
+        );
+        const detour = dists[i] + dists[i + 1] - segLen;
+        if (detour < bestDetour) {
+            bestDetour = detour;
+            bestSegIdx = i;
+        }
+    }
+
+    return {
+        hasGps: true,
+        atStageIndex: null,
+        inTransitAfterIdx: bestSegIdx,
+        reachedIdx: bestSegIdx,
+        nearestDistKm: nearestDist,
+        statusText: `Between ${stages[bestSegIdx].stageName} → ${stages[bestSegIdx + 1].stageName}`,
+    };
 };
 
 // Helper to add minutes to a standard time string like "07:00 AM" or "04:30 PM"
@@ -357,8 +443,8 @@ const Transport = () => {
         const totalDistance = routeDistanceKm
             ? parseFloat(routeDistanceKm)
             : (Number(activePass?.routeDetails?.totalDistance) ||
-               (allRouteStages.length > 0 && allRouteStages[allRouteStages.length - 1]?.distanceFromStart ? Number(allRouteStages[allRouteStages.length - 1].distanceFromStart) : 0) ||
-               (stage.distanceFromStart ? Number(stage.distanceFromStart) * 1.5 : 30));
+                (allRouteStages.length > 0 && allRouteStages[allRouteStages.length - 1]?.distanceFromStart ? Number(allRouteStages[allRouteStages.length - 1].distanceFromStart) : 0) ||
+                (stage.distanceFromStart ? Number(stage.distanceFromStart) * 1.5 : 30));
         const distFromStart = Number(stage.distanceFromStart) || 0;
         const distToCampus = stage.distanceToDestination != null
             ? Number(stage.distanceToDestination)
@@ -385,6 +471,46 @@ const Transport = () => {
             distToCampus: distToCampus.toFixed(1)
         };
     };
+
+    const busRouteProgress = useMemo(
+        () => computeBusRouteProgress(allRouteStages, liveBusData?.location),
+        [allRouteStages, liveBusData]
+    );
+
+    const timelineCols = 5;
+
+    const serpentineRows = useMemo(() => {
+        if (!allRouteStages.length) return [];
+        const baseCols = timelineCols;
+        const total = allRouteStages.length;
+        const mergeLastSingle = total > baseCols && total % baseCols === 1;
+        const rowCount = mergeLastSingle ? Math.floor(total / baseCols) : Math.ceil(total / baseCols);
+        const rows = [];
+        let cursor = 0;
+        for (let r = 0; r < rowCount; r++) {
+            const isLastMerged = mergeLastSingle && r === rowCount - 1;
+            const rowCols = isLastMerged ? baseCols + 1 : baseCols;
+            const count = isLastMerged ? baseCols + 1 : Math.min(baseCols, total - cursor);
+            const slice = allRouteStages.slice(cursor, cursor + count).map((stage, offset) => ({
+                stage,
+                index: cursor + offset,
+            }));
+            const isReversed = r % 2 === 1;
+            const slots = Array(rowCols).fill(null);
+            slice.forEach((entry, offset) => {
+                slots[isReversed ? rowCols - 1 - offset : offset] = entry;
+            });
+            rows.push({
+                rowIndex: r,
+                rowCols,
+                isReversed,
+                slots,
+                turnSegStartIdx: cursor + count - 1,
+            });
+            cursor += count;
+        }
+        return rows;
+    }, [allRouteStages, timelineCols]);
 
     // Calculate Student's Own Scheduled Timings for Both Sides dynamically
     const studentStopMetrics = useMemo(() => {
@@ -558,10 +684,273 @@ const Transport = () => {
     const mobileAttendantName = activePass?.busDetails?.attendantName;
     const mobileRequestsList = transportData?.requests || [];
 
+    const renderSerpentineTimeline = () => (
+        <div className="bg-surface rounded-2xl p-3 sm:p-4 shadow-sm border border-border">
+                        {/* SERPENTINE ROUTE STAGES TIMELINE (L→R, DOWN, R→L) */}
+                        {serpentineRows.length > 0 && (
+                            <div className="rounded-xl bg-background/80 border border-border p-3 sm:p-4 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/70">
+                                    <div className="flex items-center gap-2">
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[var(--primary-light)] text-primary">
+                                            <RiBusFill size={13} />
+                                            <span>
+                                                {busRouteProgress.hasGps
+                                                    ? busRouteProgress.statusText
+                                                    : 'Waiting for live bus GPS...'}
+                                            </span>
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center gap-3 text-[10px] font-semibold text-muted-text">
+                                        <span className="inline-flex items-center gap-1">
+                                            <span className="w-2.5 h-2.5 rounded-full bg-success inline-block"></span>
+                                            Passed
+                                        </span>
+                                        <span className="inline-flex items-center gap-1">
+                                            <span className="w-2.5 h-2.5 rounded-full bg-primary inline-block"></span>
+                                            Bus Now
+                                        </span>
+                                        <span className="inline-flex items-center gap-1">
+                                            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
+                                            Your Stop
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-1 pt-1">
+                                    {serpentineRows.map((row) => {
+                                        const isLastRow = row.rowIndex === serpentineRows.length - 1;
+                                        const turnCol = row.isReversed ? 0 : row.rowCols - 1;
+                                        const turnPassed = busRouteProgress.hasGps && busRouteProgress.reachedIdx >= row.turnSegStartIdx + 1;
+                                        const busInTurn = busRouteProgress.hasGps && busRouteProgress.inTransitAfterIdx === row.turnSegStartIdx;
+
+                                        return (
+                                            <div key={row.rowIndex} className="space-y-1">
+                                                {/* Horizontal Row of Stages */}
+                                                <div
+                                                    className="grid items-start"
+                                                    style={{ gridTemplateColumns: `repeat(${row.rowCols}, minmax(0, 1fr))` }}
+                                                >
+                                                    {row.slots.map((entry, colIdx) => {
+                                                        if (!entry) {
+                                                            return <div key={`empty-${row.rowIndex}-${colIdx}`} className="px-1" />;
+                                                        }
+
+                                                        const { stage, index } = entry;
+                                                        const isCampus = Boolean(stage.isCampusDestination) || index === allRouteStages.length - 1;
+                                                        const isStudentStop = studentStageIndex != null && index + 1 === studentStageIndex;
+                                                        const isBusHere = busRouteProgress.hasGps && busRouteProgress.atStageIndex === index;
+                                                        const isPassed = busRouteProgress.hasGps && busRouteProgress.reachedIdx > index && !isBusHere;
+
+                                                        // Horizontal connector to right neighbor in this row
+                                                        const rightEntry = colIdx < row.rowCols - 1 ? row.slots[colIdx + 1] : null;
+                                                        const hasRightConnector = Boolean(rightEntry);
+                                                        const segStartIdx = rightEntry ? Math.min(index, rightEntry.index) : -1;
+                                                        const segEndIdx = segStartIdx + 1;
+                                                        const rightSegPassed = hasRightConnector && busRouteProgress.hasGps && busRouteProgress.reachedIdx >= segEndIdx;
+                                                        const busInRightSeg = hasRightConnector && busRouteProgress.hasGps && busRouteProgress.inTransitAfterIdx === segStartIdx;
+
+                                                        // Left half connector (if left neighbor exists)
+                                                        const leftEntry = colIdx > 0 ? row.slots[colIdx - 1] : null;
+                                                        const hasLeftConnector = Boolean(leftEntry);
+                                                        const leftSegStartIdx = leftEntry ? Math.min(index, leftEntry.index) : -1;
+                                                        const leftSegPassed = hasLeftConnector && busRouteProgress.hasGps && busRouteProgress.reachedIdx >= leftSegStartIdx + 1;
+
+                                                        return (
+                                                            <div key={stage._id || index} className="relative flex flex-col items-center text-center px-1">
+                                                                {/* Track Row */}
+                                                                <div className="relative w-full flex items-center justify-center h-9">
+                                                                    {hasLeftConnector && (
+                                                                        <div
+                                                                            className={`absolute left-0 right-1/2 top-1/2 -translate-y-1/2 h-[3px] ${leftSegPassed ? 'bg-success' : 'bg-border-strong'
+                                                                                }`}
+                                                                        />
+                                                                    )}
+                                                                    {hasRightConnector && (
+                                                                        <div
+                                                                            className={`absolute left-1/2 right-0 top-1/2 -translate-y-1/2 h-[3px] ${rightSegPassed ? 'bg-success' : 'bg-border-strong'
+                                                                                }`}
+                                                                        />
+                                                                    )}
+
+                                                                    {/* Direction Arrow / Live Bus on Horizontal Segment */}
+                                                                    {hasRightConnector && (
+                                                                        <div className="absolute left-full -translate-x-1/2 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center">
+                                                                            {busInRightSeg ? (
+                                                                                <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-primary text-white text-[10px] font-black shadow-md ring-2 ring-white animate-bounce">
+                                                                                    <RiBusFill size={11} />
+                                                                                    {row.isReversed ? <RiArrowLeftLine size={10} /> : <RiArrowRightLine size={10} />}
+                                                                                </div>
+                                                                            ) : (
+                                                                                <div className={`w-4 h-4 rounded-full flex items-center justify-center border ${rightSegPassed
+                                                                                    ? 'bg-[var(--success-light)] border-success text-success'
+                                                                                    : 'bg-surface border-border text-muted-text'
+                                                                                    }`}>
+                                                                                    {row.isReversed ? <RiArrowLeftLine size={10} /> : <RiArrowRightLine size={10} />}
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    )}
+
+                                                                    {/* Stage Node */}
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleLocateStage([Number(stage.latitude), Number(stage.longitude)])}
+                                                                        title={`Stage #${index + 1}: ${stage.stageName}`}
+                                                                        className={`relative z-10 w-8 h-8 rounded-full flex items-center justify-center text-xs font-black transition-all shadow-sm border-2 cursor-pointer ${isBusHere
+                                                                            ? 'bg-primary text-white border-white ring-4 ring-primary/30 scale-110'
+                                                                            : isStudentStop
+                                                                                ? 'bg-amber-500 text-white border-white ring-2 ring-amber-300'
+                                                                                : isPassed
+                                                                                    ? 'bg-success text-white border-white'
+                                                                                    : isCampus
+                                                                                        ? 'bg-purple-600 text-white border-white'
+                                                                                        : 'bg-surface text-main border-border-strong hover:border-primary'
+                                                                            }`}
+                                                                    >
+                                                                        {isBusHere ? (
+                                                                            <RiBusFill size={14} />
+                                                                        ) : (
+                                                                            <span>{index + 1}</span>
+                                                                        )}
+                                                                    </button>
+                                                                </div>
+
+                                                                {/* Stage Label & Badges */}
+                                                                <span
+                                                                    title={stage.stageName}
+                                                                    className={`mt-1 w-full truncate text-[9.5px] sm:text-[10px] font-semibold leading-tight ${isBusHere
+                                                                        ? 'text-primary'
+                                                                        : isStudentStop
+                                                                            ? 'text-amber-700'
+                                                                            : isPassed
+                                                                                ? 'text-success'
+                                                                                : 'text-main'
+                                                                        }`}
+                                                                >
+                                                                    {stage.stageName}
+                                                                </span>
+                                                                {isBusHere && (
+                                                                    <span className="mt-0.5 px-1.5 py-0.5 rounded bg-primary text-white text-[8px] font-black uppercase tracking-wide animate-pulse">
+                                                                        Bus Here
+                                                                    </span>
+                                                                )}
+                                                                {!isBusHere && isStudentStop && (
+                                                                    <span className="mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[8px] font-black uppercase tracking-wide">
+                                                                        Your Stop
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+
+                                                {/* Vertical Turn Connector (Down on Right for L→R rows, Down on Left for R→L rows) */}
+                                                {!isLastRow && (
+                                                    <div
+                                                        className="grid"
+                                                        style={{ gridTemplateColumns: `repeat(${row.rowCols}, minmax(0, 1fr))` }}
+                                                    >
+                                                        {Array.from({ length: row.rowCols }).map((_, cIdx) => {
+                                                            if (cIdx !== turnCol) {
+                                                                return <div key={`vempty-${row.rowIndex}-${cIdx}`} />;
+                                                            }
+                                                            return (
+                                                                <div key={`vturn-${row.rowIndex}-${cIdx}`} className="flex flex-col items-center justify-center py-0.5 relative">
+                                                                    <div
+                                                                        className={`w-[3px] h-7 ${turnPassed ? 'bg-success' : 'bg-border-strong'
+                                                                            }`}
+                                                                    />
+                                                                    <div className="absolute inset-0 flex items-center justify-center">
+                                                                        {busInTurn ? (
+                                                                            <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-primary text-white text-[10px] font-black shadow-md ring-2 ring-white animate-bounce">
+                                                                                <RiBusFill size={11} />
+                                                                                <RiArrowDownLine size={10} />
+                                                                            </div>
+                                                                        ) : (
+                                                                            <div className={`w-4 h-4 rounded-full flex items-center justify-center border ${turnPassed
+                                                                                ? 'bg-[var(--success-light)] border-success text-success'
+                                                                                : 'bg-surface border-border text-muted-text'
+                                                                                }`}>
+                                                                                <RiArrowDownLine size={10} />
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
+        </div>
+    );
+
+    const renderPassDetailsCard = () => (
+        <div className="bg-surface rounded-2xl p-3 sm:p-4 shadow-sm border border-border space-y-3">
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                    {activePass.routeId && (
+                        <span className="px-2 py-0.5 rounded bg-primary text-white font-black text-[11px] shrink-0">
+                            {activePass.routeId}
+                        </span>
+                    )}
+                    <h2 className="text-sm sm:text-base font-bold text-main">Transport Pass Details</h2>
+                </div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--success-light)] text-success">
+                    <span className="w-1.5 h-1.5 rounded-full bg-success"></span>
+                    Active
+                </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                <div className="p-2.5 rounded-xl bg-background border border-border">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-text block">Pass No.</span>
+                    <span className="font-bold text-main mt-0.5 block truncate">
+                        {activePass.applicationNumber || activePass.requestId || `#${activePass.passNumber || 'PASS-01'}`}
+                    </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-background border border-border">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-text block">Academic Year</span>
+                    <span className="font-bold text-main mt-0.5 block truncate">
+                        {activePass.academicYear || '2024-2025'}
+                    </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-background border border-border">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-text block">Annual Fare</span>
+                    <span className="font-bold text-main mt-0.5 block truncate">
+                        {activePass.fare ? `₹${Number(activePass.fare).toLocaleString()}` : 'Allocated'}
+                    </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-background border border-border">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-text block">Boarding Stop</span>
+                    <span className="font-bold text-main mt-0.5 block truncate">
+                        {activePass.stopName || studentStage?.stageName || 'Assigned Stop'}
+                    </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-background border border-border">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-text block">Assigned Bus</span>
+                    <span className="font-bold text-main mt-0.5 block truncate">
+                        {activePass.busId || liveBusData?.busNumber || activePass?.busDetails?.busNumber || 'Assigned Bus'}
+                    </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-background border border-border">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-text block">Route</span>
+                    <span className="font-bold text-main mt-0.5 block truncate">
+                        {activePass.routeName || activePass.routeDetails?.routeName || (activePass.routeId ? `Route ${activePass.routeId}` : 'Assigned Route')}
+                    </span>
+                </div>
+            </div>
+        </div>
+    );
+
     return (
         <>
             {/* =============================================================== */}
-            {/* MOBILE VIEW (SDMS-Mobile-App StudentTransportView Replica)      */}
+            {/* MOBILE VIEW (Hero + Timeline + Map + Driver + Pass Details)     */}
             {/* =============================================================== */}
             <div className="md:hidden pb-24 space-y-4">
                 <style>{customMapStyles}</style>
@@ -592,203 +981,44 @@ const Transport = () => {
                             </div>
                         </div>
 
-                        {/* 1. Minimal Transit Pass Card */}
-                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-sm space-y-3">
-                            <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                    {activePass.routeId && (
-                                        <span className="px-2 py-0.5 rounded-md bg-[#0047BA] text-white text-[11px] font-extrabold shrink-0">
-                                            {activePass.routeId}
-                                        </span>
-                                    )}
-                                    <h3 className="text-[15px] font-bold text-[#0F172A] truncate">Transport Pass</h3>
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] text-[10px] font-extrabold shrink-0">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] animate-pulse" />
-                                        ACTIVE
-                                    </span>
-                                </div>
-                                <button
-                                    onClick={fetchTransportDetails}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#059669] text-[10.5px] font-bold shrink-0"
-                                >
-                                    <Radio className="w-3 h-3" />
-                                    <span>{lastPingTime}</span>
-                                </button>
-                            </div>
+                        {/* 1. Serpentine Route Stages Timeline */}
+                        {renderSerpentineTimeline()}
 
-                            <div className="grid grid-cols-3 divide-x divide-[#E2E8F0] bg-[#F8FAFC] rounded-xl border border-[#E2E8F0] py-2.5 text-center">
-                                <div className="px-2">
-                                    <span className="text-[9.5px] font-bold text-[#64748B] block">PASS NO.</span>
-                                    <p className="text-[12px] font-extrabold text-[#0F172A] truncate mt-0.5">
-                                        {activePass.applicationNumber || activePass.requestId || `#${activePass.passNumber || 'PASS-01'}`}
-                                    </p>
-                                </div>
-                                <div className="px-2">
-                                    <span className="text-[9.5px] font-bold text-[#64748B] block">ACADEMIC YEAR</span>
-                                    <p className="text-[12px] font-extrabold text-[#0F172A] truncate mt-0.5">
-                                        {activePass.academicYear || '2024-2025'}
-                                    </p>
-                                </div>
-                                <div className="px-2">
-                                    <span className="text-[9.5px] font-bold text-[#64748B] block">ANNUAL FARE</span>
-                                    <p className="text-[12px] font-extrabold text-[#0F172A] truncate mt-0.5">
-                                        {activePass.fare ? `₹${Number(activePass.fare).toLocaleString()}` : 'Allocated'}
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2 pt-1">
-                                <div className="flex items-center gap-1.5 min-w-0 flex-1 text-[11.5px] font-semibold text-[#475569]">
-                                    <span className="w-2 h-2 rounded-full bg-[#0284C7] shrink-0" />
-                                    <span className="truncate">{mobileOriginName}</span>
-                                    <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
-                                    <span className="truncate">{mobileDestinationName}</span>
-                                </div>
-                                <button
-                                    onClick={() => setShowFullRouteModal(true)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#0047BA] text-[11px] font-bold shrink-0"
-                                >
-                                    <Navigation className="w-3 h-3" />
-                                    <span>{allRouteStages.length > 0 ? `${allRouteStages.length} Stops` : 'Route'}</span>
-                                </button>
-                            </div>
-                        </div>
-
-                        {/* 2. Two-Column Info Row: Boarding Stop & Assigned Bus */}
-                        <div className="grid grid-cols-2 gap-2.5">
-                            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 shadow-xs">
-                                <div className="flex items-center gap-1.5 mb-2">
-                                    <div className="w-6 h-6 rounded-lg bg-[#ECFDF5] flex items-center justify-center">
-                                        <MapPin className="w-3.5 h-3.5 text-[#059669]" />
-                                    </div>
-                                    <span className="text-[10px] font-extrabold text-[#64748B] tracking-wide">BOARDING STOP</span>
-                                </div>
-                                <p className="text-[14px] font-extrabold text-[#0F172A] truncate">{mobileStopDisplayName}</p>
-                                <p className="text-[11px] text-[#64748B] truncate mt-0.5">
-                                    {studentStageIndex ? `Stage #${studentStageIndex}` : 'Your Stop'}
-                                    {distanceBusToStop ? ` • ~${distanceBusToStop} km away` : ''}
-                                </p>
-                            </div>
-
-                            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 shadow-xs">
-                                <div className="flex items-center gap-1.5 mb-2">
-                                    <div className="w-6 h-6 rounded-lg bg-[#EFF6FF] flex items-center justify-center">
-                                        <Bus className="w-3.5 h-3.5 text-[#0047BA]" />
-                                    </div>
-                                    <span className="text-[10px] font-extrabold text-[#64748B] tracking-wide">ASSIGNED BUS</span>
-                                </div>
-                                <p className="text-[14px] font-extrabold text-[#0F172A] truncate">{mobileBusPlateNumber}</p>
-                                <span
-                                    className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
-                                        isMoving ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#F1F5F9] text-[#475569]'
-                                    }`}
-                                >
-                                    {isMoving ? `Moving (${liveSpeed} km/h)` : 'Parked'}
-                                </span>
-                            </div>
-                        </div>
-
-                        {/* 3. Live Telemetry & ETA Bar */}
-                        <div
-                            className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 shadow-xs ${
-                                isMoving ? 'bg-[#ECFDF5] border-[#A7F3D0]' : 'bg-white border-[#E2E8F0]'
-                            }`}
-                        >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                                <div
-                                    className={`w-11 h-11 rounded-full border-2 flex flex-col items-center justify-center shrink-0 ${
-                                        isMoving
-                                            ? 'border-[#16A34A] bg-white text-[#15803D]'
-                                            : 'border-[#CBD5E1] bg-[#F8FAFC] text-[#475569]'
-                                    }`}
-                                >
-                                    <span className="text-[14px] font-black leading-none">{isMoving ? liveSpeed : '0'}</span>
-                                    <span className="text-[8px] font-bold mt-0.5">KM/H</span>
-                                </div>
-                                <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                        <span
-                                            className={`w-2 h-2 rounded-full ${
-                                                isMoving ? 'bg-[#16A34A] animate-ping' : 'bg-[#D97706]'
-                                            }`}
-                                        />
-                                        <span
-                                            className={`text-[11px] font-extrabold tracking-wide ${
-                                                isMoving ? 'text-[#15803D]' : 'text-[#B45309]'
-                                            }`}
-                                        >
-                                            {isMoving ? 'IN MOTION' : 'STATIONARY'}
-                                        </span>
-                                        {busHeading > 0 && (
-                                            <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] text-[#0047BA] text-[10px] font-bold">
-                                                {getCompassDirection(busHeading)} {busHeading}°
-                                            </span>
-                                        )}
-                                    </div>
-                                    <p className="text-[11.5px] text-[#475569] truncate mt-0.5">
-                                        {isMoving
-                                            ? `Heading to ${mobileStopDisplayName}`
-                                            : `Parked • Engine ${ignitionActive ? 'ON' : 'OFF'}`}
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div className="text-right shrink-0">
-                                {etaToStop ? (
-                                    <>
-                                        <p className={`text-[12.5px] font-extrabold ${isMoving ? 'text-[#15803D]' : 'text-[#0F172A]'}`}>
-                                            {isMoving ? `ETA ~${etaToStop.etaClock}` : 'ETA —'}
-                                        </p>
-                                        <p className="text-[11px] text-[#64748B]">
-                                            {isMoving ? `${etaToStop.formattedTime} (${distanceBusToStop || '—'} km)` : 'Bus Stopped'}
-                                        </p>
-                                    </>
-                                ) : (
-                                    <>
-                                        <p className="text-[12px] font-extrabold text-[#0F172A]">Tracking</p>
-                                        <p className="text-[11px] text-[#64748B]">
-                                            {distanceBusToStop ? `~${distanceBusToStop} km away` : 'Live Telemetry'}
-                                        </p>
-                                    </>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* 4. Live Route Tracking Map */}
+                        {/* 2. Live Tracking Map Card */}
                         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 shadow-sm space-y-3">
-                            <div className="flex flex-col gap-2">
-                                <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
                                     <h3 className="text-[14px] font-bold text-[#0F172A]">Live Route Tracking</h3>
                                     <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-extrabold">
                                         <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] animate-ping" />
                                         RADAR ACTIVE
                                     </span>
                                 </div>
+                            </div>
 
-                                <div className="grid grid-cols-4 gap-1.5">
-                                    {[
-                                        { id: 'bus', label: 'Bus', Icon: Bus },
-                                        { id: 'stop', label: 'Stop', Icon: MapPin },
-                                        { id: 'campus', label: 'Campus', Icon: Building2 },
-                                        { id: 'fit', label: 'Fit', Icon: Crosshair },
-                                    ].map((btn) => {
-                                        const active = mobileMapFocus === btn.id;
-                                        return (
-                                            <button
-                                                key={btn.id}
-                                                onClick={() => setMobileMapFocus(btn.id)}
-                                                className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all ${
-                                                    active
-                                                        ? 'bg-[#0047BA] border-[#0047BA] text-white'
-                                                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569]'
-                                                }`}
-                                            >
-                                                <btn.Icon className="w-3 h-3" />
-                                                <span>{btn.label}</span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
+                            <div className="grid grid-cols-4 gap-1.5">
+                                {[
+                                    { id: 'bus', label: 'Bus', Icon: Bus },
+                                    { id: 'stop', label: 'Stop', Icon: MapPin },
+                                    { id: 'campus', label: 'Campus', Icon: Building2 },
+                                    { id: 'fit', label: 'Fit', Icon: Crosshair },
+                                ].map((btn) => {
+                                    const active = mobileMapFocus === btn.id;
+                                    return (
+                                        <button
+                                            key={btn.id}
+                                            onClick={() => setMobileMapFocus(btn.id)}
+                                            className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all ${
+                                                active
+                                                    ? 'bg-[#0047BA] border-[#0047BA] text-white'
+                                                    : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569]'
+                                            }`}
+                                        >
+                                            <btn.Icon className="w-3 h-3" />
+                                            <span>{btn.label}</span>
+                                        </button>
+                                    );
+                                })}
                             </div>
 
                             <div className="h-[270px] w-full rounded-xl overflow-hidden border border-[#E2E8F0] relative">
@@ -842,19 +1072,14 @@ const Transport = () => {
                                             </Marker>
                                         )}
                                         {busCoords && (
-                                            <Marker position={busCoords} icon={busIcon}>
-                                                <Popup>
-                                                    <b>Live Bus: {mobileBusPlateNumber}</b><br />
-                                                    Speed: {liveSpeed} km/h
-                                                </Popup>
-                                            </Marker>
+                                            <Marker position={busCoords} icon={busIcon} />
                                         )}
                                     </MapContainer>
                                 )}
                             </div>
                         </div>
 
-                        {/* 5. Driver & Crew Contact Card */}
+                        {/* 3. Driver & Crew Contact Card */}
                         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 shadow-sm flex items-center justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
                                 <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] flex items-center justify-center shrink-0">
@@ -883,9 +1108,12 @@ const Transport = () => {
                                 </span>
                             )}
                         </div>
+
+                        {/* 4. Bottom Pass Details Card */}
+                        {renderPassDetailsCard()}
                     </>
                 ) : (
-                    /* MOBILE NO ACTIVE PASS EMPTY STATE (Matches StudentTransportView.tsx) */
+                    /* MOBILE NO ACTIVE PASS EMPTY STATE */
                     <div className="space-y-3.5">
                         <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 text-center shadow-sm">
                             <div className="w-16 h-16 rounded-2xl bg-[#ECFDF5] flex items-center justify-center mx-auto mb-3">
@@ -961,157 +1189,15 @@ const Transport = () => {
             </div>
 
             {/* =============================================================== */}
-            {/* DESKTOP VIEW (Preserved 100% unchanged)                         */}
+            {/* DESKTOP VIEW                                                    */}
             {/* =============================================================== */}
-            <div className="hidden md:flex w-full max-w-7xl mx-auto flex-col h-[calc(100vh-100px)] lg:h-[calc(100vh-60px)] space-y-2.5 animate-fade-in pb-0">
-            <style>{customMapStyles}</style>
+            <div className="hidden md:flex w-full max-w-7xl mx-auto flex-col min-h-[calc(100vh-100px)] space-y-3 animate-fade-in pb-4">
+                <style>{customMapStyles}</style>
 
-            {hasActivePass ? (
-                <>
-                    {/* TOP UNIFIED TRANSIT PASS CARD */}
-                    <div className="bg-surface rounded-2xl p-3 sm:p-4 shadow-sm border border-border space-y-2.5">
-                        {/* Header Row: Active Pass & Live GPS Signal */}
-                        <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                                <h1 className="text-lg font-bold text-main">Transport Pass</h1>
-                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--success-light)] text-success border border-[var(--success-light)]">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse"></span>
-                                    Active
-                                </span>
-                            </div>
-                            <div className="flex items-center gap-1.5 text-[11px] text-muted-text font-medium">
-                                <span className="w-2 h-2 rounded-full bg-success animate-ping"></span>
-                                <span className="text-success font-semibold">Live GPS</span>
-                                <span>•</span>
-                                <span className="font-mono">{lastPingTime}</span>
-                            </div>
-                        </div>
-
-                        {/* Route Corridor Ribbon */}
-                        <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-background border border-border text-xs">
-                            <div className="flex items-center gap-2 min-w-0 flex-1">
-                                {activePass.routeId && (
-                                    <span className="px-2 py-0.5 rounded bg-primary text-white font-black text-[11px] shrink-0">
-                                        {activePass.routeId}
-                                    </span>
-                                )}
-                                <span className="font-bold text-main truncate text-xs sm:text-sm" title={activePass.routeName || activePass.routeDetails?.routeName}>
-                                    {activePass.routeName || activePass.routeDetails?.routeName || (activePass.routeId ? `Route ${activePass.routeId}` : 'Assigned Route')}
-                                </span>
-                            </div>
-                            <button
-                                onClick={() => setShowFullRouteModal(true)}
-                                className="px-2.5 py-1 bg-surface hover:bg-[var(--primary-light)] text-primary font-bold text-[11px] rounded-lg border border-[var(--primary-light)] shadow-sm shrink-0 transition-all flex items-center gap-1 active:scale-95"
-                            >
-                                <RiRouteFill size={13} />
-                                <span>{allRouteStages.length} Stops</span>
-                            </button>
-                        </div>
-
-                        {/* LIVE BUS MOVEMENT & REAL-TIME DYNAMIC TIMINGS BAR (CLEAN LIGHT PORTAL THEME) */}
-                        <div className={`p-3 rounded-xl border transition-all ${
-                            isMoving
-                                ? 'bg-gradient-to-r from-[var(--success-light)] via-[var(--primary-light)] to-[var(--success-light)] border-[var(--success-light)] shadow-xs'
-                                : 'bg-[var(--background)]/90 border-border text-main'
-                        }`}>
-                            <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                    <div className={`w-10 h-10 rounded-full flex flex-col items-center justify-center shrink-0 shadow-sm border-2 ${
-                                        isMoving
-                                            ? 'border-success bg-[var(--success-light)] text-success'
-                                            : 'border-border-strong bg-background text-muted-text'
-                                    }`}>
-                                        <span className="font-black text-sm leading-none">{isMoving ? liveSpeed : '0'}</span>
-                                        <span className="text-[7px] font-black uppercase mt-0.5">km/h</span>
-                                    </div>
-                                    <div className="min-w-0 flex flex-col justify-center">
-                                        <div className="flex items-center gap-2 mb-0.5">
-                                            <span className={`flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest ${
-                                                isMoving ? 'text-success' : 'text-warning'
-                                            }`}>
-                                                {isMoving ? (
-                                                    <>
-                                                        <span className="w-1.5 h-1.5 rounded-full bg-success animate-ping"></span>
-                                                        IN MOTION
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <span className="w-1.5 h-1.5 rounded-full bg-warning"></span>
-                                                        STATIONARY
-                                                    </>
-                                                )}
-                                            </span>
-                                        </div>
-                                        <div className="text-[11px] sm:text-xs font-semibold text-sub truncate">
-                                            {isMoving
-                                                ? `Heading to ${activePass.stopName || studentStage?.stageName || 'stop'}`
-                                                : `Parked • Engine ${ignitionActive ? 'ON' : 'OFF'}`
-                                            }
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Dynamic Real-Time Timings Countdown */}
-                                <div className="text-right shrink-0">
-                                    {etaToStop ? (
-                                        <>
-                                            <div className={`font-mono font-black text-sm sm:text-base leading-none ${isMoving ? 'text-success' : 'text-muted-text'}`}>
-                                                ETA: {isMoving ? `~${etaToStop.etaClock}` : '--'}
-                                            </div>
-                                            <div className="text-[10px] font-semibold text-muted-text mt-0.5">
-                                                {isMoving ? `${etaToStop.formattedTime} (${distanceBusToStop || '--'} km)` : '--'}
-                                            </div>
-                                        </>
-                                    ) : (
-                                        <span className="text-xs text-muted-text font-medium">Calculating...</span>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* 2 Clean Structured Stat Cards (Boarding Stop & Live Bus) */}
-                        <div className="grid grid-cols-2 gap-2 text-xs">
-                            {/* Boarding Stop Card */}
-                            <div className="p-2.5 rounded-xl bg-[var(--success-light)] border border-[var(--success-light)] flex flex-col justify-between">
-                                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-success">
-                                    <span>Boarding Stop</span>
-                                    <RiMapPin2Fill size={14} className="text-success" />
-                                </div>
-                                <div className="font-black text-success text-sm sm:text-base truncate mt-0.5">
-                                    {activePass.stopName || studentStage?.stageName || 'Assigned Stop'}
-                                </div>
-                                <div className="text-[10px] font-medium text-success mt-1 flex items-center gap-1 truncate">
-                                    <span>{studentStageIndex ? `Stage #${studentStageIndex}` : 'Your Stop'}</span>
-                                    {distanceBusToStop && (
-                                        <>
-                                            <span>•</span>
-                                            <span className="font-bold">~{distanceBusToStop} km away</span>
-                                        </>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Assigned Bus Card */}
-                            <div className="p-2.5 rounded-xl bg-[var(--primary-light)] border border-[var(--primary-light)] flex flex-col justify-between">
-                                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-primary">
-                                    <span>Assigned Bus</span>
-                                    <RiBusFill size={14} className="text-primary" />
-                                </div>
-                                <div className="font-black text-primary text-sm sm:text-base truncate mt-0.5">
-                                    {activePass.busId || liveBusData?.busNumber || activePass?.busDetails?.busNumber || 'Assigned Bus'}
-                                </div>
-                                <div className="text-[10px] font-medium text-primary mt-1 flex items-center gap-1 truncate">
-                                    <span className={`px-1.5 py-0.2 rounded font-bold uppercase text-[9px] ${
-                                        isMoving
-                                            ? 'bg-[var(--success-light)] text-success font-black'
-                                            : 'bg-[var(--warning-light)] text-warning font-semibold'
-                                    }`}>
-                                        {isMoving ? `Moving (${liveSpeed}k)` : (liveBusData?.location?.status || 'Stopped')}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                {hasActivePass ? (
+                    <>
+                        {/* TOP ROUTE TIMELINE CARD */}
+                        {renderSerpentineTimeline()}
 
                     {/* ADVANCED GOOGLE MAPS HYBRID LIVE TRACKING & NAVIGATION VIEW */}
                     <div className="bg-surface rounded-2xl overflow-hidden shadow-sm border border-border relative flex-1 flex flex-col min-h-0">
@@ -1152,7 +1238,7 @@ const Transport = () => {
                         </div>
 
                         {/* MAP CONTAINER (Full Height, completely uncluttered) */}
-                        <div className="flex-1 w-full relative min-h-[250px]">
+                        <div className="flex-1 w-full relative min-h-[380px] lg:min-h-[440px]">
                             <MapContainer
                                 center={stopCoords}
                                 zoom={13}
@@ -1190,12 +1276,12 @@ const Transport = () => {
                                         mapFocus === 'bus'
                                             ? busCoords
                                             : mapFocus === 'stop'
-                                            ? stopCoords
-                                            : mapFocus === 'campus'
-                                            ? campusCoords
-                                            : mapFocus === 'custom'
-                                            ? customFocusCoords
-                                            : null
+                                                ? stopCoords
+                                                : mapFocus === 'campus'
+                                                    ? campusCoords
+                                                    : mapFocus === 'custom'
+                                                        ? customFocusCoords
+                                                        : null
                                     }
                                     zoom={mapFocus === 'bus' ? 16 : 14}
                                     bounds={mapFocus === 'fit' ? allBounds : null}
@@ -1360,54 +1446,14 @@ const Transport = () => {
 
                                 {/* 5. Live GPS Bus Marker with Enhanced Movement Radar */}
                                 {busCoords && (
-                                    <Marker position={busCoords} icon={busIcon}>
-                                        <Popup>
-                                            <div className="p-1.5 space-y-1.5 text-xs min-w-[200px]">
-                                                <div className="flex items-center justify-between text-primary font-bold border-b border-border pb-1">
-                                                    <div className="flex items-center gap-1.5">
-                                                        <RiBusFill size={16} />
-                                                        <span>Live GPS Telemetry</span>
-                                                    </div>
-                                                    <span className={`px-1.5 py-0.2 rounded font-bold uppercase text-[9px] ${
-                                                        isMoving ? 'bg-[var(--success-light)] text-success font-black' : 'bg-[var(--warning-light)] text-warning'
-                                                    }`}>
-                                                        {isMoving ? 'In Motion' : 'Stopped'}
-                                                    </span>
-                                                </div>
-                                                <p className="font-black text-main text-base">
-                                                    {activePass.busId || liveBusData?.busNumber || activePass?.busDetails?.busNumber || 'Assigned Bus'}
-                                                </p>
-                                                
-                                                <div className="grid grid-cols-2 gap-1.5 bg-background p-2 rounded-xl text-main">
-                                                    <div>
-                                                        <span className="text-muted-text text-[9px] uppercase font-bold block">Live Speed</span>
-                                                        <span className="font-mono font-black text-sm text-primary">{liveSpeed} km/h</span>
-                                                    </div>
-                                                    <div>
-                                                        <span className="text-muted-text text-[9px] uppercase font-bold block">Ignition</span>
-                                                        <span className={`font-bold text-xs ${ignitionActive ? 'text-success' : 'text-muted-text'}`}>
-                                                            {ignitionActive ? 'Engine ON' : 'Engine OFF'}
-                                                        </span>
-                                                    </div>
-                                                </div>
-
-                                                {etaToStop && (
-                                                    <div className="text-success font-bold text-xs pt-0.5">
-                                                        ETA to your stop: ~{etaToStop?.etaClock} ({etaToStop?.formattedTime})
-                                                    </div>
-                                                )}
-
-                                                <div className="text-muted-text text-[10px] pt-1 border-t border-border flex items-center justify-between">
-                                                    <span>Telemetry: {lastPingTime}</span>
-                                                    {busHeading > 0 && <span>Heading: {busHeading}°</span>}
-                                                </div>
-                                            </div>
-                                        </Popup>
-                                    </Marker>
+                                    <Marker position={busCoords} icon={busIcon} />
                                 )}
                             </MapContainer>
                         </div>
                     </div>
+
+                    {/* BOTTOM PASS DETAILS CARD */}
+                    {renderPassDetailsCard()}
                 </>
             ) : (
                 /* Empty / Inactive Fallback */
@@ -1466,46 +1512,46 @@ const Transport = () => {
                                 const coords = [Number(stage.latitude), Number(stage.longitude)];
                                 const metrics = getStageMetrics(stage);
 
-                                return (
-                                    <div
-                                        key={`modal_stage_${idx}`}
-                                        className={`pt-2.5 first:pt-0 flex items-center justify-between gap-3 text-xs ${
-                                            isStudentStop ? 'bg-[var(--success-light)] -mx-2 px-2.5 py-2.5 rounded-xl border border-[var(--success-light)]' : ''
-                                        } ${
-                                            isCampus ? 'bg-[var(--primary-light)] -mx-2 px-2.5 py-2.5 rounded-xl border border-[var(--primary-light)]' : ''
-                                        }`}
-                                    >
-                                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                            <div className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 ${
-                                                isStudentStop
-                                                    ? 'bg-success text-white'
-                                                    : isCampus
-                                                    ? 'bg-secondary text-white'
-                                                    : isOrigin
-                                                    ? 'bg-primary text-white'
-                                                    : 'bg-background text-sub'
-                                            }`}>
-                                                {isCampus ? '🏁' : isOrigin ? '🚩' : idx + 1}
-                                            </div>
-
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex items-center gap-1.5 flex-wrap">
-                                                    <span className={`font-bold text-sm ${
-                                                        isStudentStop ? 'text-success font-black' : isCampus ? 'text-secondary font-black' : 'text-main'
+                                        return (
+                                            <div
+                                                key={`modal_stage_${idx}`}
+                                                className={`pt-2.5 first:pt-0 flex items-center justify-between gap-3 text-xs ${
+                                                    isStudentStop ? 'bg-[var(--success-light)] -mx-2 px-2.5 py-2.5 rounded-xl border border-[var(--success-light)]' : ''
+                                                } ${
+                                                    isCampus ? 'bg-[var(--primary-light)] -mx-2 px-2.5 py-2.5 rounded-xl border border-[var(--primary-light)]' : ''
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                                    <div className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 ${
+                                                        isStudentStop
+                                                            ? 'bg-success text-white'
+                                                            : isCampus
+                                                            ? 'bg-secondary text-white'
+                                                            : isOrigin
+                                                            ? 'bg-primary text-white'
+                                                            : 'bg-background text-sub'
                                                     }`}>
-                                                        {stage.stageName}
-                                                    </span>
-                                                    {isStudentStop && (
-                                                        <span className="px-1.5 py-0.2 rounded bg-success text-white text-[9px] font-bold">
-                                                            Your Stop
-                                                        </span>
-                                                    )}
-                                                    {isCampus && (
-                                                        <span className="px-1.5 py-0.2 rounded bg-secondary text-white text-[9px] font-bold">
-                                                            Final Destination
-                                                        </span>
-                                                    )}
-                                                </div>
+                                                        {isCampus ? '🏁' : isOrigin ? '🚩' : idx + 1}
+                                                    </div>
+
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                                            <span className={`font-bold text-sm ${
+                                                                isStudentStop ? 'text-success font-black' : isCampus ? 'text-secondary font-black' : 'text-main'
+                                                            }`}>
+                                                                {stage.stageName}
+                                                            </span>
+                                                            {isStudentStop && (
+                                                                <span className="px-1.5 py-0.2 rounded bg-success text-white text-[9px] font-bold">
+                                                                    Your Stop
+                                                                </span>
+                                                            )}
+                                                            {isCampus && (
+                                                                <span className="px-1.5 py-0.2 rounded bg-secondary text-white text-[9px] font-bold">
+                                                                    Final Destination
+                                                                </span>
+                                                            )}
+                                                        </div>
 
                                                 {/* Both Sides Timings Row */}
                                                 <div className="grid grid-cols-2 gap-1.5 mt-1 text-xs">

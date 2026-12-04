@@ -138,6 +138,7 @@ const FeeManagement = () => {
     const [paymentTarget, setPaymentTarget] = useState(null);
     const [payAmountInput, setPayAmountInput] = useState('');
     const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+    const [selectedFeeHead, setSelectedFeeHead] = useState(null);
 
     // Expandable years for breakdown accordions
     const [expandedYears, setExpandedYears] = useState({});
@@ -358,6 +359,7 @@ const FeeManagement = () => {
                 t2Due,
                 t1DueNum: t1Due !== '—' && t1Due !== '- - -' ? Number(String(t1Due).replace(/,/g, '')) : 0,
                 t2DueNum: t2Due !== '—' && t2Due !== '- - -' ? Number(String(t2Due).replace(/,/g, '')) : 0,
+                isInstallmentBased,
                 paid,
                 concession,
                 balance,
@@ -391,6 +393,7 @@ const FeeManagement = () => {
             paid,
             concession,
             balance,
+            currentDue: t1Bal > 0 ? t1Bal : balance,
             t1Due: t1Bal > 0 ? formatNumber(t1Bal) : '—',
             t2Due: t2Bal > 0 ? formatNumber(t2Bal) : '—'
         };
@@ -934,85 +937,70 @@ const FeeManagement = () => {
                                 {/* Accordion Body */}
                                 {isExpanded && (
                                     <div className="border-t border-border bg-surface">
-                                        {/* Desktop Table View for Fee Breakdown */}
-                                        <div className="hidden md:block overflow-x-auto">
+                                        {/* Unified Table View for Fee Breakdown (All Screen Sizes) */}
+                                        <div className="overflow-x-auto">
                                             <table className="w-full text-left text-xs">
                                                 <thead className="bg-[var(--background)]/70 border-b border-border text-[10px] font-black uppercase tracking-wider text-muted-text">
                                                     <tr>
-                                                        <th className="py-3 px-4 min-w-[240px]">FEE HEAD / YEAR</th>
-                                                        <th className="py-3 px-4 text-right">TOTAL FEE</th>
-                                                        <th className="py-3 px-4 text-center">T1 DUE</th>
-                                                        <th className="py-3 px-4 text-center">T2 DUE</th>
-                                                        <th className="py-3 px-4 text-right">PAID</th>
-                                                        <th className="py-3 px-4 text-right text-secondary">CONCESSION</th>
-                                                        <th className="py-3 px-4 text-right">BALANCE</th>
-                                                        <th className="py-3 px-4 text-center">STATUS</th>
-                                                        <th className="py-3 px-4 text-center">ACTION</th>
+                                                        <th className="py-2.5 sm:py-3 px-3 sm:px-4 min-w-[160px] sm:min-w-[220px]">FEE HEAD / YEAR</th>
+                                                        <th className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-right whitespace-nowrap">TOTAL FEE</th>
+                                                        <th className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-center whitespace-nowrap">T1 DUE</th>
+                                                        <th className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-center whitespace-nowrap">T2 DUE</th>
+                                                        <th className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-right whitespace-nowrap">PAID</th>
+                                                        <th className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-right text-secondary whitespace-nowrap">CONCESSION</th>
+                                                        <th className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-right whitespace-nowrap">BALANCE</th>
+                                                        <th className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-center whitespace-nowrap">STATUS</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody className="divide-y divide-border">
                                                     {yrInvoices.length > 0 ? (
                                                         yrInvoices.map((row) => (
-                                                            <tr key={row.rowKey} className="hover:bg-[var(--background)]/60 transition-colors group">
-                                                                <td className="py-3.5 px-4">
-                                                                    <div className="flex items-center gap-1 font-bold text-main">
+                                                            <tr
+                                                                key={row.rowKey}
+                                                                onClick={() => setSelectedFeeHead(row)}
+                                                                className="hover:bg-[var(--background)]/70 transition-colors group cursor-pointer"
+                                                            >
+                                                                <td className="py-2.5 sm:py-3 px-3 sm:px-4">
+                                                                    <div className="flex items-center gap-1 font-bold text-main group-hover:text-primary transition-colors">
                                                                         <span>{row.headTitle}</span>
-                                                                        <ChevronRight size={13} className="text-muted-text group-hover:text-primary transition-colors" />
+                                                                        <ChevronRight size={13} className="text-muted-text group-hover:text-primary shrink-0 transition-colors" />
                                                                     </div>
-                                                                    <div className="text-[11px] text-muted-text mt-0.5">
+                                                                    <div className="text-[10px] sm:text-[11px] text-muted-text mt-0.5">
                                                                         {row.yearSemLabel}
                                                                     </div>
                                                                 </td>
-                                                                <td className="py-3.5 px-4 text-right font-medium text-main">
-                                                                    {formatNumber(row.totalFee)}
+                                                                <td className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-right font-medium text-main whitespace-nowrap">
+                                                                    ₹{formatNumber(row.totalFee)}
                                                                 </td>
-                                                                <td className={`py-3.5 px-4 text-center font-semibold ${row.t1Due !== '—' && row.t1Due !== '- - -' ? 'text-danger' : 'text-muted-text'}`}>
+                                                                <td className={`py-2.5 sm:py-3 px-2.5 sm:px-4 text-center font-semibold whitespace-nowrap ${row.t1Due !== '—' && row.t1Due !== '- - -' ? 'text-danger' : 'text-muted-text'}`}>
                                                                     {row.t1Due}
                                                                 </td>
-                                                                <td className={`py-3.5 px-4 text-center font-semibold ${row.t2Due !== '—' && row.t2Due !== '- - -' ? 'text-danger' : 'text-muted-text'}`}>
+                                                                <td className={`py-2.5 sm:py-3 px-2.5 sm:px-4 text-center font-semibold whitespace-nowrap ${row.t2Due !== '—' && row.t2Due !== '- - -' ? 'text-danger' : 'text-muted-text'}`}>
                                                                     {row.t2Due}
                                                                 </td>
-                                                                <td className="py-3.5 px-4 text-right font-bold text-success">
-                                                                    {formatNumber(row.paid)}
+                                                                <td className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-right font-bold text-success whitespace-nowrap">
+                                                                    ₹{formatNumber(row.paid)}
                                                                 </td>
-                                                                <td className="py-3.5 px-4 text-right font-bold text-secondary">
-                                                                    {formatNumber(row.concession)}
+                                                                <td className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-right font-bold text-secondary whitespace-nowrap">
+                                                                    ₹{formatNumber(row.concession)}
                                                                 </td>
-                                                                <td className="py-3.5 px-4 text-right font-bold text-main">
-                                                                    {formatNumber(row.balance)}
+                                                                <td className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-right font-bold text-main whitespace-nowrap">
+                                                                    ₹{formatNumber(row.balance)}
                                                                 </td>
-                                                                <td className="py-3.5 px-4 text-center">
+                                                                <td className="py-2.5 sm:py-3 px-2.5 sm:px-4 text-center whitespace-nowrap">
                                                                     {row.status === 'Paid' && (
-                                                                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--success-light)] text-success border border-[var(--success-light)]">
+                                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--success-light)] text-success border border-[var(--success-light)]">
                                                                             Paid
                                                                         </span>
                                                                     )}
                                                                     {row.status === 'Unpaid' && (
-                                                                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]">
+                                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]">
                                                                             Unpaid
                                                                         </span>
                                                                     )}
                                                                     {row.status === 'Partial' && (
-                                                                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--warning-light)] text-warning border border-[var(--warning-light)]">
+                                                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--warning-light)] text-warning border border-[var(--warning-light)]">
                                                                             Partial
-                                                                        </span>
-                                                                    )}
-                                                                </td>
-                                                                <td className="py-3.5 px-4 text-center">
-                                                                    {row.balance > 0 ? (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => openPaymentModal(row)}
-                                                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary hover:bg-primary-hover text-white shadow-xs hover:shadow transition-all transform active:scale-95 cursor-pointer"
-                                                                            title={`Pay dues for ${row.headTitle}`}
-                                                                        >
-                                                                            <CreditCard size={12} />
-                                                                            <span>Pay Now</span>
-                                                                        </button>
-                                                                    ) : (
-                                                                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-success bg-[var(--success-light)] px-2 py-0.5 rounded-md border border-[var(--success-light)]">
-                                                                            <CheckCircle2 size={12} />
-                                                                            <span>Clear</span>
                                                                         </span>
                                                                     )}
                                                                 </td>
@@ -1020,59 +1008,8 @@ const FeeManagement = () => {
                                                         ))
                                                     ) : (
                                                         <tr>
-                                                            <td colSpan={9} className="py-6 text-center text-muted-text text-xs">
+                                                            <td colSpan={8} className="py-6 text-center text-muted-text text-xs">
                                                                 No fee records found for Year {yr}.
-                                                            </td>
-                                                        </tr>
-                                                    )}
-
-                                                    {/* TOTAL Row */}
-                                                    {yrInvoices.length > 0 && (
-                                                        <tr className="bg-[var(--background)]/50 font-black border-t-2 border-border text-main">
-                                                            <td className="py-3.5 px-4">
-                                                                <div className="uppercase tracking-wider text-xs">TOTAL (Y{yr})</div>
-                                                            </td>
-                                                            <td className="py-3.5 px-4 text-right font-black">
-                                                                {formatNumber(yrTotals.totalFee)}
-                                                            </td>
-                                                            <td className="py-3.5 px-4 text-center font-black text-danger">
-                                                                {yrTotals.t1Due}
-                                                            </td>
-                                                            <td className="py-3.5 px-4 text-center font-black text-danger">
-                                                                {yrTotals.t2Due}
-                                                            </td>
-                                                            <td className="py-3.5 px-4 text-right font-black text-success">
-                                                                {formatNumber(yrTotals.paid)}
-                                                            </td>
-                                                            <td className="py-3.5 px-4 text-right font-black text-secondary">
-                                                                {formatNumber(yrTotals.concession)}
-                                                            </td>
-                                                            <td className="py-3.5 px-4 text-right font-black text-danger text-sm">
-                                                                {formatNumber(yrTotals.balance)}
-                                                            </td>
-                                                            <td className="py-3.5 px-4 text-center">
-                                                                {yrTotals.balance <= 0 ? (
-                                                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--success-light)] text-success border border-[var(--success-light)]">
-                                                                        PAID
-                                                                    </span>
-                                                                ) : (
-                                                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]">
-                                                                        DUE
-                                                                    </span>
-                                                                )}
-                                                            </td>
-                                                            <td className="py-3.5 px-4 text-center">
-                                                                {yrTotals.balance > 0 && (
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => openYearPaymentModal(yr, yrTotals, yrInvoices)}
-                                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-success hover:bg-success text-white shadow-xs hover:shadow transition-all transform active:scale-95 cursor-pointer"
-                                                                        title="Pay total dues for this year"
-                                                                    >
-                                                                        <CreditCard size={12} />
-                                                                        <span>Pay All Due</span>
-                                                                    </button>
-                                                                )}
                                                             </td>
                                                         </tr>
                                                     )}
@@ -1080,91 +1017,48 @@ const FeeManagement = () => {
                                             </table>
                                         </div>
 
-                                        {/* Mobile Card List View for Fee Breakdown */}
-                                        <div className="md:hidden divide-y divide-border p-3 sm:p-4 space-y-3">
-                                            {yrInvoices.length > 0 ? (
-                                                yrInvoices.map((row) => (
-                                                    <div key={row.rowKey} className="pt-3 first:pt-0">
-                                                        <div className="flex items-start justify-between gap-2 mb-2">
-                                                            <div>
-                                                                <div className="font-bold text-main text-xs leading-snug">
-                                                                    {row.headTitle}
-                                                                </div>
-                                                                <div className="text-[10px] text-muted-text mt-0.5">
-                                                                    {row.yearSemLabel}
-                                                                </div>
-                                                            </div>
-                                                            <div className="shrink-0">
-                                                                {row.status === 'Paid' && (
-                                                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-[var(--success-light)] text-success border border-[var(--success-light)]">
-                                                                        Paid
-                                                                    </span>
-                                                                )}
-                                                                {row.status === 'Unpaid' && (
-                                                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]">
-                                                                        Unpaid
-                                                                    </span>
-                                                                )}
-                                                                {row.status === 'Partial' && (
-                                                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-[var(--warning-light)] text-warning border border-[var(--warning-light)]">
-                                                                        Partial
-                                                                    </span>
-                                                                )}
-                                                            </div>
+                                        {/* Year-wise Summary Footer: Total Outstanding, Current Due & Pay Now */}
+                                        {yrInvoices.length > 0 && (
+                                            <div className="p-3.5 sm:px-4 bg-[var(--background)]/70 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                                <div className="grid grid-cols-2 sm:flex sm:items-center gap-3 sm:gap-6">
+                                                    <div>
+                                                        <div className="text-[10px] font-bold uppercase tracking-wider text-muted-text">
+                                                            Total Outstanding
                                                         </div>
-
-                                                        <div className="grid grid-cols-3 gap-2 bg-[var(--background)]/70 p-2.5 rounded-xl border border-border text-[11px]">
-                                                            <div>
-                                                                <div className="text-[9px] font-bold uppercase text-muted-text">Total Fee</div>
-                                                                <div className="font-bold text-main">{formatNumber(row.totalFee)}</div>
-                                                            </div>
-                                                            <div>
-                                                                <div className="text-[9px] font-bold uppercase text-muted-text">Paid</div>
-                                                                <div className="font-bold text-success">{formatNumber(row.paid)}</div>
-                                                            </div>
-                                                            <div>
-                                                                <div className="text-[9px] font-bold uppercase text-muted-text">Concession</div>
-                                                                <div className="font-bold text-secondary">{formatNumber(row.concession)}</div>
-                                                            </div>
-                                                            <div>
-                                                                <div className="text-[9px] font-bold uppercase text-muted-text">T1 Due</div>
-                                                                <div className={`font-semibold ${row.t1Due !== '—' && row.t1Due !== '- - -' ? 'text-danger' : 'text-muted-text'}`}>
-                                                                    {row.t1Due}
-                                                                </div>
-                                                            </div>
-                                                            <div>
-                                                                <div className="text-[9px] font-bold uppercase text-muted-text">T2 Due</div>
-                                                                <div className={`font-semibold ${row.t2Due !== '—' && row.t2Due !== '- - -' ? 'text-danger' : 'text-muted-text'}`}>
-                                                                    {row.t2Due}
-                                                                </div>
-                                                            </div>
-                                                            <div>
-                                                                <div className="text-[9px] font-bold uppercase text-muted-text">Balance</div>
-                                                                <div className="font-black text-danger">{formatNumber(row.balance)}</div>
-                                                            </div>
+                                                        <div className={`text-sm sm:text-base font-black ${yrTotals.balance > 0 ? 'text-danger' : 'text-success'}`}>
+                                                            ₹{formatNumber(yrTotals.balance)}
                                                         </div>
-
-                                                        {/* Mobile Pay Button */}
-                                                        {row.balance > 0 && (
-                                                            <div className="mt-2.5 flex justify-end">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => openPaymentModal(row)}
-                                                                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-primary hover:bg-primary-hover text-white shadow-xs transition"
-                                                                >
-                                                                    <CreditCard size={13} />
-                                                                    <span>Pay Now (₹{formatNumber(row.balance)})</span>
-                                                                </button>
-                                                            </div>
-                                                        )}
                                                     </div>
-                                                ))
-                                            ) : (
-                                                <p className="text-center text-muted-text text-xs py-4">
-                                                    No fee records found for Year {yr}.
-                                                </p>
-                                            )}
-                                        </div>
+                                                    <div>
+                                                        <div className="text-[10px] font-bold uppercase tracking-wider text-muted-text">
+                                                            Current Due
+                                                        </div>
+                                                        <div className={`text-sm sm:text-base font-black ${yrTotals.currentDue > 0 ? 'text-main' : 'text-success'}`}>
+                                                            ₹{formatNumber(yrTotals.currentDue)}
+                                                        </div>
+                                                    </div>
+                                                    <div className="col-span-2 sm:col-span-1 text-[11px] text-muted-text font-medium">
+                                                        Total Fee: ₹{formatNumber(yrTotals.totalFee)} • Paid: <span className="text-success font-bold">₹{formatNumber(yrTotals.paid)}</span>
+                                                    </div>
+                                                </div>
+
+                                                {yrTotals.balance > 0 ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openYearPaymentModal(yr, yrTotals, yrInvoices)}
+                                                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-primary hover:bg-primary-hover text-white shadow-xs hover:shadow transition-all transform active:scale-95 cursor-pointer shrink-0"
+                                                    >
+                                                        <CreditCard size={14} />
+                                                        <span>Pay Now (₹{formatNumber(yrTotals.balance)})</span>
+                                                    </button>
+                                                ) : (
+                                                    <span className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-success bg-[var(--success-light)] border border-[var(--success-light)] shrink-0">
+                                                        <CheckCircle2 size={14} />
+                                                        <span>Cleared in Full</span>
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>
@@ -1356,6 +1250,219 @@ const FeeManagement = () => {
                 </div>
             </div>
         </div>
+
+            {/* Term-wise Separation Modal on Fee Head Click */}
+            {selectedFeeHead && (() => {
+                const formatShortDate = (dateVal) => {
+                    if (!dateVal) return '—';
+                    const d = new Date(dateVal);
+                    if (isNaN(d.getTime())) return '—';
+                    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+                };
+
+                const totalFee = Number(selectedFeeHead.totalFee) || 0;
+                const paid = Number(selectedFeeHead.paid) || 0;
+                const isInstallment = Boolean(selectedFeeHead.isInstallmentBased) && totalFee > 0;
+                const terms = Array.isArray(selectedFeeHead.terms) && selectedFeeHead.terms.length > 0
+                    ? selectedFeeHead.terms.map((t, idx) => ({
+                        label: t.label || t.termName || `Term ${idx + 1}`,
+                        date: formatShortDate(t.dueDate || t.date || selectedFeeHead.dueDate || selectedFeeHead.createdAt),
+                        amount: Number(t.amount) || 0,
+                        paid: Number(t.paid) || 0,
+                        due: Math.max(0, (Number(t.amount) || 0) - (Number(t.paid) || 0)),
+                    }))
+                    : isInstallment
+                    ? (() => {
+                        const term1Target = Math.round(totalFee / 2);
+                        const term2Target = totalFee - term1Target;
+                        const t1Paid = Math.min(term1Target, paid);
+                        const t1Due = Math.max(0, term1Target - paid);
+                        const t2Paid = Math.max(0, Math.min(term2Target, paid - term1Target));
+                        const t2Due = Math.max(0, term2Target - t2Paid);
+                        return [
+                            {
+                                label: 'Term 1 (T1)',
+                                date: formatShortDate(selectedFeeHead.term1DueDate || selectedFeeHead.dueDate || selectedFeeHead.createdAt),
+                                amount: term1Target,
+                                paid: t1Paid,
+                                due: t1Due,
+                            },
+                            {
+                                label: 'Term 2 (T2)',
+                                date: formatShortDate(selectedFeeHead.term2DueDate || selectedFeeHead.dueDate || selectedFeeHead.updatedAt || selectedFeeHead.createdAt),
+                                amount: term2Target,
+                                paid: t2Paid,
+                                due: t2Due,
+                            },
+                        ];
+                    })()
+                    : [
+                        {
+                            label: 'Term 1 (Full)',
+                            date: formatShortDate(selectedFeeHead.dueDate || selectedFeeHead.createdAt),
+                            amount: totalFee,
+                            paid,
+                            due: Math.max(0, Number(selectedFeeHead.balance) || 0),
+                        },
+                    ];
+
+                const headId = selectedFeeHead.feeHead?._id || selectedFeeHead.feeHead;
+                const headName = (selectedFeeHead.feeHead?.name || '').toLowerCase();
+                const headCode = (selectedFeeHead.feeHead?.code || '').toUpperCase();
+                const headTxs = (transactions || []).filter((tx) => {
+                    if (tx.status && tx.status !== 'active') return false;
+                    const txHeadId = tx.feeHead?._id || tx.feeHead;
+                    const txHeadName = (tx.feeHead?.name || '').toLowerCase();
+                    const txHeadCode = (tx.feeHead?.code || '').toUpperCase();
+                    const sameHead =
+                        (headId && txHeadId && String(headId) === String(txHeadId)) ||
+                        (headName && txHeadName && headName === txHeadName) ||
+                        (headCode && txHeadCode && headCode === txHeadCode);
+                    const sameYear =
+                        !tx.studentYear ||
+                        !selectedFeeHead.studentYear ||
+                        String(tx.studentYear) === String(selectedFeeHead.studentYear);
+                    return sameHead && sameYear;
+                });
+
+                return (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--sidebar)]/60 backdrop-blur-xs animate-fade-in">
+                        <div className="bg-surface rounded-2xl max-w-lg w-full shadow-2xl border border-border overflow-hidden">
+                            <div className="p-4 sm:p-5 bg-gradient-to-r from-primary to-primary text-white flex items-center justify-between">
+                                <div className="min-w-0 pr-2">
+                                    <div className="text-[10px] uppercase font-bold text-white/80">
+                                        Term-wise Breakdown
+                                    </div>
+                                    <h3 className="text-sm sm:text-base font-bold truncate">
+                                        {selectedFeeHead.headTitle}
+                                    </h3>
+                                    <p className="text-[11px] text-white/85">
+                                        {selectedFeeHead.yearSemLabel}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedFeeHead(null)}
+                                    className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-[var(--surface)]/10 transition cursor-pointer shrink-0"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+
+                            <div className="p-4 sm:p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+                                <div className="border border-border rounded-xl overflow-x-auto">
+                                    <table className="w-full text-left text-xs">
+                                        <thead className="bg-background border-b border-border text-[10px] font-black uppercase tracking-wider text-muted-text">
+                                            <tr>
+                                                <th className="py-2.5 px-3">DETAILS</th>
+                                                {terms.map((t, idx) => (
+                                                    <th key={idx} className="py-2.5 px-3 text-right whitespace-nowrap">
+                                                        {t.label}
+                                                    </th>
+                                                ))}
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-border">
+                                            <tr>
+                                                <td className="py-2.5 px-3 font-bold text-sub">Date</td>
+                                                {terms.map((t, idx) => (
+                                                    <td key={idx} className="py-2.5 px-3 text-right text-muted-text font-medium whitespace-nowrap">
+                                                        {t.date}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                            <tr>
+                                                <td className="py-2.5 px-3 font-bold text-sub">Amount</td>
+                                                {terms.map((t, idx) => (
+                                                    <td key={idx} className="py-2.5 px-3 text-right font-semibold text-main whitespace-nowrap">
+                                                        ₹{formatNumber(t.amount)}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                            <tr>
+                                                <td className="py-2.5 px-3 font-bold text-sub">Paid</td>
+                                                {terms.map((t, idx) => (
+                                                    <td key={idx} className="py-2.5 px-3 text-right font-bold text-success whitespace-nowrap">
+                                                        ₹{formatNumber(t.paid)}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                            <tr className="bg-background/40">
+                                                <td className="py-2.5 px-3 font-black text-main">Due</td>
+                                                {terms.map((t, idx) => (
+                                                    <td
+                                                        key={idx}
+                                                        className={`py-2.5 px-3 text-right font-black whitespace-nowrap ${t.due > 0 ? 'text-danger' : 'text-success'}`}
+                                                    >
+                                                        ₹{formatNumber(t.due)}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                {headTxs.length > 0 && (
+                                    <div className="space-y-2">
+                                        <div className="text-[11px] font-bold uppercase tracking-wider text-muted-text">
+                                            Payment Dates ({headTxs.length})
+                                        </div>
+                                        <div className="divide-y divide-border border border-border rounded-xl bg-background/50">
+                                            {headTxs.map((tx, idx) => (
+                                                <div key={tx._id || idx} className="px-3 py-2 flex items-center justify-between text-xs gap-2">
+                                                    <div>
+                                                        <div className="font-bold text-main">
+                                                            {formatShortDate(tx.paymentDate || tx.createdAt)}
+                                                        </div>
+                                                        <div className="text-[10px] text-muted-text">
+                                                            {tx.paymentMode || 'Cash'}{tx.receiptNumber ? ` • ${tx.receiptNumber}` : ''}
+                                                        </div>
+                                                    </div>
+                                                    <div className="font-black text-success whitespace-nowrap">
+                                                        ₹{formatNumber(tx.amount)}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
+                                    <div className="text-xs">
+                                        <span className="text-muted-text">Total Balance: </span>
+                                        <span className={`font-black ${selectedFeeHead.balance > 0 ? 'text-danger' : 'text-success'}`}>
+                                            ₹{formatNumber(selectedFeeHead.balance)}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedFeeHead(null)}
+                                            className="px-3.5 py-2 rounded-xl text-xs font-bold border border-border text-sub hover:bg-background transition cursor-pointer"
+                                        >
+                                            Close
+                                        </button>
+                                        {selectedFeeHead.balance > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const target = selectedFeeHead;
+                                                    setSelectedFeeHead(null);
+                                                    openPaymentModal(target);
+                                                }}
+                                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-primary hover:bg-primary-hover text-white shadow-xs transition cursor-pointer"
+                                            >
+                                                <CreditCard size={13} />
+                                                <span>Pay Now</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* Online Payment Modal */}
             {paymentModalOpen && paymentTarget && (

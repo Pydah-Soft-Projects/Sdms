@@ -60,7 +60,7 @@ import InstallPrompt from '../PWA/InstallPrompt';
 import { getSubscriptionStatus, registerServiceWorker, subscribeUser } from '../../services/pushService';
 import RegistrationPendingModal from '../RegistrationPendingModal';
 import { resolveRegistrationBranchYear } from '../../config/registrationBranchYear';
-import { computeRegistrationStageDisplays, isRegistrationPortalUnlocked } from '../../config/registrationStages.jsx';
+import { computeRegistrationStageDisplays, isRegistrationPortalUnlocked, resolveRegistrationOverallStatus } from '../../config/registrationStages.jsx';
 import TopHeaderBar from '../student/TopHeaderBar';
 import LogoutConfirmModal from '../LogoutConfirmModal';
 import { WifiOff, RefreshCw } from 'lucide-react';
@@ -348,7 +348,11 @@ const StudentLayout = ({ children }) => {
             regOptionalStages,
             registrationStageConfig
         );
-        return !isRegistrationPortalUnlocked(stages.overallStatus);
+        const effectiveStatus = resolveRegistrationOverallStatus(
+            stages.overallStatus,
+            fetchedStatus.registration_status
+        );
+        return !isRegistrationPortalUnlocked(effectiveStatus);
     };
 
     const isPending = isRegistrationRestricted();
@@ -572,7 +576,13 @@ const StudentLayout = ({ children }) => {
                                 <button
                                     key={`${item.path}-${index}`}
                                     type="button"
-                                    onClick={() => navigateToCrtApp('/student/dashboard')}
+                                    onClick={() => {
+                                        if (isPending) {
+                                            setShowRestrictionModal(true);
+                                            return;
+                                        }
+                                        navigateToCrtApp('/student/dashboard');
+                                    }}
                                     className={`
                                       relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-[12px] font-bold transition-all duration-200 group w-full text-left
                                       ${isBirthday ? 'text-muted-text hover:bg-[var(--warning-light)] hover:text-warning' : 'text-muted-text hover:bg-[var(--primary-light)] hover:text-info'}

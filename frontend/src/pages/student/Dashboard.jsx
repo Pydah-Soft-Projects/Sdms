@@ -11,6 +11,8 @@ import { serviceService } from '../../services/serviceService';
 import clubService from '../../services/clubService';
 import { toast } from 'react-hot-toast';
 import { navigateToCrtApp } from '../../utils/crtAppUrl';
+import RegistrationPendingModal from '../../components/RegistrationPendingModal';
+import { isRegistrationPortalUnlocked, normalizeRegistrationOverallStatus } from '../../config/registrationStages.jsx';
 import EventPoster from '../../components/EventPoster';
 import {
     RiCheckboxCircleLine,
@@ -771,6 +773,19 @@ const Dashboard = () => {
 
     // Registration is considered fully complete if the registration status says so
     const isRegistrationCompleted = registrationLabel === 'Completed';
+    const [showCrtRestrictionModal, setShowCrtRestrictionModal] = useState(false);
+    const isRegPendingForCrt = (() => {
+        const raw = displayData?.registration_status || user?.registration_status;
+        if (!raw || String(raw).trim() === '') return false;
+        return !isRegistrationPortalUnlocked(normalizeRegistrationOverallStatus(raw));
+    })();
+    const handleCrtNavigation = () => {
+        if (isRegPendingForCrt) {
+            setShowCrtRestrictionModal(true);
+            return;
+        }
+        navigateToCrtApp('/student/dashboard');
+    };
 
     // All portal menu items representing every function from the student menu
     const menuActions = useMemo(() => {
@@ -1634,7 +1649,7 @@ const Dashboard = () => {
                                 <button
                                     key={action.key}
                                     type="button"
-                                    onClick={() => navigateToCrtApp('/student/dashboard')}
+                                    onClick={handleCrtNavigation}
                                     className="shrink-0"
                                 >
                                     {content}
@@ -2125,7 +2140,7 @@ const Dashboard = () => {
                                 type="button"
                                 style={itemStyle}
                                 className="shrink-0"
-                                onClick={() => navigateToCrtApp('/student/dashboard')}
+                                onClick={handleCrtNavigation}
                             >
                                 {cardContent}
                             </button>
@@ -2579,6 +2594,10 @@ const Dashboard = () => {
                 </div>
             )}
             </div>
+            <RegistrationPendingModal
+                isOpen={showCrtRestrictionModal}
+                onClose={() => setShowCrtRestrictionModal(false)}
+            />
         </div>
     );
 };

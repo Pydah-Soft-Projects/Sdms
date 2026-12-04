@@ -12,7 +12,8 @@ import {
   Loader2,
   Download,
   ShieldCheck,
-  RotateCcw
+  RotateCcw,
+  FolderOpen
 } from 'lucide-react';
 import useAuthStore from '../../store/authStore';
 import api from '../../config/api';
@@ -141,7 +142,103 @@ const MyDocuments = () => {
   }, [certConfig, courseType]);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-4 sm:space-y-6 lg:space-y-8 animate-fade-in pb-10">
+    <>
+      {/* ================================================================= */}
+      {/* MOBILE VIEW (SDMS-Mobile-App my-documents Replica)                */}
+      {/* ================================================================= */}
+      <div className="md:hidden pb-24 space-y-4">
+        {loading ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-24 bg-[#E2E8F0] animate-pulse rounded-2xl" />
+            ))}
+          </div>
+        ) : (
+          <>
+            {submittedCerts.length > 0 && (
+              <div className="space-y-2.5">
+                <h3 className="text-[12px] font-extrabold text-[#64748B] uppercase tracking-wider px-0.5">
+                  Original Certificates in Custody
+                </h3>
+                {configCerts
+                  .filter((c) => submittedCerts.includes(c.key))
+                  .map((cert) => {
+                    const hasActiveRequest = borrowHistory.some(
+                      (r) => r.certificate_key === cert.key && ['pending', 'approved', 'issued'].includes(r.status)
+                    );
+                    return (
+                      <div
+                        key={cert.key}
+                        className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="text-[14.5px] font-bold text-[#0F172A] truncate flex-1">
+                            {cert.label}
+                          </h4>
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-extrabold shrink-0">
+                            IN CUSTODY
+                          </span>
+                        </div>
+                        <p className="text-[12px] text-[#64748B]">Verified &amp; Registered</p>
+                        <button
+                          onClick={() => handleOpenRequest(cert.key, cert.label)}
+                          disabled={hasActiveRequest}
+                          className={`w-full py-2.5 px-4 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+                            hasActiveRequest
+                              ? 'bg-[#F1F5F9] text-[#94A3B8]'
+                              : 'bg-[#0047BA] text-white active:scale-[0.99]'
+                          }`}
+                        >
+                          <span>{hasActiveRequest ? 'Request In Progress' : 'Request Original'}</span>
+                          {!hasActiveRequest && <ChevronRight className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+
+            {borrowHistory.length > 0 && (
+              <div className="space-y-2.5 pt-1">
+                <h3 className="text-[12px] font-extrabold text-[#64748B] uppercase tracking-wider px-0.5">
+                  Borrow &amp; Return History
+                </h3>
+                {borrowHistory.map((request) => (
+                  <div
+                    key={request.id}
+                    className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="text-[14px] font-bold text-[#0F172A] truncate">
+                        {request.certificate_name}
+                      </h4>
+                      {getStatusBadge(request.status)}
+                    </div>
+                    <p className="text-[12px] text-[#64748B]">
+                      Borrowed: {formatDate(request.request_date)} • Return Due: {formatDate(request.return_date)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {submittedCerts.length === 0 && borrowHistory.length === 0 && (
+              <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center shadow-xs">
+                <FolderOpen className="w-8 h-8 text-[#94A3B8] mx-auto" />
+                <h3 className="text-[15px] font-bold text-[#0F172A] mt-2.5">No Documents in Custody</h3>
+                <p className="text-[12.5px] text-[#64748B] mt-1">
+                  No original physical certificates recorded in college custody for admission #{user?.admission_number}.
+                </p>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* ================================================================= */}
+      {/* DESKTOP VIEW (Preserved 100% unchanged)                           */}
+      {/* ================================================================= */}
+      <div className="hidden md:block max-w-6xl mx-auto space-y-4 sm:space-y-6 lg:space-y-8 animate-fade-in pb-10">
       {/* Header */}
       <div className="bg-surface rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-8 shadow-xs sm:shadow-sm border border-border flex items-center justify-between gap-3 sm:gap-6">
         <div>
@@ -267,8 +364,9 @@ const MyDocuments = () => {
           </div>
         </div>
       </div>
+      </div>
 
-      {/* Request Modal */}
+      {/* Request Modal (SHARED BY MOBILE & DESKTOP) */}
       {showRequestModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
           <div className="bg-surface rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-scale-in">
@@ -334,7 +432,7 @@ const MyDocuments = () => {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 };
 

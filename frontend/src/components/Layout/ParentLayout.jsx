@@ -26,18 +26,23 @@ import {
   RiArrowUpDownLine
 } from 'react-icons/ri';
 import useAuthStore from '../../store/authStore';
+import useNotificationStore from '../../store/notificationStore';
 import toast from 'react-hot-toast';
+import { Bell, Home, CalendarCheck, CreditCard, Megaphone, User } from 'lucide-react';
 import api, { getStaticFileUrlDirect } from '../../config/api';
 import LogoutConfirmModal from '../LogoutConfirmModal';
 import ParentTopHeaderBar from '../parent/TopHeaderBar';
+import MobileNotificationPopup from '../student/MobileNotificationPopup';
 
 const ParentLayout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuthStore();
+  const { unreadCount, markAllAsRead } = useNotificationStore();
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [showNotificationModal, setShowNotificationModal] = useState(false);
   const [childrenList, setChildrenList] = useState([]);
   const [showChildDropdown, setShowChildDropdown] = useState(false);
 
@@ -111,11 +116,20 @@ const ParentLayout = () => {
   ];
 
   const primaryMobileNav = [
-    { icon: RiHome4Line, activeIcon: RiHome4Fill, label: 'Home', path: '/parent/dashboard' },
-    { icon: RiCheckboxCircleLine, activeIcon: RiCheckboxCircleFill, label: 'Attend', path: '/parent/attendance' },
-    { icon: RiBankCardLine, activeIcon: RiBankCardFill, label: 'Fees', path: '/parent/fees' },
-    { icon: RiTimeLine, activeIcon: RiTimeFill, label: 'Schedule', path: '/parent/timetable' },
+    { icon: Home, label: 'Home', path: '/parent/dashboard' },
+    { icon: CalendarCheck, label: 'Attendance', path: '/parent/attendance' },
+    { icon: CreditCard, label: 'Fees', path: '/parent/fees' },
+    { icon: Megaphone, label: 'Events', path: '/parent/announcements' },
+    { icon: User, label: 'Profile', path: '/parent/profile' },
   ];
+
+  const parentGreeting = (() => {
+    const h = new Date().getHours();
+    if (h < 12) return 'Good Morning';
+    if (h < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  })();
+  const parentInitialLetter = (user?.student_name || user?.name || 'P')?.charAt(0)?.toUpperCase() || 'P';
 
   const secondaryMobileNav = [
     { icon: RiBusLine, label: 'Live Transport (GPS)', path: '/parent/transport' },
@@ -137,36 +151,79 @@ const ParentLayout = () => {
         aria-hidden
       />
 
-      {/* Top Header Mobile */}
-      <header className="lg:hidden shrink-0 z-40 w-full bg-surface/95 backdrop-blur-xl border-b border-border shadow-xs pt-[env(safe-area-inset-top,0px)]">
-        <div className="h-14 w-full flex items-center justify-between px-4">
-          <div className="flex items-center gap-3">
-            <div className="h-9 w-9 flex items-center justify-center p-1 bg-surface rounded-xl shadow-xs border border-border shrink-0">
-              <img src="/campo-logos/icon-192.png" alt="CAMPO SD" className="max-h-full max-w-full object-contain" />
-            </div>
-            <div className="flex flex-col justify-center min-w-0">
-              <p className="text-[10px] font-bold text-muted-text uppercase tracking-widest leading-tight">Parent Portal</p>
-              <p className="text-xs font-black text-main truncate">{user?.student_name || 'Portal'}</p>
+      {/* Top Header Mobile (SDMS-Mobile-App Header.tsx Replica) */}
+      <header className="lg:hidden shrink-0 z-40 w-full bg-[#FFFFFF] border-b border-[#E2E8F0] pt-[env(safe-area-inset-top,0px)]">
+        <div className="h-[60px] w-full flex items-center justify-between px-4">
+          <div className="flex items-center min-w-0 flex-1">
+            <img
+              src="/mobile-screen-dashbaord-pngs/campo-icon.png"
+              alt="Campo"
+              onClick={() => navigate('/parent/dashboard')}
+              className="w-8 h-8 object-contain shrink-0 cursor-pointer"
+            />
+            <div className="w-[1.5px] h-7 bg-[#E2E8F0] mx-2.5 shrink-0" />
+            <div className="min-w-0 flex flex-col justify-center">
+              <div className="flex items-center gap-1 leading-none">
+                <span className="text-[16px] font-bold text-[#0F172A] tracking-tight truncate">
+                  {parentGreeting}
+                </span>
+                <span
+                  className="text-[20px] font-bold text-[#B47B2B] leading-none"
+                  style={{ fontFamily: "'Dancing Script', 'Brush Script MT', cursive" }}
+                >
+                  Parent
+                </span>
+              </div>
+              <p className="text-[11px] font-medium text-[#64748B] truncate mt-0.5">
+                {user?.student_name || 'Parent Portal'}
+                {user?.admission_number ? ` • ${user.admission_number}` : ''}
+              </p>
             </div>
           </div>
 
-          {/* If multi-child, show switcher button on mobile header */}
-          {childrenList.length > 1 && (
+          <div className="flex items-center gap-2 shrink-0">
+            {childrenList.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setShowChildDropdown(!showChildDropdown)}
+                className="px-2 py-1 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#0047BA] text-[11px] font-bold flex items-center gap-1"
+              >
+                <RiArrowUpDownLine size={12} />
+                <span>Switch</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setShowChildDropdown(!showChildDropdown)}
-              className="px-2.5 py-1 rounded-xl bg-primary/10 text-primary text-xs font-bold flex items-center gap-1"
+              onClick={() => setShowNotificationModal(true)}
+              className="relative w-9 h-9 rounded-full bg-[#F1F5F9] flex items-center justify-center text-[#334155]"
+              aria-label="Notifications"
             >
-              <RiArrowUpDownLine size={13} />
-              <span>Switch</span>
+              <Bell className="w-4.5 h-4.5" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#EF4444] text-white text-[9px] font-extrabold flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => navigate('/parent/profile')}
+              className="w-9 h-9 rounded-full overflow-hidden border-2 border-[#E2E8F0] bg-[#1E3A8A] flex items-center justify-center shrink-0"
+              aria-label="Profile"
+            >
+              {photoUrl ? (
+                <img src={photoUrl} alt="Ward" className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-[13px] font-extrabold text-white">{parentInitialLetter}</span>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Mobile child switcher dropdown */}
         {showChildDropdown && childrenList.length > 1 && (
-          <div className="p-3 bg-surface border-t border-border space-y-1.5 shadow-md">
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-text">Select Active Child</p>
+          <div className="p-3 bg-white border-t border-[#E2E8F0] space-y-1.5 shadow-md">
+            <p className="text-[10px] font-black uppercase tracking-wider text-[#64748B]">Select Active Child</p>
             {childrenList.map((c) => (
               <button
                 key={c.id}
@@ -174,8 +231,8 @@ const ParentLayout = () => {
                 onClick={() => handleSwitchChild(c.id)}
                 className={`w-full text-left p-2 rounded-xl text-xs font-bold flex items-center justify-between ${
                   String(c.id) === String(user?.studentId || user?.id)
-                    ? 'bg-primary text-white'
-                    : 'bg-background hover:bg-muted text-main border border-border'
+                    ? 'bg-[#0047BA] text-white'
+                    : 'bg-[#F8FAFC] text-[#0F172A] border border-[#E2E8F0]'
                 }`}
               >
                 <span>{c.student_name}</span>
@@ -365,32 +422,33 @@ const ParentLayout = () => {
         {/* Desktop Top Header Bar (Matching Student Portal TopHeaderBar Design) */}
         <ParentTopHeaderBar />
 
-        <div className="flex-1 w-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain">
+        <div className="flex-1 w-full min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain pb-20 lg:pb-0">
           <Outlet />
         </div>
       </main>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="lg:hidden shrink-0 z-40 w-full bg-surface/95 backdrop-blur-3xl border-t border-border shadow-[0_-8px_32px_rgba(0,0,0,0.08)] pb-[env(safe-area-inset-bottom,0px)]">
-        <div className="h-[64px] w-full flex items-stretch justify-between px-1">
+      {/* Mobile Bottom Navigation Bar (SDMS-Mobile-App 5-Tab Replica) */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 w-full bg-[#FFFFFF] border-t border-[#E2E8F0] shadow-[0_-4px_20px_rgba(15,23,42,0.06)] pb-[env(safe-area-inset-bottom,0px)]">
+        <div className="h-[64px] w-full grid grid-cols-5">
           {primaryMobileNav.map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
               className={({ isActive }) =>
-                `flex-1 flex flex-col items-center justify-center gap-0.5 min-w-0 h-full ${
-                  isActive ? 'text-primary' : 'text-muted-text'
+                `relative flex flex-col items-center justify-center gap-1 min-w-0 h-full transition-colors ${
+                  isActive ? 'text-[#1E3A8A]' : 'text-[#64748B]'
                 }`
               }
             >
               {({ isActive }) => {
-                const Icon = isActive ? item.activeIcon : item.icon;
+                const Icon = item.icon;
                 return (
                   <>
-                    <div className={`p-1.5 rounded-xl transition-all ${isActive ? 'bg-primary/10 -translate-y-0.5' : ''}`}>
-                      <Icon size={21} />
-                    </div>
-                    <span className={`text-[10px] font-bold leading-none ${isActive ? 'font-extrabold text-primary' : ''}`}>
+                    {isActive && (
+                      <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[3px] rounded-b-full bg-[#1E3A8A]" />
+                    )}
+                    <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.8} />
+                    <span className={`text-[10px] leading-none ${isActive ? 'font-extrabold text-[#1E3A8A]' : 'font-semibold'}`}>
                       {item.label}
                     </span>
                   </>
@@ -398,20 +456,6 @@ const ParentLayout = () => {
               }}
             </NavLink>
           ))}
-
-          {/* "More" Trigger for secondary pages */}
-          <button
-            type="button"
-            onClick={() => setMobileMoreOpen(!mobileMoreOpen)}
-            className={`flex-1 flex flex-col items-center justify-center gap-0.5 min-w-0 h-full transition-colors ${
-              mobileMoreOpen ? 'text-primary' : 'text-muted-text'
-            }`}
-          >
-            <div className={`p-1.5 rounded-xl ${mobileMoreOpen ? 'bg-primary/10' : ''}`}>
-              <RiMoreFill size={21} />
-            </div>
-            <span className="text-[10px] font-bold leading-none">More</span>
-          </button>
         </div>
       </nav>
 
@@ -477,6 +521,13 @@ const ParentLayout = () => {
       <LogoutConfirmModal
         isOpen={isLogoutModalOpen}
         onClose={() => setIsLogoutModalOpen(false)}
+      />
+
+      {/* Mobile Notifications Popup Modal (SDMS-Mobile-App Replica) */}
+      <MobileNotificationPopup
+        visible={showNotificationModal}
+        onClose={() => setShowNotificationModal(false)}
+        onMarkAllAsRead={markAllAsRead}
       />
     </div>
   );

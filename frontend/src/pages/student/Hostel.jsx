@@ -25,6 +25,7 @@ import {
   XCircle,
   RefreshCw,
   ArrowLeft,
+  ChevronLeft,
   ChevronRight,
   Info,
   Coffee,
@@ -42,6 +43,7 @@ const Hostel = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [hostelData, setHostelData] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
+  const [mobileTab, setMobileTab] = useState('menu');
   const [selectedMenuIndex, setSelectedMenuIndex] = useState(0);
 
   const fetchHostelDetails = async (isManualRefresh = false) => {
@@ -262,54 +264,521 @@ const Hostel = () => {
   // 2. Empty State: No Hostel Account Found
   if (!hasAccount) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto">
-        <div className="bg-surface rounded-2xl border border-[var(--border)] p-8 sm:p-12 text-center shadow-sm">
-          <div className="w-20 h-20 mx-auto rounded-3xl bg-[var(--primary-light)] flex items-center justify-center text-primary mb-6 shadow-inner">
-            <Hotel className="w-10 h-10" />
-          </div>
-          <h2 className="text-2xl font-bold text-main mb-2">No Hostel Account Found</h2>
-          <p className="text-sub text-sm max-w-lg mx-auto mb-6 leading-relaxed">
-            There is no active hostel registration or room allocation linked to student ID{' '}
-            <span className="font-semibold text-main">{user?.admission_number || user?.roll_number || 'N/A'}</span>.
-            If you recently enrolled or applied for accommodation, your registration may still be under processing by the hostel administration.
-          </p>
-
-          <div className="max-w-md mx-auto bg-background rounded-xl p-4 border border-[var(--border)] text-left mb-8 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-main">
-              <Info className="w-4 h-4 text-primary shrink-0" />
-              <span>Hostel Warden & Support Desk</span>
+      <>
+        <div className="md:hidden px-4 pt-3 pb-24">
+          <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 text-center shadow-sm">
+            <div className="w-18 h-18 mx-auto rounded-2xl bg-[#EFF6FF] flex items-center justify-center text-[#0047BA] mb-4">
+              <Hotel className="w-9 h-9" />
             </div>
-            <p className="text-xs text-sub">
-              For hostel admissions, room vacancy inquiries, or allocation status, please visit the Campus Hostel Office or contact your department coordinator.
+            <h2 className="text-[18px] font-bold text-[#0F172A] mb-2">No Hostel Account Found</h2>
+            <p className="text-[13px] text-[#64748B] leading-relaxed mb-5">
+              There is no active hostel registration or room allocation linked to student ID{' '}
+              <span className="font-bold text-[#0F172A]">
+                {student.admissionNumber || user?.admission_number || user?.roll_number || 'N/A'}
+              </span>
+              . If you recently enrolled or applied for accommodation, your registration may still be under processing by the hostel administration.
             </p>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-3">
+            <div className="bg-[#F8FAFC] rounded-xl p-3.5 border border-[#E2E8F0] text-left space-y-1.5 mb-5">
+              <div className="flex items-center gap-2 text-[12px] font-bold text-[#0F172A]">
+                <Info className="w-4 h-4 text-[#0047BA] shrink-0" />
+                <span>Hostel Warden &amp; Support Desk</span>
+              </div>
+              <p className="text-[11.5px] text-[#64748B] leading-relaxed">
+                For hostel admissions, room vacancy inquiries, or allocation status, please visit the Campus Hostel Office or contact your department coordinator.
+              </p>
+            </div>
             <button
               onClick={() => fetchHostelDetails(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-[var(--border)] bg-surface hover:bg-background text-main transition-colors"
+              className="w-full py-2.5 px-4 rounded-xl bg-[#0047BA] text-white text-[13px] font-bold inline-flex items-center justify-center gap-2"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-              Check Again
-            </button>
-            <button
-              onClick={() => navigate('/student/dashboard')}
-              className="inline-flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-lg bg-primary text-white hover:opacity-90 transition-opacity shadow-sm"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Back to Dashboard
+              <span>{refreshing ? 'Checking...' : 'Check Again'}</span>
             </button>
           </div>
         </div>
-      </div>
+
+        <div className="hidden md:block p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto">
+          <div className="bg-surface rounded-2xl border border-[var(--border)] p-8 sm:p-12 text-center shadow-sm">
+            <div className="w-20 h-20 mx-auto rounded-3xl bg-[var(--primary-light)] flex items-center justify-center text-primary mb-6 shadow-inner">
+              <Hotel className="w-10 h-10" />
+            </div>
+            <h2 className="text-2xl font-bold text-main mb-2">No Hostel Account Found</h2>
+            <p className="text-sub text-sm max-w-lg mx-auto mb-6 leading-relaxed">
+              There is no active hostel registration or room allocation linked to student ID{' '}
+              <span className="font-semibold text-main">{user?.admission_number || user?.roll_number || 'N/A'}</span>.
+              If you recently enrolled or applied for accommodation, your registration may still be under processing by the hostel administration.
+            </p>
+
+            <div className="max-w-md mx-auto bg-background rounded-xl p-4 border border-[var(--border)] text-left mb-8 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-main">
+                <Info className="w-4 h-4 text-primary shrink-0" />
+                <span>Hostel Warden & Support Desk</span>
+              </div>
+              <p className="text-xs text-sub">
+                For hostel admissions, room vacancy inquiries, or allocation status, please visit the Campus Hostel Office or contact your department coordinator.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                onClick={() => fetchHostelDetails(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-[var(--border)] bg-surface hover:bg-background text-main transition-colors"
+              >
+                <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+                Check Again
+              </button>
+              <button
+                onClick={() => navigate('/student/dashboard')}
+                className="inline-flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-lg bg-primary text-white hover:opacity-90 transition-opacity shadow-sm"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Back to Dashboard
+              </button>
+            </div>
+          </div>
+        </div>
+      </>
     );
   }
 
   // Active status color badge
   const isActiveStatus = allocation.isActive;
+  const mobileHostelName = allocation.hostelName || data.hostel_name || 'Campus Hostel';
+  const mobileHostelId = allocation.hostelId || student.hostelId || 'N/A';
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+    <>
+      {/* =================================================================== */}
+      {/* MOBILE VIEW (SDMS-Mobile-App StudentHostelView Replica)              */}
+      {/* =================================================================== */}
+      <div className="md:hidden pb-24 space-y-4">
+        {/* Top Hero Card */}
+        <div className="relative h-44 rounded-2xl overflow-hidden bg-[#0F172A] shadow-sm">
+          <img
+            src="/mobile-screen-dashbaord-pngs/hostel-banner.webp"
+            alt="Hostel Residence"
+            className="absolute inset-0 w-full h-full object-cover opacity-75"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0F172A]/95 via-[#0F172A]/55 to-transparent" />
+          <div className="relative z-10 h-full flex flex-col justify-end p-4">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 border border-white/20 w-fit mb-2">
+              <Hotel className="w-3 h-3 text-[#93C5FD]" />
+              <span className="text-[10px] font-extrabold tracking-wider text-[#E0F2FE]">
+                HOSTEL RESIDENCE
+              </span>
+            </div>
+            <h2 className="text-[19px] font-extrabold text-white leading-tight line-clamp-2">
+              {mobileHostelName}
+            </h2>
+            <p className="text-[12px] font-medium text-[#CBD5E1] mt-1 leading-snug">
+              Room Allocation, Mess Menu &amp; Daily Attendance
+            </p>
+          </div>
+        </div>
+
+        {/* Hostel & Room Details Card */}
+        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-sm space-y-3.5">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-xl bg-[#EFF6FF] flex items-center justify-center shrink-0">
+              <Hotel className="w-5 h-5 text-[#0047BA]" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[15px] font-bold text-[#0F172A] truncate">{mobileHostelName}</h3>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${
+                    isActiveStatus
+                      ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#15803D]'
+                      : 'bg-[#FEF3C7] border-[#FDE68A] text-[#B45309]'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isActiveStatus ? 'bg-[#16A34A]' : 'bg-[#D97706]'
+                    }`}
+                  />
+                  {allocation.hostelStatus || (isActiveStatus ? 'Active' : 'Inactive')}
+                </span>
+              </div>
+              <p className="text-[12px] text-[#64748B] mt-0.5">
+                Hostel ID: <span className="font-bold text-[#0F172A]">{mobileHostelId}</span>
+                {allocation.academicYear ? (
+                  <>
+                    {' '}• AY: <span className="font-bold text-[#0F172A]">{allocation.academicYear}</span>
+                  </>
+                ) : null}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl p-2.5">
+              <div className="flex items-center gap-1 mb-0.5">
+                <Bed className="w-3 h-3 text-[#0047BA]" />
+                <span className="text-[9.5px] font-bold text-[#0047BA] tracking-wide">ROOM NO.</span>
+              </div>
+              <p className="text-[15px] font-extrabold text-[#0047BA] truncate">
+                {allocation.roomNumber || data.room_no || 'N/A'}
+              </p>
+            </div>
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-2.5">
+              <span className="text-[9.5px] font-bold text-[#64748B] tracking-wide block mb-0.5">BED NO.</span>
+              <p className="text-[13px] font-bold text-[#0F172A] truncate">{allocation.bedNumber || '—'}</p>
+            </div>
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-2.5">
+              <span className="text-[9.5px] font-bold text-[#64748B] tracking-wide block mb-0.5">LOCKER NO.</span>
+              <p className="text-[13px] font-bold text-[#0F172A] truncate">{allocation.lockerNumber || '—'}</p>
+            </div>
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-2.5">
+              <span className="text-[9.5px] font-bold text-[#64748B] tracking-wide block mb-0.5">CATEGORY</span>
+              <p className="text-[12.5px] font-bold text-[#0F172A] truncate">
+                {allocation.categoryName || 'Standard'}
+              </p>
+            </div>
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-2.5">
+              <span className="text-[9.5px] font-bold text-[#64748B] tracking-wide block mb-0.5">HOSTEL CODE</span>
+              <p className="text-[12.5px] font-bold text-[#0F172A] truncate">{allocation.hostelCode || 'GH'}</p>
+            </div>
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-2.5">
+              <span className="text-[9.5px] font-bold text-[#64748B] tracking-wide block mb-0.5">MEAL DIET</span>
+              <p className="text-[12px] font-bold text-[#0F172A] truncate">
+                {allocation.mealType === 'non-veg' ? 'Non-Veg' : 'Veg'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Segmented 3-Tab Switcher: Menu, Attendance, Leaves */}
+        <div className="bg-[#F1F5F9] p-1 rounded-xl grid grid-cols-3 gap-1">
+          {[
+            { id: 'menu', label: 'Menu', icon: Utensils },
+            { id: 'attendance', label: 'Attendance', icon: Calendar },
+            {
+              id: 'leaves',
+              label: 'Leaves',
+              icon: ShieldCheck,
+              badge: leaves.length ? String(leaves.length) : null,
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isCurrent = mobileTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setMobileTab(tab.id)}
+                className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-lg text-[12px] font-bold transition-all ${
+                  isCurrent ? 'bg-white text-[#0047BA] shadow-xs' : 'text-[#64748B]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tab.label}</span>
+                {tab.badge && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      isCurrent ? 'bg-[#DBEAFE] text-[#0047BA]' : 'bg-[#E2E8F0] text-[#64748B]'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* MOBILE TAB 1: Mess Menu */}
+        {mobileTab === 'menu' && (
+          <div className="space-y-3">
+            {activeMenus.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center">
+                <Utensils className="w-9 h-9 text-[#94A3B8] mx-auto" />
+                <div className="inline-block px-3 py-1 rounded-full bg-[#FEF3C7] text-[#B45309] text-[11px] font-bold mt-3">
+                  Not Updated
+                </div>
+                <h4 className="text-[15px] font-bold text-[#0F172A] mt-2">Mess Menu Not Updated</h4>
+                <p className="text-[12.5px] text-[#64748B] mt-1">
+                  Today and upcoming mess schedules have not been updated yet by hostel administration.
+                </p>
+              </div>
+            ) : (
+              (() => {
+                const currentMenu = activeMenus[selectedMenuIndex] || activeMenus[0] || todayMenu;
+                const meals = currentMenu?.meals || {};
+                const isCurrentUpdated = hasMealsUpdated(currentMenu);
+                const hasMultipleMenus = activeMenus.length > 1;
+                return (
+                  <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 space-y-3 shadow-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-[14px] font-bold text-[#0F172A]">
+                            Menu for {formatDate(currentMenu?.date)}
+                          </h4>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${
+                              isCurrentUpdated
+                                ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#15803D]'
+                                : 'bg-[#FEF3C7] border-[#FDE68A] text-[#B45309]'
+                            }`}
+                          >
+                            {isCurrentUpdated ? 'Updated' : 'Not Updated'}
+                          </span>
+                        </div>
+                        <p className="text-[12px] text-[#64748B] mt-0.5">
+                          Diet:{' '}
+                          <span className="font-bold text-[#0F172A]">
+                            {allocation.mealType === 'non-veg' ? 'Non-Veg' : 'Veg'}
+                          </span>
+                        </p>
+                      </div>
+                      {hasMultipleMenus && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            disabled={selectedMenuIndex <= 0}
+                            onClick={() => setSelectedMenuIndex((prev) => Math.max(0, prev - 1))}
+                            className="w-8 h-8 rounded-lg border border-[#E2E8F0] flex items-center justify-center disabled:opacity-40 text-[#0047BA] bg-[#F8FAFC]"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button
+                            disabled={selectedMenuIndex >= activeMenus.length - 1}
+                            onClick={() =>
+                              setSelectedMenuIndex((prev) => Math.min(activeMenus.length - 1, prev + 1))
+                            }
+                            className="w-8 h-8 rounded-lg border border-[#E2E8F0] flex items-center justify-center disabled:opacity-40 text-[#0047BA] bg-[#F8FAFC]"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3 space-y-2">
+                        <div className="flex items-center gap-1.5 text-[#D97706] text-[12px] font-bold">
+                          <Sun className="w-4 h-4" />
+                          <span>Breakfast</span>
+                        </div>
+                        {renderMealList(meals.breakfast)}
+                      </div>
+
+                      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3 space-y-2">
+                        <div className="flex items-center gap-1.5 text-[#0047BA] text-[12px] font-bold">
+                          <Coffee className="w-4 h-4" />
+                          <span>Lunch</span>
+                        </div>
+                        {renderMealList(meals.lunch)}
+                      </div>
+
+                      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3 space-y-2">
+                        <div className="flex items-center gap-1.5 text-[#7C3AED] text-[12px] font-bold">
+                          <Cookie className="w-4 h-4" />
+                          <span>Snacks &amp; Tea</span>
+                        </div>
+                        {renderMealList(meals.snacks)}
+                      </div>
+
+                      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3 space-y-2">
+                        <div className="flex items-center gap-1.5 text-[#0284C7] text-[12px] font-bold">
+                          <Moon className="w-4 h-4" />
+                          <span>Dinner</span>
+                        </div>
+                        {renderMealList(meals.dinner)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()
+            )}
+          </div>
+        )}
+
+        {/* MOBILE TAB 2: Attendance */}
+        {mobileTab === 'attendance' && (
+          <div className="space-y-3.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-3.5 text-center shadow-xs">
+                <span className="text-[10px] font-bold text-[#64748B] tracking-wide block">TOTAL DAYS</span>
+                <p className="text-[22px] font-extrabold text-[#0F172A] mt-0.5">
+                  {attendance.stats?.totalDays || 0}
+                </p>
+              </div>
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-3.5 text-center shadow-xs">
+                <span className="text-[10px] font-bold text-[#64748B] tracking-wide block">MORNING CALLS</span>
+                <p className="text-[22px] font-extrabold text-[#16A34A] mt-0.5">
+                  {attendance.stats?.morningPresent || 0}
+                </p>
+              </div>
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-3.5 text-center shadow-xs">
+                <span className="text-[10px] font-bold text-[#64748B] tracking-wide block">EVENING CALLS</span>
+                <p className="text-[22px] font-extrabold text-[#0047BA] mt-0.5">
+                  {attendance.stats?.eveningPresent || 0}
+                </p>
+              </div>
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-3.5 text-center shadow-xs">
+                <span className="text-[10px] font-bold text-[#64748B] tracking-wide block">NIGHT CURFEW</span>
+                <p className="text-[22px] font-extrabold text-[#0284C7] mt-0.5">
+                  {attendance.stats?.nightPresent || 0}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 shadow-sm space-y-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-4.5 h-4.5 text-[#0047BA]" />
+                <div>
+                  <h4 className="text-[14px] font-bold text-[#0F172A]">Daily Roll Call Log</h4>
+                  <p className="text-[11.5px] text-[#64748B]">Most recent check records</p>
+                </div>
+              </div>
+
+              {(!attendance.recentRecords || attendance.recentRecords.length === 0) ? (
+                <div className="py-8 text-center bg-[#F8FAFC] rounded-xl border border-dashed border-[#CBD5E1]">
+                  <Calendar className="w-8 h-8 text-[#94A3B8] mx-auto" />
+                  <p className="text-[13px] font-bold text-[#0F172A] mt-2">No Attendance Records</p>
+                  <p className="text-[12px] text-[#64748B] mt-0.5">
+                    No hostel attendance records have been registered yet.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {attendance.recentRecords.map((att) => (
+                    <div
+                      key={att.id || att._id}
+                      className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-bold text-[#0F172A]">{formatDate(att.date)}</span>
+                        {att.notes && (
+                          <span className="text-[11px] text-[#64748B] truncate">{att.notes}</span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        {[
+                          { key: 'morning', label: 'Morning', present: Boolean(att.morning) },
+                          { key: 'evening', label: 'Evening', present: Boolean(att.evening) },
+                          { key: 'night', label: 'Night', present: Boolean(att.night) },
+                        ].map((session) => (
+                          <div
+                            key={session.key}
+                            className={`rounded-lg p-2 border ${
+                              session.present
+                                ? 'bg-[#DCFCE7]/50 border-[#BBF7D0]'
+                                : 'bg-white border-[#E2E8F0]'
+                            }`}
+                          >
+                            <span className="text-[10.5px] font-semibold text-[#64748B] block">
+                              {session.label}
+                            </span>
+                            <div className="flex items-center gap-1 mt-0.5">
+                              {session.present ? (
+                                <>
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A]" />
+                                  <span className="text-[11px] font-bold text-[#15803D]">Present</span>
+                                </>
+                              ) : (
+                                <>
+                                  <XCircle className="w-3.5 h-3.5 text-[#94A3B8]" />
+                                  <span className="text-[11px] font-semibold text-[#64748B]">Absent</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* MOBILE TAB 3: Leaves */}
+        {mobileTab === 'leaves' && (
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 shadow-sm space-y-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4.5 h-4.5 text-[#0047BA]" />
+              <div>
+                <h4 className="text-[14px] font-bold text-[#0F172A]">Leave &amp; Gate Pass</h4>
+                <p className="text-[11.5px] text-[#64748B]">History of outing &amp; leave applications</p>
+              </div>
+            </div>
+
+            {leaves.length === 0 ? (
+              <div className="py-8 text-center bg-[#F8FAFC] rounded-xl border border-dashed border-[#CBD5E1]">
+                <ShieldCheck className="w-8 h-8 text-[#94A3B8] mx-auto" />
+                <p className="text-[13px] font-bold text-[#0F172A] mt-2">No Leave History</p>
+                <p className="text-[12px] text-[#64748B] mt-0.5">
+                  No outing or gate pass applications submitted so far.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {leaves.map((l) => {
+                  const statusLower = (l.status || '').toLowerCase();
+                  const isApproved = statusLower === 'approved';
+                  const isRejected = statusLower === 'rejected';
+                  const isVerifiedOrRec = statusLower === 'verified' || statusLower === 'recommended';
+                  return (
+                    <div
+                      key={l.id || l._id}
+                      className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[13px] font-bold text-[#0F172A]">
+                              {l.applicationType || 'Leave'}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-[#E2E8F0] text-[#334155] text-[10px] font-bold">
+                              {l.numberOfDays || 1}d
+                            </span>
+                          </div>
+                          <p className="text-[11.5px] text-[#64748B] mt-0.5">
+                            {formatDate(l.startDate)} - {formatDate(l.endDate)}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border capitalize ${
+                            isApproved
+                              ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#15803D]'
+                              : isVerifiedOrRec
+                              ? 'bg-[#DBEAFE] border-[#BFDBFE] text-[#1D4ED8]'
+                              : isRejected
+                              ? 'bg-[#FEE2E2] border-[#FECACA] text-[#DC2626]'
+                              : 'bg-[#FEF3C7] border-[#FDE68A] text-[#B45309]'
+                          }`}
+                        >
+                          {l.status || 'Pending'}
+                        </span>
+                      </div>
+
+                      {l.reason && (
+                        <p className="text-[12px] text-[#64748B]">
+                          Reason: <span className="font-semibold text-[#0F172A]">{l.reason}</span>
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between text-[11px] text-[#64748B] pt-1.5 border-t border-[#E2E8F0]">
+                        <span>
+                          {l.gatePassDateTime ? `Gate Pass: ${formatDateTime(l.gatePassDateTime)}` : 'Outing Request'}
+                        </span>
+                        <span>Submitted: {formatDate(l.createdAt)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* =================================================================== */}
+      {/* DESKTOP VIEW (Preserved 100% unchanged)                             */}
+      {/* =================================================================== */}
+      <div className="hidden md:block p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Top Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -1244,7 +1713,8 @@ const Hostel = () => {
           )}
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 };
 

@@ -523,6 +523,21 @@ const FeeManagement = () => {
         return Array.from(heads);
     }, [transactions]);
 
+    const mobileOverallStats = useMemo(() => {
+        let total = 0;
+        let paid = 0;
+        let balance = 0;
+        availableYears.forEach((yr) => {
+            const st = yearStatsMap[yr];
+            if (st) {
+                total += st.total || 0;
+                paid += (st.paid || 0) + (st.concession || 0);
+                balance += st.balance || 0;
+            }
+        });
+        return { total, paid, balance };
+    }, [availableYears, yearStatsMap]);
+
     if (loading) {
         return (
             <div className="w-full space-y-6 animate-pulse font-sans text-main pb-12">
@@ -593,7 +608,266 @@ const FeeManagement = () => {
     }
 
     return (
-        <div className="w-full space-y-6 animate-fade-in pb-12 font-sans text-main">
+        <>
+        {/* Mobile View: Exact SDMS-Mobile-App StudentFeesView Replica */}
+        <div className="md:hidden -mx-2 sm:-mx-4 bg-[#F8FAFC] min-h-full px-4 pt-3.5 pb-8 max-w-[720px] mx-auto">
+            {/* Top Total Dues Quick Card */}
+            <div className="bg-white rounded-[18px] p-4 border border-[#E2E8F0] shadow-2xs mb-4">
+                <div className="flex items-start justify-between gap-2 mb-3">
+                    <div>
+                        <p className="text-[11.5px] font-semibold text-[#64748B]">Current Outstanding Dues</p>
+                        <p
+                            className="text-[26px] font-bold tracking-[-0.4px] leading-tight mt-0.5"
+                            style={{ color: mobileOverallStats.balance > 0 ? '#DC2626' : '#059669' }}
+                        >
+                            ₹{formatNumber(mobileOverallStats.balance)}
+                        </p>
+                    </div>
+                    <span
+                        className="px-2.5 py-1 rounded-[10px] text-[10px] font-bold tracking-[0.4px] uppercase shrink-0"
+                        style={{
+                            backgroundColor: mobileOverallStats.balance > 0 ? '#FEE2E2' : '#DCFCE7',
+                            color: mobileOverallStats.balance > 0 ? '#DC2626' : '#15803D',
+                        }}
+                    >
+                        {mobileOverallStats.balance > 0 ? 'PAYMENT DUE' : 'ALL CLEARED'}
+                    </span>
+                </div>
+
+                <div className="flex items-center pt-3 border-t border-[#F1F5F9]">
+                    <div className="flex-1">
+                        <p className="text-[11px] font-semibold text-[#64748B]">Total Fee Demand</p>
+                        <p className="text-[15px] font-bold text-[#0F172A] mt-0.5">₹{formatNumber(mobileOverallStats.total)}</p>
+                    </div>
+                    <div className="w-px h-8 bg-[#E2E8F0] mx-3" />
+                    <div className="flex-1">
+                        <p className="text-[11px] font-semibold text-[#64748B]">Total Fee Paid</p>
+                        <p className="text-[15px] font-bold text-[#059669] mt-0.5">₹{formatNumber(mobileOverallStats.paid)}</p>
+                    </div>
+                </div>
+            </div>
+
+            {/* SECTION 1: FEE DUES BREAKDOWN */}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <div className="flex items-center gap-1.5">
+                    <FileText size={17} color="#1E3A8A" />
+                    <h2 className="text-[15px] font-bold text-[#1E293B]">Fee Dues Breakdown</h2>
+                </div>
+
+                <div className="flex bg-[#F1F5F9] rounded-[10px] p-0.5 gap-0.5 border border-[#E2E8F0]">
+                    {[
+                        { val: 'Active Fees', label: 'Active' },
+                        { val: 'All Fees', label: 'All' },
+                        { val: 'Cancelled Fees', label: 'Cancelled' },
+                    ].map((f) => (
+                        <button
+                            key={f.val}
+                            type="button"
+                            onClick={() => setFeeStatusFilter(f.val)}
+                            className={`px-2.5 py-1 rounded-[8px] text-[11px] font-bold transition-all ${
+                                feeStatusFilter === f.val ? 'bg-[#1E3A8A] text-white' : 'text-[#64748B]'
+                            }`}
+                        >
+                            {f.label}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            {/* Year Accordions */}
+            <div className="bg-white rounded-[16px] border border-[#E2E8F0] overflow-hidden mb-5">
+                {[...availableYears].sort((a, b) => b - a).map((yr, idx) => {
+                    const yrInvoices = getInvoicesForYear(yr);
+                    const yrStats = yearStatsMap[yr] || { total: 0, paid: 0, balance: 0, isPaid: true };
+                    const isExpanded = expandedYears[yr] === undefined ? true : expandedYears[yr];
+                    const isPaid = yrStats.balance <= 0;
+
+                    return (
+                        <div key={yr} className={idx > 0 ? 'border-t border-[#E2E8F0]' : ''}>
+                            <button
+                                type="button"
+                                onClick={() => toggleExpandYear(yr)}
+                                className="w-full flex items-center justify-between px-3.5 py-3 bg-[#F8FAFC] text-left cursor-pointer"
+                            >
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className="px-2 py-0.5 rounded-[6px] bg-[#1E3A8A] text-white text-[11px] font-bold shrink-0">
+                                        Y{yr}
+                                    </span>
+                                    <span
+                                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 ${
+                                            isPaid ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'
+                                        }`}
+                                    >
+                                        {isPaid ? 'PAID' : 'DUE'}
+                                    </span>
+                                    <span className="text-[11px] font-semibold text-[#64748B] truncate">
+                                        Total: ₹{formatNumber(yrStats.total)} • Paid: ₹{formatNumber(yrStats.paid)}
+                                    </span>
+                                </div>
+                                {isExpanded ? <ChevronUp size={18} color="#64748B" /> : <ChevronDown size={18} color="#64748B" />}
+                            </button>
+
+                            {isExpanded && (
+                                <div className="p-3 space-y-2.5 border-t border-[#E2E8F0] bg-white">
+                                    {yrInvoices.length > 0 ? (
+                                        yrInvoices.map((row) => (
+                                            <div key={row.rowKey} className="rounded-[12px] border border-[#E2E8F0] p-3 bg-[#F8FAFC]/60">
+                                                <div className="flex items-start justify-between gap-2 mb-2.5">
+                                                    <div className="min-w-0">
+                                                        <p className="text-[13px] font-bold text-[#0F172A] leading-snug">{row.headTitle}</p>
+                                                        <p className="text-[11px] text-[#64748B] mt-0.5">{row.yearSemLabel}</p>
+                                                    </div>
+                                                    <span
+                                                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                                                            row.status === 'Paid'
+                                                                ? 'bg-[#DCFCE7] text-[#15803D]'
+                                                                : row.status === 'Partial'
+                                                                ? 'bg-[#FEF3C7] text-[#D97706]'
+                                                                : 'bg-[#FEE2E2] text-[#DC2626]'
+                                                        }`}
+                                                    >
+                                                        {row.status}
+                                                    </span>
+                                                </div>
+
+                                                <div className="grid grid-cols-3 gap-2 bg-white rounded-[10px] p-2.5 border border-[#E2E8F0] text-[11.5px]">
+                                                    <div>
+                                                        <p className="text-[9.5px] font-semibold text-[#64748B]">Total Fee</p>
+                                                        <p className="font-bold text-[#0F172A]">₹{formatNumber(row.totalFee)}</p>
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-[9.5px] font-semibold text-[#64748B]">Paid</p>
+                                                        <p className="font-bold text-[#059669]">₹{formatNumber(row.paid)}</p>
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-[9.5px] font-semibold text-[#64748B]">Concession</p>
+                                                        <p className="font-bold text-[#7C3AED]">₹{formatNumber(row.concession)}</p>
+                                                    </div>
+                                                    <div className="pt-1 border-t border-[#F1F5F9]">
+                                                        <p className="text-[9.5px] font-semibold text-[#64748B]">T1 Due</p>
+                                                        <p className={`font-bold ${row.t1Due !== '—' && row.t1Due !== '- - -' ? 'text-[#DC2626]' : 'text-[#64748B]'}`}>
+                                                            {row.t1Due}
+                                                        </p>
+                                                    </div>
+                                                    <div className="pt-1 border-t border-[#F1F5F9]">
+                                                        <p className="text-[9.5px] font-semibold text-[#64748B]">T2 Due</p>
+                                                        <p className={`font-bold ${row.t2Due !== '—' && row.t2Due !== '- - -' ? 'text-[#DC2626]' : 'text-[#64748B]'}`}>
+                                                            {row.t2Due}
+                                                        </p>
+                                                    </div>
+                                                    <div className="pt-1 border-t border-[#F1F5F9]">
+                                                        <p className="text-[9.5px] font-semibold text-[#64748B]">Balance</p>
+                                                        <p className="font-bold text-[#DC2626]">₹{formatNumber(row.balance)}</p>
+                                                    </div>
+                                                </div>
+
+                                                {row.balance > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openPaymentModal(row)}
+                                                        className="w-full mt-2.5 py-2.5 rounded-[10px] bg-[#1E3A8A] text-white text-[12.5px] font-bold flex items-center justify-center gap-1.5 active:opacity-85"
+                                                    >
+                                                        <CreditCard size={14} color="#FFFFFF" />
+                                                        <span>Pay Now (₹{formatNumber(row.balance)})</span>
+                                                    </button>
+                                                )}
+                                            </div>
+                                        ))
+                                    ) : (
+                                        <p className="text-center text-[12px] text-[#64748B] py-3">No fee records found for Year {yr}.</p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+
+            {/* SECTION 2: TRANSACTION HISTORY */}
+            <div className="bg-white rounded-[16px] border border-[#E2E8F0] overflow-hidden">
+                <div className="px-4 py-3 border-b border-[#E2E8F0] flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-[10px] bg-[#DCFCE7] flex items-center justify-center">
+                            <Clock size={16} color="#15803D" />
+                        </div>
+                        <h3 className="text-[14px] font-bold text-[#0F172A]">Transaction History</h3>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1E3A8A] text-[10.5px] font-bold">
+                        Year {selectedYear}
+                    </span>
+                </div>
+
+                <div className="p-3 flex gap-2 border-b border-[#F1F5F9]">
+                    <select
+                        value={txModeFilter}
+                        onChange={(e) => setTxModeFilter(e.target.value)}
+                        className="flex-1 text-[11.5px] font-semibold bg-[#F8FAFC] border border-[#E2E8F0] rounded-[10px] px-2.5 py-1.5 text-[#334155]"
+                    >
+                        <option value="All">All Modes</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Net Banking">Net Banking</option>
+                        <option value="UPI">UPI</option>
+                        <option value="Online">Online</option>
+                        <option value="Cheque">Cheque</option>
+                    </select>
+                    <select
+                        value={txHeadFilter}
+                        onChange={(e) => setTxHeadFilter(e.target.value)}
+                        className="flex-1 text-[11.5px] font-semibold bg-[#F8FAFC] border border-[#E2E8F0] rounded-[10px] px-2.5 py-1.5 text-[#334155]"
+                    >
+                        <option value="All">All Fee Heads</option>
+                        {transactionFeeHeads.map((h) => (
+                            <option key={h} value={h}>{h}</option>
+                        ))}
+                    </select>
+                </div>
+
+                <div className="divide-y divide-[#F1F5F9] px-3.5">
+                    {currentYearTransactions.length > 0 ? (
+                        currentYearTransactions.map((tx, idx) => {
+                            const txDate = tx.paymentDate ? new Date(tx.paymentDate) : null;
+                            const dateStr = txDate ? txDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+                            const isCon = tx.transactionType === 'CREDIT' || isCredit(tx);
+                            return (
+                                <div key={tx._id || idx} className="py-3">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div>
+                                            <p className="text-[12.5px] font-bold text-[#0F172A]">
+                                                {tx.feeHead?.name || (isCon ? 'Scholarship / Concession' : 'Fee Payment')}
+                                            </p>
+                                            <p className="text-[10.5px] text-[#64748B] mt-0.5">{dateStr}</p>
+                                        </div>
+                                        <p className={`text-[14px] font-bold ${isCon ? 'text-[#7C3AED]' : 'text-[#059669]'}`}>
+                                            ₹{formatNumber(tx.amount)}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                        <span className="px-2 py-0.5 rounded bg-[#F1F5F9] text-[10px] font-bold text-[#475569]">
+                                            {tx.paymentMode || 'Cash'}
+                                        </span>
+                                        {tx.receiptNumber && (
+                                            <span className="px-2 py-0.5 rounded bg-[#EFF6FF] text-[10px] font-mono font-bold text-[#1E3A8A]">
+                                                {tx.receiptNumber}
+                                            </span>
+                                        )}
+                                        <span className="text-[10px] text-[#64748B] font-semibold">
+                                            Y{tx.studentYear || selectedYear} • S{tx.semester || '1'}
+                                        </span>
+                                    </div>
+                                </div>
+                            );
+                        })
+                    ) : (
+                        <p className="text-center text-[12px] text-[#64748B] py-6">
+                            No transaction records found for Year {selectedYear}.
+                        </p>
+                    )}
+                </div>
+            </div>
+        </div>
+
+        {/* Desktop View (Unchanged) */}
+        <div className="hidden md:block w-full space-y-6 animate-fade-in pb-12 font-sans text-main">
             {/* Fee Dues Breakdown Section with Expandable Year Accordions */}
             <div className="space-y-4">
                 {/* Section Header */}
@@ -1081,6 +1355,7 @@ const FeeManagement = () => {
                     )}
                 </div>
             </div>
+        </div>
 
             {/* Online Payment Modal */}
             {paymentModalOpen && paymentTarget && (
@@ -1220,7 +1495,7 @@ const FeeManagement = () => {
                     </div>
                 </div>
             )}
-        </div>
+        </>
     );
 };
 

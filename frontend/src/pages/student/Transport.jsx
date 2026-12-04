@@ -4,6 +4,19 @@ import useAuthStore from '../../store/authStore';
 import { toast } from 'react-hot-toast';
 import { SkeletonBox } from '../../components/SkeletonLoader';
 import {
+    Bus,
+    MapPin,
+    Navigation,
+    Phone,
+    User,
+    AlertCircle,
+    Building2,
+    Clock,
+    Radio,
+    ChevronRight,
+    Crosshair
+} from 'lucide-react';
+import {
     RiBusFill,
     RiMapPin2Fill,
     RiRouteFill,
@@ -95,6 +108,7 @@ const Transport = () => {
     const [liveBusData, setLiveBusData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [mapFocus, setMapFocus] = useState('fit'); // 'fit', 'bus', 'stop', 'campus', 'custom'
+    const [mobileMapFocus, setMobileMapFocus] = useState('bus'); // mobile starts focused on Bus matching SDMS-Mobile-App
     const [customFocusCoords, setCustomFocusCoords] = useState(null);
     const [lastPingTime, setLastPingTime] = useState('Just now');
     const [roadGeometry, setRoadGeometry] = useState(null);
@@ -506,6 +520,7 @@ const Transport = () => {
     const handleLocateStage = (coords) => {
         setCustomFocusCoords(coords);
         setMapFocus('custom');
+        setMobileMapFocus('custom');
         setShowFullRouteModal(false);
     };
 
@@ -526,8 +541,429 @@ const Transport = () => {
         );
     }
 
+    const mobileRouteDisplayName =
+        activePass?.routeName ||
+        activePass?.routeDetails?.routeName ||
+        (activePass?.routeId ? `Route ${activePass.routeId}` : 'Assigned Route');
+    const mobileBusPlateNumber =
+        activePass?.busId ||
+        liveBusData?.busNumber ||
+        activePass?.busDetails?.busNumber ||
+        'Assigned Bus';
+    const mobileStopDisplayName = activePass?.stopName || studentStage?.stageName || 'Designated Stop';
+    const mobileOriginName = activePass?.routeDetails?.startPoint || allRouteStages[0]?.stageName || 'Route Origin';
+    const mobileDestinationName = activePass?.routeDetails?.destination?.name || 'Pydah College Campus';
+    const mobileDriverName = activePass?.busDetails?.driverName || activePass?.driverName || 'Designated Driver';
+    const mobileDriverPhone = activePass?.busDetails?.driverPhone || activePass?.driverPhone || '';
+    const mobileAttendantName = activePass?.busDetails?.attendantName;
+    const mobileRequestsList = transportData?.requests || [];
+
     return (
-        <div className="w-full max-w-7xl mx-auto flex flex-col h-[calc(100vh-100px)] lg:h-[calc(100vh-60px)] space-y-2.5 animate-fade-in pb-0">
+        <>
+            {/* =============================================================== */}
+            {/* MOBILE VIEW (SDMS-Mobile-App StudentTransportView Replica)      */}
+            {/* =============================================================== */}
+            <div className="md:hidden pb-24 space-y-4">
+                <style>{customMapStyles}</style>
+
+                {hasActivePass ? (
+                    <>
+                        {/* 0. Top Hero Image Card */}
+                        <div className="relative h-44 rounded-2xl overflow-hidden bg-[#0F172A] shadow-sm">
+                            <img
+                                src="/mobile-screen-dashbaord-pngs/transport-banner.webp"
+                                alt="Transport Route"
+                                className="absolute inset-0 w-full h-full object-cover opacity-75"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-[#0F172A]/95 via-[#0F172A]/55 to-transparent" />
+                            <div className="relative z-10 h-full flex flex-col justify-end p-4">
+                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 border border-white/20 w-fit mb-2">
+                                    <Bus className="w-3 h-3 text-[#93C5FD]" />
+                                    <span className="text-[10px] font-extrabold tracking-wider text-[#E0F2FE]">
+                                        TRANSPORT{activePass.routeId ? ` • ROUTE ${activePass.routeId}` : ''}
+                                    </span>
+                                </div>
+                                <h2 className="text-[19px] font-extrabold text-white leading-tight line-clamp-1">
+                                    {mobileRouteDisplayName}
+                                </h2>
+                                <p className="text-[12px] font-medium text-[#CBD5E1] mt-1 truncate">
+                                    {mobileBusPlateNumber} • {mobileStopDisplayName}
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* 1. Minimal Transit Pass Card */}
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-sm space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    {activePass.routeId && (
+                                        <span className="px-2 py-0.5 rounded-md bg-[#0047BA] text-white text-[11px] font-extrabold shrink-0">
+                                            {activePass.routeId}
+                                        </span>
+                                    )}
+                                    <h3 className="text-[15px] font-bold text-[#0F172A] truncate">Transport Pass</h3>
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] text-[10px] font-extrabold shrink-0">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] animate-pulse" />
+                                        ACTIVE
+                                    </span>
+                                </div>
+                                <button
+                                    onClick={fetchTransportDetails}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#059669] text-[10.5px] font-bold shrink-0"
+                                >
+                                    <Radio className="w-3 h-3" />
+                                    <span>{lastPingTime}</span>
+                                </button>
+                            </div>
+
+                            <div className="grid grid-cols-3 divide-x divide-[#E2E8F0] bg-[#F8FAFC] rounded-xl border border-[#E2E8F0] py-2.5 text-center">
+                                <div className="px-2">
+                                    <span className="text-[9.5px] font-bold text-[#64748B] block">PASS NO.</span>
+                                    <p className="text-[12px] font-extrabold text-[#0F172A] truncate mt-0.5">
+                                        {activePass.applicationNumber || activePass.requestId || `#${activePass.passNumber || 'PASS-01'}`}
+                                    </p>
+                                </div>
+                                <div className="px-2">
+                                    <span className="text-[9.5px] font-bold text-[#64748B] block">ACADEMIC YEAR</span>
+                                    <p className="text-[12px] font-extrabold text-[#0F172A] truncate mt-0.5">
+                                        {activePass.academicYear || '2024-2025'}
+                                    </p>
+                                </div>
+                                <div className="px-2">
+                                    <span className="text-[9.5px] font-bold text-[#64748B] block">ANNUAL FARE</span>
+                                    <p className="text-[12px] font-extrabold text-[#0F172A] truncate mt-0.5">
+                                        {activePass.fare ? `₹${Number(activePass.fare).toLocaleString()}` : 'Allocated'}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                                <div className="flex items-center gap-1.5 min-w-0 flex-1 text-[11.5px] font-semibold text-[#475569]">
+                                    <span className="w-2 h-2 rounded-full bg-[#0284C7] shrink-0" />
+                                    <span className="truncate">{mobileOriginName}</span>
+                                    <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
+                                    <span className="truncate">{mobileDestinationName}</span>
+                                </div>
+                                <button
+                                    onClick={() => setShowFullRouteModal(true)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#0047BA] text-[11px] font-bold shrink-0"
+                                >
+                                    <Navigation className="w-3 h-3" />
+                                    <span>{allRouteStages.length > 0 ? `${allRouteStages.length} Stops` : 'Route'}</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* 2. Two-Column Info Row: Boarding Stop & Assigned Bus */}
+                        <div className="grid grid-cols-2 gap-2.5">
+                            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 shadow-xs">
+                                <div className="flex items-center gap-1.5 mb-2">
+                                    <div className="w-6 h-6 rounded-lg bg-[#ECFDF5] flex items-center justify-center">
+                                        <MapPin className="w-3.5 h-3.5 text-[#059669]" />
+                                    </div>
+                                    <span className="text-[10px] font-extrabold text-[#64748B] tracking-wide">BOARDING STOP</span>
+                                </div>
+                                <p className="text-[14px] font-extrabold text-[#0F172A] truncate">{mobileStopDisplayName}</p>
+                                <p className="text-[11px] text-[#64748B] truncate mt-0.5">
+                                    {studentStageIndex ? `Stage #${studentStageIndex}` : 'Your Stop'}
+                                    {distanceBusToStop ? ` • ~${distanceBusToStop} km away` : ''}
+                                </p>
+                            </div>
+
+                            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 shadow-xs">
+                                <div className="flex items-center gap-1.5 mb-2">
+                                    <div className="w-6 h-6 rounded-lg bg-[#EFF6FF] flex items-center justify-center">
+                                        <Bus className="w-3.5 h-3.5 text-[#0047BA]" />
+                                    </div>
+                                    <span className="text-[10px] font-extrabold text-[#64748B] tracking-wide">ASSIGNED BUS</span>
+                                </div>
+                                <p className="text-[14px] font-extrabold text-[#0F172A] truncate">{mobileBusPlateNumber}</p>
+                                <span
+                                    className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                                        isMoving ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#F1F5F9] text-[#475569]'
+                                    }`}
+                                >
+                                    {isMoving ? `Moving (${liveSpeed} km/h)` : 'Parked'}
+                                </span>
+                            </div>
+                        </div>
+
+                        {/* 3. Live Telemetry & ETA Bar */}
+                        <div
+                            className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 shadow-xs ${
+                                isMoving ? 'bg-[#ECFDF5] border-[#A7F3D0]' : 'bg-white border-[#E2E8F0]'
+                            }`}
+                        >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <div
+                                    className={`w-11 h-11 rounded-full border-2 flex flex-col items-center justify-center shrink-0 ${
+                                        isMoving
+                                            ? 'border-[#16A34A] bg-white text-[#15803D]'
+                                            : 'border-[#CBD5E1] bg-[#F8FAFC] text-[#475569]'
+                                    }`}
+                                >
+                                    <span className="text-[14px] font-black leading-none">{isMoving ? liveSpeed : '0'}</span>
+                                    <span className="text-[8px] font-bold mt-0.5">KM/H</span>
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span
+                                            className={`w-2 h-2 rounded-full ${
+                                                isMoving ? 'bg-[#16A34A] animate-ping' : 'bg-[#D97706]'
+                                            }`}
+                                        />
+                                        <span
+                                            className={`text-[11px] font-extrabold tracking-wide ${
+                                                isMoving ? 'text-[#15803D]' : 'text-[#B45309]'
+                                            }`}
+                                        >
+                                            {isMoving ? 'IN MOTION' : 'STATIONARY'}
+                                        </span>
+                                        {busHeading > 0 && (
+                                            <span className="px-1.5 py-0.2 rounded bg-[#EFF6FF] text-[#0047BA] text-[10px] font-bold">
+                                                {getCompassDirection(busHeading)} {busHeading}°
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-[11.5px] text-[#475569] truncate mt-0.5">
+                                        {isMoving
+                                            ? `Heading to ${mobileStopDisplayName}`
+                                            : `Parked • Engine ${ignitionActive ? 'ON' : 'OFF'}`}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="text-right shrink-0">
+                                {etaToStop ? (
+                                    <>
+                                        <p className={`text-[12.5px] font-extrabold ${isMoving ? 'text-[#15803D]' : 'text-[#0F172A]'}`}>
+                                            {isMoving ? `ETA ~${etaToStop.etaClock}` : 'ETA —'}
+                                        </p>
+                                        <p className="text-[11px] text-[#64748B]">
+                                            {isMoving ? `${etaToStop.formattedTime} (${distanceBusToStop || '—'} km)` : 'Bus Stopped'}
+                                        </p>
+                                    </>
+                                ) : (
+                                    <>
+                                        <p className="text-[12px] font-extrabold text-[#0F172A]">Tracking</p>
+                                        <p className="text-[11px] text-[#64748B]">
+                                            {distanceBusToStop ? `~${distanceBusToStop} km away` : 'Live Telemetry'}
+                                        </p>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* 4. Live Route Tracking Map */}
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 shadow-sm space-y-3">
+                            <div className="flex flex-col gap-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <h3 className="text-[14px] font-bold text-[#0F172A]">Live Route Tracking</h3>
+                                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-extrabold">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] animate-ping" />
+                                        RADAR ACTIVE
+                                    </span>
+                                </div>
+
+                                <div className="grid grid-cols-4 gap-1.5">
+                                    {[
+                                        { id: 'bus', label: 'Bus', Icon: Bus },
+                                        { id: 'stop', label: 'Stop', Icon: MapPin },
+                                        { id: 'campus', label: 'Campus', Icon: Building2 },
+                                        { id: 'fit', label: 'Fit', Icon: Crosshair },
+                                    ].map((btn) => {
+                                        const active = mobileMapFocus === btn.id;
+                                        return (
+                                            <button
+                                                key={btn.id}
+                                                onClick={() => setMobileMapFocus(btn.id)}
+                                                className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all ${
+                                                    active
+                                                        ? 'bg-[#0047BA] border-[#0047BA] text-white'
+                                                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569]'
+                                                }`}
+                                            >
+                                                <btn.Icon className="w-3 h-3" />
+                                                <span>{btn.label}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div className="h-[270px] w-full rounded-xl overflow-hidden border border-[#E2E8F0] relative">
+                                {(busCoords || stopCoords || campusCoords) && (
+                                    <MapContainer
+                                        center={busCoords || stopCoords || campusCoords}
+                                        zoom={15}
+                                        scrollWheelZoom={true}
+                                        preferCanvas={true}
+                                        className="absolute inset-0 z-0"
+                                    >
+                                        <TileLayer
+                                            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                                            maxZoom={19}
+                                            attribution="&copy; OpenStreetMap"
+                                        />
+                                        <MapViewController
+                                            targetCoords={
+                                                mobileMapFocus === 'bus'
+                                                    ? busCoords
+                                                    : mobileMapFocus === 'stop'
+                                                    ? stopCoords
+                                                    : mobileMapFocus === 'campus'
+                                                    ? campusCoords
+                                                    : mobileMapFocus === 'custom'
+                                                    ? customFocusCoords
+                                                    : null
+                                            }
+                                            zoom={mobileMapFocus === 'bus' ? 16 : 14}
+                                            bounds={mobileMapFocus === 'fit' ? allBounds : null}
+                                        />
+                                        {campusCoords && (
+                                            <Marker position={campusCoords} icon={campusIcon}>
+                                                <Popup>
+                                                    <b>Campus Destination</b><br />{mobileDestinationName}
+                                                </Popup>
+                                            </Marker>
+                                        )}
+                                        {originCoords && (
+                                            <Marker position={originCoords} icon={originIcon}>
+                                                <Popup>
+                                                    <b>Route Origin</b><br />{mobileOriginName}
+                                                </Popup>
+                                            </Marker>
+                                        )}
+                                        {stopCoords && (
+                                            <Marker position={stopCoords} icon={stopIcon}>
+                                                <Popup>
+                                                    <b>Your Boarding Stop</b><br />{mobileStopDisplayName}
+                                                </Popup>
+                                            </Marker>
+                                        )}
+                                        {busCoords && (
+                                            <Marker position={busCoords} icon={busIcon}>
+                                                <Popup>
+                                                    <b>Live Bus: {mobileBusPlateNumber}</b><br />
+                                                    Speed: {liveSpeed} km/h
+                                                </Popup>
+                                            </Marker>
+                                        )}
+                                    </MapContainer>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* 5. Driver & Crew Contact Card */}
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 shadow-sm flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] flex items-center justify-center shrink-0">
+                                    <User className="w-5 h-5 text-[#2563EB]" />
+                                </div>
+                                <div className="min-w-0">
+                                    <span className="text-[10.5px] font-bold text-[#64748B] block">Vehicle Crew &amp; Driver</span>
+                                    <p className="text-[14px] font-bold text-[#0F172A] truncate">{mobileDriverName}</p>
+                                    {mobileAttendantName && (
+                                        <p className="text-[11px] text-[#64748B] truncate">Attendant: {mobileAttendantName}</p>
+                                    )}
+                                </div>
+                            </div>
+
+                            {mobileDriverPhone ? (
+                                <a
+                                    href={`tel:${mobileDriverPhone}`}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#059669] text-white text-[12px] font-bold shrink-0"
+                                >
+                                    <Phone className="w-3.5 h-3.5" />
+                                    <span>Call Driver</span>
+                                </a>
+                            ) : (
+                                <span className="px-2.5 py-1 rounded-full bg-[#F1F5F9] text-[#475569] text-[11px] font-bold shrink-0">
+                                    Helpline Active
+                                </span>
+                            )}
+                        </div>
+                    </>
+                ) : (
+                    /* MOBILE NO ACTIVE PASS EMPTY STATE (Matches StudentTransportView.tsx) */
+                    <div className="space-y-3.5">
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-6 text-center shadow-sm">
+                            <div className="w-16 h-16 rounded-2xl bg-[#ECFDF5] flex items-center justify-center mx-auto mb-3">
+                                <Bus className="w-8 h-8 text-[#059669]" />
+                            </div>
+                            <h2 className="text-[18px] font-bold text-[#0F172A]">No Active Transport Pass</h2>
+                            <p className="text-[13px] text-[#64748B] mt-1 leading-relaxed">
+                                No active transport pass or bus allocation found for admission #{user?.admission_number || '—'}.
+                            </p>
+
+                            <div className="mt-4 bg-[#FFFBEB] border border-[#FDE68A] rounded-xl p-3.5 text-left">
+                                <div className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#B45309]">
+                                    <AlertCircle className="w-4 h-4 shrink-0" />
+                                    <span>Need Transport Facility?</span>
+                                </div>
+                                <p className="text-[12px] text-[#92400E] mt-1 leading-relaxed">
+                                    If you recently enrolled for college bus transport or submitted an application, please contact the campus Transport Office to have your pass verified and activated.
+                                </p>
+                            </div>
+
+                            <div className="mt-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 text-left space-y-2.5">
+                                <div className="flex items-start gap-2.5">
+                                    <Building2 className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
+                                    <div>
+                                        <span className="text-[10.5px] font-bold text-[#64748B] block">Transport Cell Location</span>
+                                        <span className="text-[12.5px] font-bold text-[#0F172A]">Room 104, Ground Floor, Admin Block</span>
+                                    </div>
+                                </div>
+                                <div className="h-px bg-[#E2E8F0]" />
+                                <div className="flex items-start gap-2.5">
+                                    <Clock className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
+                                    <div>
+                                        <span className="text-[10.5px] font-bold text-[#64748B] block">Helpdesk Timings</span>
+                                        <span className="text-[12.5px] font-bold text-[#0F172A]">09:00 AM – 05:00 PM (Monday – Saturday)</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {mobileRequestsList.length > 0 && (
+                            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-sm space-y-2.5">
+                                <h3 className="text-[14px] font-bold text-[#0F172A]">Your Transport Applications</h3>
+                                {mobileRequestsList.map((req, idx) => (
+                                    <div
+                                        key={req.requestId || req.mongoId || idx}
+                                        className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]"
+                                    >
+                                        <div className="min-w-0">
+                                            <p className="text-[13px] font-bold text-[#0F172A] truncate">
+                                                {req.routeName || `Route #${req.routeId || idx + 1}`}
+                                            </p>
+                                            <p className="text-[11.5px] text-[#64748B] truncate">
+                                                Stop: {req.stopName || 'Designated Stop'}
+                                            </p>
+                                        </div>
+                                        <span
+                                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase shrink-0 ${
+                                                req.status?.toLowerCase() === 'approved'
+                                                    ? 'bg-[#DCFCE7] text-[#15803D]'
+                                                    : req.status?.toLowerCase() === 'rejected'
+                                                    ? 'bg-[#FEE2E2] text-[#DC2626]'
+                                                    : 'bg-[#FEF3C7] text-[#B45309]'
+                                            }`}
+                                        >
+                                            {req.status || 'PENDING'}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {/* =============================================================== */}
+            {/* DESKTOP VIEW (Preserved 100% unchanged)                         */}
+            {/* =============================================================== */}
+            <div className="hidden md:flex w-full max-w-7xl mx-auto flex-col h-[calc(100vh-100px)] lg:h-[calc(100vh-60px)] space-y-2.5 animate-fade-in pb-0">
             <style>{customMapStyles}</style>
 
             {hasActivePass ? (
@@ -972,119 +1408,6 @@ const Transport = () => {
                             </MapContainer>
                         </div>
                     </div>
-
-                    {/* MODAL: FULL BUS ROUTE & STAGES TIMELINE (WITH BOTH SIDES TIMINGS) */}
-                    {showFullRouteModal && (
-                        <div className="fixed inset-0 z-[2000] bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-fade-in">
-                            <div className="bg-surface rounded-2xl max-w-xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-border overflow-hidden">
-                                {/* Modal Header */}
-                                <div className="p-4 sm:px-5 bg-background border-b border-border flex items-center justify-between">
-                                    <div>
-                                        <div className="flex items-center gap-2">
-                                            <span className="px-2 py-0.5 rounded bg-primary text-white text-xs font-bold">
-                                                {activePass.routeId}
-                                            </span>
-                                            <h3 className="font-bold text-main text-base">Route Schedule (Both Directions)</h3>
-                                        </div>
-                                        <p className="text-xs text-muted-text mt-0.5">
-                                            Morning Start: <strong>{MORNING_ORIGIN_START_TIME}</strong> • Evening Dispersal: <strong>{EVENING_CAMPUS_START_TIME}</strong>
-                                        </p>
-                                    </div>
-                                    <button
-                                        onClick={() => setShowFullRouteModal(false)}
-                                        className="p-1.5 rounded-lg hover:bg-background text-muted-text transition-all"
-                                    >
-                                        <RiCloseLine size={20} />
-                                    </button>
-                                </div>
-
-                                {/* Stages List with Both Sides Timings */}
-                                <div className="overflow-y-auto p-3 sm:p-4 space-y-2 divide-y divide-border">
-                                    {allRouteStages.map((stage, idx) => {
-                                        const isStudentStop = activePass?.stopName && stage.stageName?.trim().toLowerCase() === activePass.stopName.trim().toLowerCase();
-                                        const isOrigin = idx === 0;
-                                        const isCampus = stage.isCampusDestination || (idx === allRouteStages.length - 1 && stage.stageName?.toUpperCase().includes('PYDAH'));
-                                        const coords = [Number(stage.latitude), Number(stage.longitude)];
-                                        const metrics = getStageMetrics(stage);
-
-                                        return (
-                                            <div
-                                                key={`modal_stage_${idx}`}
-                                                className={`pt-2.5 first:pt-0 flex items-center justify-between gap-3 text-xs ${
-                                                    isStudentStop ? 'bg-[var(--success-light)] -mx-2 px-2.5 py-2.5 rounded-xl border border-[var(--success-light)]' : ''
-                                                } ${
-                                                    isCampus ? 'bg-[var(--primary-light)] -mx-2 px-2.5 py-2.5 rounded-xl border border-[var(--primary-light)]' : ''
-                                                }`}
-                                            >
-                                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                                    <div className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 ${
-                                                        isStudentStop
-                                                            ? 'bg-success text-white'
-                                                            : isCampus
-                                                            ? 'bg-secondary text-white'
-                                                            : isOrigin
-                                                            ? 'bg-primary text-white'
-                                                            : 'bg-background text-sub'
-                                                    }`}>
-                                                        {isCampus ? '🏁' : isOrigin ? '🚩' : idx + 1}
-                                                    </div>
-
-                                                    <div className="min-w-0 flex-1">
-                                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                                            <span className={`font-bold text-sm ${
-                                                                isStudentStop ? 'text-success font-black' : isCampus ? 'text-secondary font-black' : 'text-main'
-                                                            }`}>
-                                                                {stage.stageName}
-                                                            </span>
-                                                            {isStudentStop && (
-                                                                <span className="px-1.5 py-0.2 rounded bg-success text-white text-[9px] font-bold">
-                                                                    Your Stop
-                                                                </span>
-                                                            )}
-                                                            {isCampus && (
-                                                                <span className="px-1.5 py-0.2 rounded bg-secondary text-white text-[9px] font-bold">
-                                                                    Final Destination
-                                                                </span>
-                                                            )}
-                                                        </div>
-
-                                                        {/* Both Sides Timings Row */}
-                                                        <div className="grid grid-cols-2 gap-1.5 mt-1 text-xs">
-                                                            <div className="bg-[var(--primary-light)] px-2 py-1 rounded text-primary font-medium">
-                                                                🌅 Pickup: <strong>~{metrics.morningScheduledTime}</strong>
-                                                            </div>
-                                                            <div className="bg-[var(--primary-light)] px-2 py-1 rounded text-primary font-medium">
-                                                                🌇 Drop: <strong>~{metrics.eveningScheduledTime}</strong>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                <button
-                                                    onClick={() => handleLocateStage(coords)}
-                                                    className="px-2 py-1 bg-surface hover:bg-background text-sub font-bold text-[10px] rounded-lg border border-border shadow-sm shrink-0 flex items-center gap-1 transition-all"
-                                                >
-                                                    <RiFocus3Line size={12} className="text-primary" />
-                                                    <span>Locate</span>
-                                                </button>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-
-                                {/* Modal Footer */}
-                                <div className="p-3 bg-background border-t border-border flex items-center justify-between">
-                                    <span className="text-[11px] text-muted-text">Tap Locate to center on any stop</span>
-                                    <button
-                                        onClick={() => setShowFullRouteModal(false)}
-                                        className="px-3 py-1 bg-sidebar hover:bg-sidebar text-white rounded-lg text-xs font-bold transition-all shadow-sm"
-                                    >
-                                        Close
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
                 </>
             ) : (
                 /* Empty / Inactive Fallback */
@@ -1107,7 +1430,121 @@ const Transport = () => {
                     </div>
                 </div>
             )}
-        </div>
+            </div>
+
+            {/* MODAL: FULL BUS ROUTE & STAGES TIMELINE (SHARED BY MOBILE & DESKTOP) */}
+            {hasActivePass && showFullRouteModal && (
+                <div className="fixed inset-0 z-[2000] bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-fade-in">
+                    <div className="bg-surface rounded-2xl max-w-xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-border overflow-hidden">
+                        {/* Modal Header */}
+                        <div className="p-4 sm:px-5 bg-background border-b border-border flex items-center justify-between">
+                            <div>
+                                <div className="flex items-center gap-2">
+                                    <span className="px-2 py-0.5 rounded bg-primary text-white text-xs font-bold">
+                                        {activePass.routeId}
+                                    </span>
+                                    <h3 className="font-bold text-main text-base">Route Schedule (Both Directions)</h3>
+                                </div>
+                                <p className="text-xs text-muted-text mt-0.5">
+                                    Morning Start: <strong>{MORNING_ORIGIN_START_TIME}</strong> • Evening Dispersal: <strong>{EVENING_CAMPUS_START_TIME}</strong>
+                                </p>
+                            </div>
+                            <button
+                                onClick={() => setShowFullRouteModal(false)}
+                                className="p-1.5 rounded-lg hover:bg-background text-muted-text transition-all"
+                            >
+                                <RiCloseLine size={20} />
+                            </button>
+                        </div>
+
+                        {/* Stages List with Both Sides Timings */}
+                        <div className="overflow-y-auto p-3 sm:p-4 space-y-2 divide-y divide-border">
+                            {allRouteStages.map((stage, idx) => {
+                                const isStudentStop = activePass?.stopName && stage.stageName?.trim().toLowerCase() === activePass.stopName.trim().toLowerCase();
+                                const isOrigin = idx === 0;
+                                const isCampus = stage.isCampusDestination || (idx === allRouteStages.length - 1 && stage.stageName?.toUpperCase().includes('PYDAH'));
+                                const coords = [Number(stage.latitude), Number(stage.longitude)];
+                                const metrics = getStageMetrics(stage);
+
+                                return (
+                                    <div
+                                        key={`modal_stage_${idx}`}
+                                        className={`pt-2.5 first:pt-0 flex items-center justify-between gap-3 text-xs ${
+                                            isStudentStop ? 'bg-[var(--success-light)] -mx-2 px-2.5 py-2.5 rounded-xl border border-[var(--success-light)]' : ''
+                                        } ${
+                                            isCampus ? 'bg-[var(--primary-light)] -mx-2 px-2.5 py-2.5 rounded-xl border border-[var(--primary-light)]' : ''
+                                        }`}
+                                    >
+                                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                            <div className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 ${
+                                                isStudentStop
+                                                    ? 'bg-success text-white'
+                                                    : isCampus
+                                                    ? 'bg-secondary text-white'
+                                                    : isOrigin
+                                                    ? 'bg-primary text-white'
+                                                    : 'bg-background text-sub'
+                                            }`}>
+                                                {isCampus ? '🏁' : isOrigin ? '🚩' : idx + 1}
+                                            </div>
+
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <span className={`font-bold text-sm ${
+                                                        isStudentStop ? 'text-success font-black' : isCampus ? 'text-secondary font-black' : 'text-main'
+                                                    }`}>
+                                                        {stage.stageName}
+                                                    </span>
+                                                    {isStudentStop && (
+                                                        <span className="px-1.5 py-0.2 rounded bg-success text-white text-[9px] font-bold">
+                                                            Your Stop
+                                                        </span>
+                                                    )}
+                                                    {isCampus && (
+                                                        <span className="px-1.5 py-0.2 rounded bg-secondary text-white text-[9px] font-bold">
+                                                            Final Destination
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                {/* Both Sides Timings Row */}
+                                                <div className="grid grid-cols-2 gap-1.5 mt-1 text-xs">
+                                                    <div className="bg-[var(--primary-light)] px-2 py-1 rounded text-primary font-medium">
+                                                        🌅 Pickup: <strong>~{metrics.morningScheduledTime}</strong>
+                                                    </div>
+                                                    <div className="bg-[var(--primary-light)] px-2 py-1 rounded text-primary font-medium">
+                                                        🌇 Drop: <strong>~{metrics.eveningScheduledTime}</strong>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <button
+                                            onClick={() => handleLocateStage(coords)}
+                                            className="px-2 py-1 bg-surface hover:bg-background text-sub font-bold text-[10px] rounded-lg border border-border shadow-sm shrink-0 flex items-center gap-1 transition-all"
+                                        >
+                                            <RiFocus3Line size={12} className="text-primary" />
+                                            <span>Locate</span>
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {/* Modal Footer */}
+                        <div className="p-3 bg-background border-t border-border flex items-center justify-between">
+                            <span className="text-[11px] text-muted-text">Tap Locate to center on any stop</span>
+                            <button
+                                onClick={() => setShowFullRouteModal(false)}
+                                className="px-3 py-1 bg-sidebar hover:bg-sidebar text-white rounded-lg text-xs font-bold transition-all shadow-sm"
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </>
     );
 };
 

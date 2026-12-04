@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, User, CheckCircle, Smartphone, MapPin, BarChart3, Clock, Vote, FileText, ArrowRight, Calendar, X, Users, AlertCircle, RefreshCw, BadgeCheck, ShieldAlert, Sparkles, LogOut, ChevronRight, IndianRupee, Megaphone, Award, Bell, Ticket } from 'lucide-react';
+import { BookOpen, User, CheckCircle, CheckCircle2, Smartphone, MapPin, BarChart3, Clock, Vote, FileText, ArrowRight, Calendar, X, Users, AlertCircle, RefreshCw, BadgeCheck, ShieldAlert, Sparkles, LogOut, ChevronRight, IndianRupee, Megaphone, Award, Bell, Ticket } from 'lucide-react';
 import { SkeletonBox, SkeletonCard } from '../../components/SkeletonLoader';
 import { VerifyProfileDialog } from '../../components/student/VerifyProfileDialog';
 import TopHeaderBar from '../../components/student/TopHeaderBar';
@@ -929,6 +929,84 @@ const Dashboard = () => {
         ].filter(item => item.enabled);
     }, [layoutSettings, hasInternship, hasTransportPass, hasHostelAccount]);
 
+    // Mobile-app-matched Portals & Services carousel items (SDMS-Mobile-App)
+    const mobileMenuActions = useMemo(() => {
+        return [
+            { key: 'attendance', label: 'Attendance', path: '/student/attendance', image: '/mobile-screen-dashbaord-pngs/attendance.webp', enabled: isEnabled('attendance') },
+            { key: 'academic', label: 'Academic', path: '/student/academic-content', image: '/mobile-screen-dashbaord-pngs/academic.webp', enabled: true },
+            { key: 'fees', label: 'Fees', path: '/student/fees', image: '/mobile-screen-dashbaord-pngs/fees.webp', enabled: isEnabled('fees') },
+            { key: 'timetable', label: 'Timetable', path: '/student/timetable', image: '/mobile-screen-dashbaord-pngs/timetable.webp', enabled: isEnabled('timetable') },
+            { key: 'internal-marks', label: 'Results', path: '/student/internal-marks', image: '/mobile-screen-dashbaord-pngs/results.webp', enabled: true },
+            { key: 'library', label: 'Library', path: '/student/library', image: '/mobile-screen-dashbaord-pngs/resources.webp', enabled: isEnabled('library') },
+            { key: 'semester-registration', label: 'Sem Reg.', path: '/student/semester-registration', image: '/mobile-screen-dashbaord-pngs/semester-registration.webp', enabled: isEnabled('semester-registration') },
+            { key: 'clubs', label: 'Clubs', path: '/student/clubs', image: '/mobile-screen-dashbaord-pngs/clubs.webp', enabled: isEnabled('clubs') },
+            { key: 'crt-portal', label: 'CRT Portal', isCrt: true, image: '/mobile-screen-dashbaord-pngs/crt-portal.webp', enabled: true },
+            { key: 'services', label: 'Services', path: '/student/services', image: '/mobile-screen-dashbaord-pngs/services.webp', enabled: isEnabled('services') },
+            { key: 'my-tickets', label: 'Complaints', path: '/student/my-tickets', image: '/mobile-screen-dashbaord-pngs/my-tickets.webp', enabled: isEnabled('my-tickets') },
+            { key: 'internship', label: 'Internship', path: '/student/internship', image: '/mobile-screen-dashbaord-pngs/internship.webp', enabled: hasInternship && isEnabled('internship') },
+            { key: 'transport', label: 'Transport', path: '/student/transport', image: '/mobile-screen-dashbaord-pngs/transport.webp', enabled: hasTransportPass && isEnabled('transport') },
+            { key: 'hostel', label: 'Hostel', path: '/student/hostel', image: '/mobile-screen-dashbaord-pngs/hostel.webp', enabled: hasHostelAccount && isEnabled('hostel') },
+            { key: 'scholarship', label: 'Scholarship', path: '/student/scholarship', image: '/mobile-screen-dashbaord-pngs/scholarship.webp', enabled: isEnabled('scholarship') },
+            { key: 'feedback', label: 'Feedback', path: '/student/feedback', image: '/mobile-screen-dashbaord-pngs/feedback.webp', enabled: isEnabled('feedback') },
+            { key: 'polls', label: 'Polls', path: '/student/announcements', image: '/mobile-screen-dashbaord-pngs/polls.webp', enabled: isEnabled('announcements') },
+        ].filter(item => item.enabled);
+    }, [layoutSettings, hasInternship, hasTransportPass, hasHostelAccount]);
+
+    const mobileGenderAvatar = useMemo(() => {
+        const isFemale = genderAvatar.icon.includes('girl');
+        return {
+            icon: isFemale ? '/mobile-screen-dashbaord-pngs/girl-animated.webp' : '/mobile-screen-dashbaord-pngs/boy-animated.webp',
+            alt: genderAvatar.alt,
+        };
+    }, [genderAvatar]);
+
+    const mobileTodayAttendance = useMemo(() => {
+        const now = new Date();
+        const isSunday = now.getDay() === 0;
+        const dateText = now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+        let rawStatus = (attendanceStats?.todayStatus || displayData?.today_attendance_status || 'not marked').toLowerCase();
+        if (rawStatus === 'not marked yet') rawStatus = 'not marked';
+        if (isSunday && (rawStatus === 'present' || rawStatus === 'not marked')) rawStatus = 'holiday';
+
+        if (rawStatus === 'present') {
+            return { status: 'Present', color: '#15803D', bg: '#EDFBF4', border: '#DCFCE7', dateText };
+        }
+        if (rawStatus === 'absent') {
+            return { status: 'Absent', color: '#DC2626', bg: '#FEF2F2', border: '#FEE2E2', dateText };
+        }
+        if (rawStatus === 'holiday' || rawStatus === 'weekend' || rawStatus === 'no class work') {
+            return { status: 'Holiday', color: '#D97706', bg: '#FEF3C7', border: '#FDE68A', dateText };
+        }
+        return { status: 'Active Session', color: '#0284C7', bg: '#F0F9FF', border: '#E0F2FE', dateText };
+    }, [attendanceStats, displayData]);
+
+    const mobileProgressInfo = useMemo(() => {
+        const markedDays = (attendanceStats?.present || 0) + (attendanceStats?.absent || 0);
+        if (!attendanceStats || markedDays === 0) {
+            return { percentage: null, rating: 'No Data', color: '#64748B' };
+        }
+        const pct = Number(attendanceStats.percentage);
+        if (isNaN(pct)) {
+            return { percentage: null, rating: 'No Data', color: '#64748B' };
+        }
+        let rating = 'Good';
+        let color = '#15803D';
+        if (pct < 65) {
+            rating = 'Low';
+            color = '#DC2626';
+        } else if (pct < 75) {
+            rating = 'Average';
+            color = '#D97706';
+        }
+        return { percentage: pct.toFixed(1), rating, color };
+    }, [attendanceStats]);
+
+    const mobileDisplayClubs = useMemo(() => {
+        if (!Array.isArray(clubs) || clubs.length === 0) return [];
+        const nonApproved = clubs.filter((c) => c.userStatus !== 'approved');
+        return nonApproved.length > 0 ? nonApproved : clubs;
+    }, [clubs]);
+
     // Helper function to truncate content to 1-2 lines
     const truncateContent = (text, maxLength = 150) => {
         if (!text) return '';
@@ -992,7 +1070,52 @@ const Dashboard = () => {
 
     if (loading) {
         return (
-            <div className="space-y-4 sm:space-y-5 lg:space-y-5 w-full animate-pulse relative z-0 pb-8">
+            <>
+                {/* Mobile Loading Skeleton (Exact SDMS-Mobile-App Replica) */}
+                <div className="md:hidden -mx-2 sm:-mx-4 px-4 max-[359px]:px-3 pt-4 pb-6 bg-[#F8FAFC] max-w-[720px] mx-auto animate-pulse">
+                    <div className="rounded-[20px] bg-[#1E3A8A]/90 p-4 mb-[14px] flex items-center justify-between">
+                        <div className="space-y-2.5 flex-1">
+                            <div className="flex items-center gap-3">
+                                <div className="w-12 h-12 rounded-full bg-white/20 shrink-0" />
+                                <div className="space-y-1.5 flex-1">
+                                    <div className="h-4 w-3/4 rounded bg-white/25" />
+                                    <div className="h-3 w-1/2 rounded bg-white/20" />
+                                </div>
+                            </div>
+                            <div className="flex gap-1.5">
+                                <div className="h-[22px] w-[85px] rounded-[11px] bg-white/20" />
+                                <div className="h-[22px] w-[95px] rounded-[11px] bg-white/20" />
+                            </div>
+                        </div>
+                        <div className="w-20 h-[90px] rounded-[16px] bg-white/15 ml-2 shrink-0" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-[10px] mb-4">
+                        <div className="rounded-[14px] bg-white border border-[#E2E8F0] p-[10px] space-y-2">
+                            <div className="h-2.5 w-2/3 rounded bg-slate-200" />
+                            <div className="h-5 w-3/4 rounded bg-slate-200" />
+                            <div className="h-2.5 w-1/2 rounded bg-slate-100" />
+                        </div>
+                        <div className="rounded-[14px] bg-white border border-[#E2E8F0] p-[10px] space-y-2">
+                            <div className="h-2.5 w-2/3 rounded bg-slate-200" />
+                            <div className="h-5 w-1/2 rounded bg-slate-200" />
+                            <div className="h-2.5 w-1/2 rounded bg-slate-100" />
+                        </div>
+                    </div>
+                    <div className="h-4 w-32 rounded bg-slate-200 mb-3" />
+                    <div className="flex gap-3 overflow-hidden mb-5">
+                        {[1, 2, 3, 4].map((i) => (
+                            <div key={i} className="flex flex-col items-center gap-1.5 shrink-0 w-[72px]">
+                                <div className="w-16 h-16 rounded-full bg-slate-200" />
+                                <div className="h-2.5 w-12 rounded bg-slate-200" />
+                            </div>
+                        ))}
+                    </div>
+                    <div className="h-[110px] rounded-[20px] bg-slate-200 mb-5" />
+                    <div className="h-[180px] rounded-[20px] bg-slate-200" />
+                </div>
+
+                {/* Desktop Loading Skeleton (Unchanged) */}
+                <div className="hidden md:block space-y-4 sm:space-y-5 lg:space-y-5 w-full animate-pulse relative z-0 pb-8">
                 <div className="rounded-2xl p-4 sm:p-5 lg:p-6 bg-[var(--primary-light)] border border-info min-h-[5.5rem] sm:h-32 lg:h-36 flex items-center">
                     <div className="flex items-center gap-3.5 sm:gap-5 w-full">
                         <SkeletonBox height="h-16 w-16 sm:h-20 sm:w-20 lg:h-[4.5rem] lg:w-[4.5rem]" className="rounded-xl lg:rounded-2xl shrink-0" />
@@ -1045,6 +1168,7 @@ const Dashboard = () => {
                     </div>
                 </div>
             </div>
+            </>
         );
     }
 
@@ -1284,6 +1408,472 @@ const Dashboard = () => {
                 studentData={displayData}
             />
 
+            {/* Mobile View (Exact SDMS-Mobile-App Dashboard Replica) */}
+            <div className="md:hidden -mx-2 sm:-mx-4 px-4 max-[359px]:px-3 pt-4 pb-6 bg-[#F8FAFC] max-w-[720px] mx-auto">
+                {/* 1. STUDENT ACADEMIC INFO BANNER */}
+                <div
+                    onClick={() => navigate('/student/profile')}
+                    className="relative overflow-hidden rounded-[20px] bg-[#1E3A8A] p-4 mb-[14px] shadow-[0_4px_10px_rgba(30,58,138,0.15)] cursor-pointer active:opacity-95"
+                >
+                    {/* Character Illustration Layered on Right */}
+                    <div className="pointer-events-none absolute -right-1 -bottom-1.5 w-[135px] h-[115%] flex items-end justify-end z-[1]">
+                        <img
+                            src={mobileGenderAvatar.icon}
+                            alt={mobileGenderAvatar.alt}
+                            loading="eager"
+                            decoding="sync"
+                            className="w-full h-full object-contain opacity-95"
+                        />
+                    </div>
+
+                    {/* Left Content */}
+                    <div className="relative z-[2] max-w-[68%]">
+                        <div className="flex items-center gap-3 mb-[10px]">
+                            <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center overflow-hidden border-2 border-white/40 shrink-0">
+                                {displayData?.student_photo || user?.student_photo ? (
+                                    <img
+                                        src={displayData?.student_photo || user?.student_photo}
+                                        alt="Profile"
+                                        className="w-full h-full object-cover"
+                                    />
+                                ) : (
+                                    <User size={24} color="#1E3A8A" />
+                                )}
+                            </div>
+                            <div className="flex-1 min-w-0 text-left">
+                                <h1 className="text-white text-[17px] font-bold tracking-[-0.2px] truncate leading-tight">
+                                    {displayData?.student_name || user?.name || 'Student'}
+                                </h1>
+                                <p className="text-white/85 text-[11.5px] font-semibold mt-0.5 truncate leading-tight">
+                                    {(displayData?.course || user?.course) && (displayData?.branch || user?.branch)
+                                        ? `${displayData?.course || user?.course} - ${displayData?.branch || user?.branch}`
+                                        : (displayData?.course || user?.course || displayData?.branch || user?.branch || 'Student')}
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* Badges Row */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                            <Link
+                                to="/student/semester-registration"
+                                onClick={(e) => e.stopPropagation()}
+                                className={`inline-flex items-center gap-1 px-2 py-[3px] rounded-[12px] text-[10px] font-bold active:opacity-75 ${
+                                    isRegistrationCompleted
+                                        ? 'bg-[#DCFCE7] text-[#15803D]'
+                                        : 'bg-[#FEE2E2] text-[#DC2626]'
+                                }`}
+                            >
+                                <CheckCircle2 size={11} color={isRegistrationCompleted ? '#15803D' : '#DC2626'} />
+                                <span>{isRegistrationCompleted ? 'Registered' : 'Not Completed'}</span>
+                            </Link>
+
+                            <span className="inline-flex items-center gap-1 px-2 py-[3px] rounded-[12px] bg-[#DBEAFE] text-[#1D4ED8] text-[10px] font-bold">
+                                <CheckCircle2 size={11} color="#1D4ED8" />
+                                <span>Profile {isProfileVerified ? '100%' : '90%'}</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                {/* 2. SIDE-BY-SIDE METRICS: TODAY'S ATTENDANCE & OVERALL ATTENDANCE */}
+                {isEnabled('attendance') && (
+                    <div className="grid grid-cols-2 gap-[10px] mb-4">
+                        {/* Card 1: Today's Attendance */}
+                        <button
+                            type="button"
+                            onClick={() => navigate('/student/attendance')}
+                            className="min-w-0 rounded-[14px] border p-[10px] text-left cursor-pointer active:opacity-80"
+                            style={{
+                                backgroundColor: mobileTodayAttendance.bg,
+                                borderColor: mobileTodayAttendance.border,
+                            }}
+                        >
+                            <div
+                                className="mb-1 text-[11px] font-bold truncate"
+                                style={{ color: mobileTodayAttendance.color }}
+                            >
+                                Today's Attendance
+                            </div>
+                            <div className="flex items-end justify-between gap-1">
+                                <div className="flex-1 min-w-0">
+                                    <p
+                                        className="text-[18px] max-[359px]:text-[15px] font-bold tracking-[-0.3px] leading-tight truncate"
+                                        style={{ color: mobileTodayAttendance.color }}
+                                    >
+                                        {mobileTodayAttendance.status}
+                                    </p>
+                                    <div className="flex items-center gap-0.5 mt-0.5">
+                                        <ChevronRight size={10} color={mobileTodayAttendance.color} className="shrink-0" />
+                                        <span
+                                            className="text-[10px] font-bold truncate"
+                                            style={{ color: mobileTodayAttendance.color }}
+                                        >
+                                            {mobileTodayAttendance.dateText}
+                                        </span>
+                                    </div>
+                                </div>
+                                <div
+                                    className="w-7 h-7 rounded-[14px] border flex items-center justify-center shrink-0"
+                                    style={{
+                                        backgroundColor: mobileTodayAttendance.border,
+                                        borderColor: mobileTodayAttendance.border,
+                                    }}
+                                >
+                                    <Calendar size={15} color={mobileTodayAttendance.color} />
+                                </div>
+                            </div>
+                        </button>
+
+                        {/* Card 2: Overall Attendance */}
+                        <button
+                            type="button"
+                            onClick={() => navigate('/student/attendance')}
+                            className="min-w-0 rounded-[14px] border border-[#EDE9FE] bg-[#F6F5FF] p-[10px] text-left cursor-pointer active:opacity-80"
+                        >
+                            <div className="mb-1 text-[11px] font-bold text-[#6D28D9] truncate">
+                                Overall Attendance
+                            </div>
+                            <div className="flex items-end justify-between gap-1">
+                                <div className="flex-1 min-w-0">
+                                    <p
+                                        className="text-[18px] max-[359px]:text-[15px] font-bold tracking-[-0.3px] leading-tight truncate"
+                                        style={{ color: mobileProgressInfo.color }}
+                                    >
+                                        {mobileProgressInfo.percentage === null ? '—' : `${mobileProgressInfo.percentage}%`}
+                                    </p>
+                                    <div className="flex items-center gap-0.5 mt-0.5">
+                                        <ChevronRight size={10} color="#6D28D9" className="shrink-0" />
+                                        <span
+                                            className="text-[10px] font-bold truncate"
+                                            style={{ color: mobileProgressInfo.color }}
+                                        >
+                                            {mobileProgressInfo.rating} Rating
+                                        </span>
+                                    </div>
+                                </div>
+                                <div className="w-7 h-7 rounded-[14px] bg-[#EDE9FE] border border-[#DDD6FE] flex items-center justify-center shrink-0">
+                                    <BarChart3 size={15} color="#6D28D9" />
+                                </div>
+                            </div>
+                        </button>
+                    </div>
+                )}
+
+                {/* 3. DYNAMIC SDMS PORTALS & SERVICES */}
+                <div className="flex items-center justify-between mb-3">
+                    <h2 className="text-[15px] font-bold text-[#1E293B]">Portals &amp; Services</h2>
+                </div>
+
+                <div
+                    className="flex items-start gap-3 overflow-x-auto no-scrollbar py-1 mb-5 scroll-smooth"
+                    style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                >
+                    {mobileMenuActions.map((action) => {
+                        const content = (
+                            <div className="w-[72px] flex flex-col items-center shrink-0 cursor-pointer active:opacity-75">
+                                <div className="w-16 h-16 rounded-full bg-white border border-[#E2E8F0] shadow-[0_2px_4px_rgba(0,0,0,0.05)] flex items-center justify-center">
+                                    <img
+                                        src={action.image}
+                                        alt={action.label}
+                                        className="w-[50px] h-[50px] object-contain"
+                                    />
+                                </div>
+                                <span className="text-[11px] font-bold text-[#334155] text-center mt-1.5 w-full truncate leading-tight">
+                                    {action.label}
+                                </span>
+                            </div>
+                        );
+
+                        if (action.isCrt) {
+                            return (
+                                <button
+                                    key={action.key}
+                                    type="button"
+                                    onClick={() => navigateToCrtApp('/student/dashboard')}
+                                    className="shrink-0"
+                                >
+                                    {content}
+                                </button>
+                            );
+                        }
+
+                        return (
+                            <Link key={action.key} to={action.path} className="shrink-0">
+                                {content}
+                            </Link>
+                        );
+                    })}
+                </div>
+
+                {/* 4. CAMPUS EVENTS SECTION */}
+                {isEnabled('announcements') && feedItems.length > 0 && (
+                    <div className="mb-5">
+                        <div className="flex items-center justify-between mb-3">
+                            <h2 className="text-[15px] font-bold text-[#1E293B]">Campus Events</h2>
+                            <Link
+                                to="/student/announcements?tab=events"
+                                className="flex items-center gap-1 text-[12px] font-bold text-[#2563EB]"
+                            >
+                                <span>View All</span>
+                                <ArrowRight size={13} color="#2563EB" />
+                            </Link>
+                        </div>
+
+                        <div
+                            className="flex items-stretch gap-3 overflow-x-auto no-scrollbar py-0.5 scroll-smooth"
+                            style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                        >
+                            {feedItems.map((item) => {
+                                const isPoll = item.type === 'poll';
+                                const isEvent = item.type === 'event';
+                                const data = item.data;
+                                const title = isPoll ? data.question : data.title;
+                                const dateRaw = isEvent ? data.event_date : data.created_at;
+                                const dateFormatted = dateRaw && !isNaN(new Date(dateRaw).getTime())
+                                    ? new Date(dateRaw).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                                    : (isEvent ? 'Upcoming' : 'Recent');
+                                const categoryLabel = isEvent
+                                    ? String(data.event_type || 'EVENT').toUpperCase()
+                                    : isPoll
+                                    ? 'POLL'
+                                    : String(data.category || 'ANNOUNCEMENT').toUpperCase();
+
+                                return (
+                                    <div
+                                        key={`${item.type}-${data.id}`}
+                                        onClick={() => {
+                                            if (isPoll) navigate('/student/announcements');
+                                            else if (isEvent) openEventDetails(data);
+                                            else {
+                                                setCurrentAnnouncement(data);
+                                                setShowAnnouncement(true);
+                                            }
+                                        }}
+                                        className="w-[220px] shrink-0 bg-white rounded-[12px] border border-[#E2E8F0] overflow-hidden flex flex-col justify-between cursor-pointer active:opacity-85"
+                                    >
+                                        <div>
+                                            <div className="w-full h-[110px] bg-[#0F172A] relative overflow-hidden flex items-center justify-center p-1">
+                                                {isEvent ? (
+                                                    <EventPoster event={data} className="!object-contain" />
+                                                ) : (
+                                                    <img
+                                                        src={data.image_url || '/event-poster-default.svg'}
+                                                        alt={title}
+                                                        className="w-full h-full object-contain"
+                                                        onError={(e) => {
+                                                            if (!e.currentTarget.src.endsWith('/event-poster-default.svg')) {
+                                                                e.currentTarget.src = '/event-poster-default.svg';
+                                                            }
+                                                        }}
+                                                    />
+                                                )}
+                                            </div>
+
+                                            <div className="p-[10px]">
+                                                <h4 className="text-[12px] font-bold text-[#1E293B] leading-[16px] line-clamp-2">
+                                                    {title}
+                                                </h4>
+                                                <div className="flex items-center justify-between gap-1.5 mt-1.5">
+                                                    <div className="flex items-center gap-1 text-[10px] text-[#64748B] truncate">
+                                                        <Clock size={11} color="#94A3B8" className="shrink-0" />
+                                                        <span>{dateFormatted}</span>
+                                                    </div>
+                                                    <span
+                                                        className="px-1.5 py-[2.5px] rounded-[5px] text-[8.5px] font-bold tracking-[0.3px] uppercase shrink-0"
+                                                        style={{
+                                                            backgroundColor: isEvent ? '#F3E8FF' : '#EEF2FF',
+                                                            color: isEvent ? '#7E22CE' : '#4338CA',
+                                                        }}
+                                                    >
+                                                        {categoryLabel}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="px-[10px] py-2 border-t border-[#F1F5F9] flex items-center justify-between">
+                                            <span className="text-[11px] font-semibold text-[#2563EB]">
+                                                Read Update
+                                            </span>
+                                            <ArrowRight size={12} color="#2563EB" />
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+
+                {/* 5. EXPLORE LEARN BUILD BANNER */}
+                <div
+                    onClick={() => navigate('/student/clubs')}
+                    className="mb-4 rounded-[20px] overflow-hidden shadow-[0_4px_8px_rgba(30,58,138,0.16)] cursor-pointer active:opacity-90"
+                >
+                    <div
+                        className="w-full min-h-[110px] rounded-[20px] overflow-hidden bg-cover bg-center flex items-center"
+                        style={{
+                            backgroundImage: `url('/mobile-screen-dashbaord-pngs/learn-build.webp')`,
+                        }}
+                    >
+                        <div
+                            className="w-full min-h-[110px] py-[18px] px-[18px] flex items-center justify-between"
+                            style={{
+                                background: 'linear-gradient(to right, rgba(3, 14, 45, 0.78) 0%, rgba(3, 14, 45, 0.38) 55%, rgba(3, 14, 45, 0) 100%)',
+                            }}
+                        >
+                            <div className="flex-1 pr-2.5">
+                                <h3 className="text-white text-[17px] font-bold leading-[22px] tracking-[-0.2px] truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.45)]">
+                                    Explore Learn Build
+                                </h3>
+                                <p className="text-white/92 text-[12px] mt-1 leading-[16.5px] font-medium drop-shadow-[0_1px_3px_rgba(0,0,0,0.45)]">
+                                    Join Clubs, Workshops<br />and Maker Space
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* 6. CLUBS TO JOIN SECTION */}
+                {isEnabled('clubs') && (
+                    <div className="mb-5">
+                        <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center gap-1.5">
+                                <h2 className="text-[15px] font-bold text-[#1E293B]">Clubs to Join</h2>
+                                {mobileDisplayClubs.length > 0 && (
+                                    <span className="bg-[#EFF6FF] text-[#1D4ED8] text-[10px] font-bold px-2 py-0.5 rounded-[10px]">
+                                        {mobileDisplayClubs.length} Available
+                                    </span>
+                                )}
+                            </div>
+                            <Link
+                                to="/student/clubs"
+                                className="flex items-center gap-1 text-[12px] font-bold text-[#2563EB]"
+                            >
+                                <span>View All</span>
+                                <ArrowRight size={13} color="#2563EB" />
+                            </Link>
+                        </div>
+
+                        <div
+                            className="flex items-stretch gap-3 overflow-x-auto no-scrollbar py-0.5 scroll-smooth"
+                            style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                        >
+                            {mobileDisplayClubs.length > 0 ? (
+                                mobileDisplayClubs.map((club) => (
+                                    <div
+                                        key={club.id}
+                                        onClick={() => navigate('/student/clubs', { state: { selectedClubId: club.id } })}
+                                        className="w-[225px] shrink-0 bg-white rounded-[16px] border border-[#E2E8F0] overflow-hidden cursor-pointer flex flex-col justify-between active:opacity-85"
+                                    >
+                                        <div>
+                                            <div className="relative w-full h-[110px] bg-[#0F172A] overflow-hidden flex items-center justify-center p-1">
+                                                <img
+                                                    src={club.image_url || '/mobile-screen-dashbaord-pngs/campo-logo.png'}
+                                                    alt={club.name}
+                                                    className={`w-full h-full object-contain ${!club.image_url ? 'opacity-85' : ''}`}
+                                                    onError={(e) => {
+                                                        if (!e.currentTarget.src.endsWith('/mobile-screen-dashbaord-pngs/campo-logo.png')) {
+                                                            e.currentTarget.src = '/mobile-screen-dashbaord-pngs/campo-logo.png';
+                                                        }
+                                                    }}
+                                                />
+                                                <div
+                                                    className="absolute top-2 right-2 flex items-center gap-1 px-2 py-[3px] rounded-[12px] z-[2]"
+                                                    style={{
+                                                        backgroundColor: club.userStatus === 'pending' ? '#B45309' : '#10B981',
+                                                    }}
+                                                >
+                                                    {club.userStatus === 'pending' ? (
+                                                        <Clock size={10} color="#FFFFFF" />
+                                                    ) : (
+                                                        <Sparkles size={10} color="#FFFFFF" />
+                                                    )}
+                                                    <span className="text-white text-[9px] font-bold tracking-[0.3px] uppercase leading-none">
+                                                        {club.userStatus === 'pending' ? 'PENDING' : 'OPEN TO JOIN'}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            <div className="p-[10px]">
+                                                <h4 className="text-[13px] font-bold text-[#1E293B] truncate mb-1">
+                                                    {club.name}
+                                                </h4>
+                                                <p className="text-[11px] text-[#64748B] leading-[15px] line-clamp-2 mb-2.5">
+                                                    {club.description || 'Join activities, workshops, and build skills.'}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="px-[10px] pb-[10px]">
+                                            <div className="flex items-center justify-between border-t border-[#F1F5F9] pt-2">
+                                                <span className="text-[10px] text-[#64748B] font-semibold">
+                                                    {club.memberCount || club.member_count || 0} Members
+                                                </span>
+                                                <span
+                                                    className={`px-2.5 py-1 rounded-[6px] text-[10px] font-bold ${
+                                                        club.userStatus === 'pending'
+                                                            ? 'bg-[#DCFCE7] text-[#15803D]'
+                                                            : 'bg-[#1E3A8A] text-white'
+                                                    }`}
+                                                >
+                                                    {club.userStatus === 'pending' ? 'Pending' : 'View & Join'}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))
+                            ) : (
+                                <div className="w-full p-[18px] rounded-[16px] bg-white border border-dashed border-[#CBD5E1] flex flex-col items-center justify-center text-center">
+                                    <Users size={24} color="#94A3B8" />
+                                    <p className="text-[13px] font-bold text-[#475569] mt-1.5">No Clubs Available</p>
+                                    <p className="text-[11px] text-[#94A3B8] mt-0.5">
+                                        Campus student clubs will appear here once active.
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* 7. ANY ISSUES BUDDY? - REPORT US SECTION */}
+                {isEnabled('my-tickets') && (
+                    <div className="mb-5">
+                        <div
+                            onClick={() => navigate('/student/my-tickets')}
+                            className="bg-white rounded-[20px] border-[1.5px] border-[#E2E8F0] shadow-[0_4px_12px_rgba(30,58,138,0.08)] mb-2 overflow-hidden cursor-pointer active:opacity-90"
+                        >
+                            <div className="relative w-full h-[150px] bg-[#1E3A8A] overflow-hidden">
+                                <img
+                                    src="/mobile-screen-dashbaord-pngs/maintenance-report.webp"
+                                    alt="Any Issues Buddy"
+                                    className="w-full h-full object-cover"
+                                />
+                                <div className="absolute inset-0 px-5 py-4 flex items-center justify-start bg-[#0F172A]/32">
+                                    <h3 className="text-[23px] font-bold text-white text-left leading-[29px] tracking-[-0.4px] drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]">
+                                        Any Issues<br />Buddy?
+                                    </h3>
+                                </div>
+                            </div>
+
+                            <div className="p-4 flex flex-col gap-3">
+                                <p className="text-[12px] text-[#64748B] leading-[18px]">
+                                    Spot something that needs fixing on campus? Flag it in seconds and track real-time resolution right from your pocket.
+                                </p>
+
+                                <div className="flex items-center justify-center gap-1.5 bg-[#1E3A8A] py-3 px-4 rounded-[12px]">
+                                    <span className="text-white text-[13px] font-bold tracking-[0.2px]">
+                                        Raise Maintenance Ticket
+                                    </span>
+                                    <ChevronRight size={16} color="#FFFFFF" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {/* Desktop View (Unchanged) */}
+            <div className="hidden md:block space-y-4 sm:space-y-5 lg:space-y-5">
             {/* Premium Welcome Header (Image 1 Exact Replica) */}
             <header className={`relative overflow-hidden rounded-[20px] p-3.5 sm:p-4 w-full shadow-md border border-primary text-white ${isBirthday ? 'bg-gradient-to-br from-warning to-warning' : 'bg-gradient-to-r from-[var(--primary)] via-[var(--primary)] to-[var(--primary)]'}`}>
                 {/* Subtle Background Glow */}
@@ -1922,6 +2512,7 @@ const Dashboard = () => {
 
                 </div>
             )}
+            </div>
         </div>
     );
 };

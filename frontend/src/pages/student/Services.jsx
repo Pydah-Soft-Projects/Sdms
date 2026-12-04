@@ -16,7 +16,9 @@ import {
     Sparkles,
     CheckCircle2,
     ArrowRight,
-    XCircle
+    XCircle,
+    CreditCard,
+    Building
 } from 'lucide-react';
 import { SkeletonBox } from '../../components/SkeletonLoader';
 import api from '../../config/api';
@@ -201,7 +203,262 @@ const Services = () => {
     };
 
     return (
-        <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 animate-fade-in max-w-7xl mx-auto pb-12">
+        <>
+        {/* Mobile View: Exact SDMS-Mobile-App StudentServicesView Replica */}
+        <div className="md:hidden -mx-2 sm:-mx-4 bg-[#F8FAFC] min-h-full px-4 pt-3.5 pb-8 max-w-[720px] mx-auto">
+            {/* Top Hero Image Card */}
+            <div className="relative rounded-[18px] overflow-hidden h-[138px] mb-3.5 shadow-[0_4px_10px_rgba(30,58,138,0.18)] bg-[#1E3A8A]">
+                <img
+                    src="/mobile-screen-dashbaord-pngs/services-banner.webp"
+                    alt="Campus Services"
+                    className="w-full h-full object-cover"
+                />
+                <div
+                    className="absolute inset-0 px-4 py-4 flex flex-col justify-center"
+                    style={{ background: 'linear-gradient(to right, rgba(15,23,42,0.78) 0%, rgba(15,23,42,0.42) 65%, transparent 100%)' }}
+                >
+                    <h1 className="text-[20px] font-bold text-white leading-tight drop-shadow-sm">Campus Services</h1>
+                    <p className="text-[12px] text-white/90 font-medium mt-1 leading-snug">
+                        Certificates, Bonafides<br />&amp; Request Tracking
+                    </p>
+                </div>
+            </div>
+
+            {/* Segmented Tabs: Service Catalogs | Active Requests */}
+            <div className="flex bg-[#F1F5F9] rounded-[12px] p-1 gap-1 border border-[#E2E8F0] mb-3.5">
+                <button
+                    type="button"
+                    onClick={() => { setActiveTab('available'); setSearchQuery(''); }}
+                    className={`flex-1 py-2 px-2 rounded-[9px] text-[12.5px] font-bold transition-all ${
+                        activeTab === 'available' ? 'bg-[#1E3A8A] text-white shadow-2xs' : 'text-[#64748B]'
+                    }`}
+                >
+                    Service Catalogs
+                </button>
+                <button
+                    type="button"
+                    onClick={() => { setActiveTab('history'); setSearchQuery(''); }}
+                    className={`flex-1 py-2 px-2 rounded-[9px] text-[12.5px] font-bold transition-all flex items-center justify-center gap-1.5 ${
+                        activeTab !== 'available' ? 'bg-[#1E3A8A] text-white shadow-2xs' : 'text-[#64748B]'
+                    }`}
+                >
+                    <span>Active Requests</span>
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${activeTab !== 'available' ? 'bg-white/20 text-white' : 'bg-[#DBEAFE] text-[#1E3A8A]'}`}>
+                        {stats.activeCount}
+                    </span>
+                </button>
+            </div>
+
+            {/* 4 Metric Stats Cards */}
+            <div className="grid grid-cols-2 gap-2.5 mb-3.5">
+                <div className="bg-white rounded-[14px] p-3 border border-[#E2E8F0] shadow-2xs">
+                    <div className="flex items-start justify-between">
+                        <div>
+                            <p className="text-[10px] font-bold text-[#64748B] tracking-wider uppercase">AVAILABLE</p>
+                            <p className="text-[20px] font-bold text-[#0F172A] mt-0.5">{stats.available}</p>
+                        </div>
+                        <div className="w-9 h-9 rounded-[10px] bg-[#EFF6FF] flex items-center justify-center">
+                            <Sparkles size={18} color="#3B82F6" />
+                        </div>
+                    </div>
+                    <p className="text-[11px] text-[#64748B] mt-1">Active services</p>
+                </div>
+
+                <div className="bg-white rounded-[14px] p-3 border border-[#E2E8F0] shadow-2xs">
+                    <div className="flex items-start justify-between">
+                        <div>
+                            <p className="text-[10px] font-bold text-[#64748B] tracking-wider uppercase">MY REQUESTS</p>
+                            <p className="text-[20px] font-bold text-[#0F172A] mt-0.5">{stats.activeCount}</p>
+                        </div>
+                        <div className="w-9 h-9 rounded-[10px] bg-[#FEF3C7] flex items-center justify-center">
+                            <Clock size={18} color="#D97706" />
+                        </div>
+                    </div>
+                    <p className="text-[11px] font-semibold text-[#D97706] mt-1">{stats.pendingPayment} pending payment</p>
+                </div>
+
+                <div className="bg-white rounded-[14px] p-3 border border-[#E2E8F0] shadow-2xs">
+                    <div className="flex items-start justify-between">
+                        <div>
+                            <p className="text-[10px] font-bold text-[#64748B] tracking-wider uppercase">READY TO COLLECT</p>
+                            <p className="text-[20px] font-bold text-[#0F172A] mt-0.5">{stats.ready}</p>
+                        </div>
+                        <div className="w-9 h-9 rounded-[10px] bg-[#F3E8FF] flex items-center justify-center">
+                            <Calendar size={18} color="#9333EA" />
+                        </div>
+                    </div>
+                    <p className="text-[11px] font-semibold text-[#9333EA] mt-1">Ready at office</p>
+                </div>
+
+                <div className="bg-white rounded-[14px] p-3 border border-[#E2E8F0] shadow-2xs">
+                    <div className="flex items-start justify-between">
+                        <div>
+                            <p className="text-[10px] font-bold text-[#64748B] tracking-wider uppercase">COMPLETED</p>
+                            <p className="text-[20px] font-bold text-[#0F172A] mt-0.5">{stats.completed}</p>
+                        </div>
+                        <div className="w-9 h-9 rounded-[10px] bg-[#DCFCE7] flex items-center justify-center">
+                            <CheckCircle2 size={18} color="#16A34A" />
+                        </div>
+                    </div>
+                    <p className="text-[11px] font-semibold text-[#16A34A] mt-1">Delivered</p>
+                </div>
+            </div>
+
+            {activeTab === 'available' ? (
+                <div className="space-y-3">
+                    <div className="flex items-center bg-white border border-[#E2E8F0] rounded-[12px] px-3 py-2.5 gap-2">
+                        <Search size={16} color="#94A3B8" className="shrink-0" />
+                        <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Search certificates & services..."
+                            className="flex-1 text-[12.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none bg-transparent min-w-0"
+                        />
+                        <span className="text-[10.5px] font-semibold text-[#64748B] shrink-0">
+                            Showing {filteredServices.length} item(s)
+                        </span>
+                    </div>
+
+                    {filteredServices.map((svc) => {
+                        const price = Number(svc.price || 100);
+                        return (
+                            <div key={svc.id} className="bg-white rounded-[16px] p-4 border border-[#E2E8F0] shadow-2xs">
+                                <div className="flex items-start justify-between mb-3">
+                                    <div className="w-11 h-11 rounded-[12px] bg-[#EFF6FF] flex items-center justify-center">
+                                        <FileText size={22} color="#1E3A8A" />
+                                    </div>
+                                    <div className="text-right">
+                                        <p className="text-[17px] font-bold text-[#0F172A]">₹{price.toFixed(2)}</p>
+                                        <p className="text-[9.5px] font-bold text-[#64748B] uppercase tracking-wider">PROCESSING FEE</p>
+                                    </div>
+                                </div>
+
+                                <h3 className="text-[15px] font-bold text-[#0F172A] mb-1">{svc.name}</h3>
+                                <p className="text-[12px] text-[#64748B] leading-[18px] mb-3.5">
+                                    {svc.description || 'Request this official document through the campus service desk.'}
+                                </p>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedService(svc)}
+                                    className="w-full py-2.5 rounded-[10px] bg-[#1E3A8A] text-white text-[13px] font-bold flex items-center justify-center gap-1.5 active:opacity-85"
+                                >
+                                    <span>Request Service</span>
+                                    <ArrowRight size={16} color="#FFFFFF" />
+                                </button>
+                            </div>
+                        );
+                    })}
+
+                    {!loading && filteredServices.length === 0 && (
+                        <div className="bg-white rounded-[16px] p-8 text-center border border-[#E2E8F0]">
+                            <AlertCircle size={32} color="#94A3B8" className="mx-auto mb-2" />
+                            <p className="text-[14px] font-bold text-[#0F172A]">No matching services</p>
+                            <p className="text-[12px] text-[#64748B] mt-1">Try adjusting your search query.</p>
+                        </div>
+                    )}
+                </div>
+            ) : (
+                <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                        <h3 className="text-[14px] font-bold text-[#0F172A]">My Submitted Requests ({filteredRequests.length})</h3>
+                        <div className="flex gap-1">
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('history')}
+                                className={`px-2 py-1 rounded-md text-[10.5px] font-bold ${activeTab === 'history' ? 'bg-[#1E3A8A] text-white' : 'bg-white text-[#64748B] border border-[#E2E8F0]'}`}
+                            >
+                                Active
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('cancelled')}
+                                className={`px-2 py-1 rounded-md text-[10.5px] font-bold ${activeTab === 'cancelled' ? 'bg-[#DC2626] text-white' : 'bg-white text-[#64748B] border border-[#E2E8F0]'}`}
+                            >
+                                Cancelled
+                            </button>
+                        </div>
+                    </div>
+
+                    {filteredRequests.length > 0 ? (
+                        filteredRequests.map((req) => {
+                            const isReady = req.status === 'ready_to_collect';
+                            const isDelivered = req.status === 'completed' || req.status === 'closed';
+                            const purposeText = (() => {
+                                try {
+                                    const d = typeof req.request_data === 'string' ? JSON.parse(req.request_data) : req.request_data;
+                                    return d?.purpose || req.purpose || '';
+                                } catch { return ''; }
+                            })();
+                            return (
+                                <div key={req.id} className="bg-white rounded-[16px] p-3.5 border border-[#E2E8F0] shadow-2xs space-y-2.5">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <h4 className="text-[14px] font-bold text-[#0F172A]">{req.service_name}</h4>
+                                            <p className="text-[11px] text-[#64748B] mt-0.5">
+                                                Requested on: {req.request_date ? new Date(req.request_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent'}
+                                            </p>
+                                        </div>
+                                        <span className={`px-2 py-0.5 rounded-md text-[9.5px] font-bold uppercase shrink-0 ${
+                                            isReady ? 'bg-[#F3E8FF] text-[#7E22CE]'
+                                            : isDelivered ? 'bg-[#DCFCE7] text-[#15803D]'
+                                            : req.status === 'cancelled' ? 'bg-[#FEE2E2] text-[#DC2626]'
+                                            : 'bg-[#EFF6FF] text-[#1E3A8A]'
+                                        }`}>
+                                            {isReady ? 'READY AT OFFICE' : isDelivered ? 'DELIVERED' : req.status.replace(/_/g, ' ').toUpperCase()}
+                                        </span>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#EFF6FF] text-[#1E3A8A] text-[10.5px] font-bold">
+                                            <CreditCard size={12} color="#1E3A8A" />
+                                            {req.payment_status === 'paid' ? 'Paid Online' : 'Payment Pending'}
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded bg-[#F1F5F9] text-[#475569] text-[10.5px] font-mono font-bold">
+                                            Doc Ref: {req.sequence_no || `#${req.id}`}
+                                        </span>
+                                    </div>
+
+                                    {purposeText && (
+                                        <p className="text-[12px] text-[#475569]">
+                                            <strong className="text-[#334155]">Purpose: </strong>{purposeText}
+                                        </p>
+                                    )}
+
+                                    {isReady && (
+                                        <div className="flex items-start gap-2 bg-[#FAF5FF] border border-[#E9D5FF] rounded-[10px] p-2.5 text-[11px] text-[#6B21A8]">
+                                            <Building size={14} color="#6B21A8" className="shrink-0 mt-0.5" />
+                                            <span>Collect original physical copy from the SDMS Administrative Desk with your Student ID card.</span>
+                                        </div>
+                                    )}
+
+                                    {activeTab !== 'cancelled' && req.payment_status === 'pending' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDelete(req)}
+                                            className="w-full py-2 rounded-[9px] bg-[#FEE2E2] text-[#DC2626] text-[11.5px] font-bold flex items-center justify-center gap-1.5"
+                                        >
+                                            <Trash2 size={13} color="#DC2626" />
+                                            <span>Cancel Request</span>
+                                        </button>
+                                    )}
+                                </div>
+                            );
+                        })
+                    ) : (
+                        <div className="bg-white rounded-[16px] p-8 text-center border border-[#E2E8F0]">
+                            <FileText size={32} color="#94A3B8" className="mx-auto mb-2" />
+                            <p className="text-[14px] font-bold text-[#0F172A]">No Active Requests</p>
+                            <p className="text-[12px] text-[#64748B] mt-1">You haven&apos;t requested any certificate or service yet.</p>
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+
+        {/* Desktop View (Unchanged) */}
+        <div className="hidden md:block p-4 sm:p-6 space-y-5 sm:space-y-6 animate-fade-in max-w-7xl mx-auto pb-12">
             {/* Page Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
@@ -675,6 +932,8 @@ const Services = () => {
                 </div>
             )}
 
+            </div>
+
             {/* Request Modal */}
             {selectedService && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
@@ -762,7 +1021,7 @@ const Services = () => {
                     </div>
                 </div>
             )}
-        </div>
+        </>
     );
 };
 

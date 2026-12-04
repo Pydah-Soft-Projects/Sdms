@@ -463,7 +463,131 @@ const SemesterRegistration = () => {
     };
 
     return (
-        <div className="w-full space-y-4 sm:space-y-6 animate-fade-in pb-16 px-3 sm:px-6 pt-3 sm:pt-6">
+        <>
+            {/* =============================================================== */}
+            {/* MOBILE VIEW (SDMS-Mobile-App semester-registration Replica)     */}
+            {/* =============================================================== */}
+            <div className="md:hidden pb-24 space-y-4">
+                {studentData ? (
+                    <>
+                        {/* Academic Enrollment Record Card */}
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <h2 className="text-[15px] font-bold text-[#0F172A]">Academic Enrollment Record</h2>
+                                <span
+                                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                        isActuallyComplete
+                                            ? 'bg-[#DCFCE7] text-[#15803D]'
+                                            : isTemporaryRegistration
+                                            ? 'bg-[#FEF3C7] text-[#B45309]'
+                                            : 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                    }`}
+                                >
+                                    {(studentData.registration_status || (isActuallyComplete ? 'Completed' : 'In Progress')).toUpperCase()}
+                                </span>
+                            </div>
+                            <div className="space-y-1.5 text-[12.5px]">
+                                <div className="flex justify-between gap-2">
+                                    <span className="text-[#64748B]">Student Name:</span>
+                                    <span className="font-semibold text-[#0F172A] truncate">{studentData.student_name || user?.name || 'On File'}</span>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                    <span className="text-[#64748B]">Admission No:</span>
+                                    <span className="font-semibold text-[#0F172A]">{studentData.admission_number || user?.admission_number}</span>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                    <span className="text-[#64748B]">Branch &amp; Term:</span>
+                                    <span className="font-semibold text-[#0F172A]">
+                                        {studentData.branch || user?.branch} • Year {currentYear} / Sem {currentSemester}
+                                    </span>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                    <span className="text-[#64748B]">Enrollment Quota:</span>
+                                    <span className="font-semibold text-[#0F172A]">{studentData.stud_type || user?.stud_type || 'CONV'}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 5-Stage Process Stepper */}
+                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-3">
+                            <div className="flex items-center justify-between pb-2 border-b border-[#F1F5F9]">
+                                <h3 className="text-[12px] font-extrabold text-[#0F172A] uppercase tracking-wider">
+                                    Registration Process Steps
+                                </h3>
+                                <span className="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-bold">
+                                    {isActuallyComplete ? '5 of 5 Completed' : 'In Progress'}
+                                </span>
+                            </div>
+                            <div className="space-y-2.5">
+                                {stageSummaryItems.map((item, idx) => {
+                                    const isDone = item.stage.completed || item.stage.optional;
+                                    return (
+                                        <div
+                                            key={item.id}
+                                            onClick={() => {
+                                                if (item.id === 5) navigate('/student/scholarship');
+                                                else setActiveStepId(item.id);
+                                            }}
+                                            className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] cursor-pointer active:scale-[0.99]"
+                                        >
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <div
+                                                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ${
+                                                        isDone ? 'bg-[#16A34A] text-white' : 'bg-[#0F172A] text-white'
+                                                    }`}
+                                                >
+                                                    {isDone ? <CheckCircle className="w-3.5 h-3.5" /> : idx + 1}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <span className="text-[10px] font-bold text-[#64748B] block">Stage {idx + 1}</span>
+                                                    <span className="text-[13px] font-bold text-[#0F172A] truncate block">{item.title}</span>
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                <span
+                                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                        isDone ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#B45309]'
+                                                    }`}
+                                                >
+                                                    {isDone ? 'Done' : 'Pending'}
+                                                </span>
+                                                <ArrowRight className="w-3.5 h-3.5 text-[#94A3B8]" />
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        {scholarshipData && (
+                            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-2">
+                                <h3 className="text-[14.5px] font-bold text-[#0F172A]">Registration Stage Verification</h3>
+                                <div className="flex justify-between text-[12.5px]">
+                                    <span className="text-[#64748B]">Scholarship Quota:</span>
+                                    <span className="font-bold text-[#15803D]">{scholarshipData.student?.scholar_status || 'Eligible'}</span>
+                                </div>
+                                <div className="flex justify-between text-[12.5px]">
+                                    <span className="text-[#64748B]">Linked JVD Years:</span>
+                                    <span className="font-semibold text-[#0F172A]">{scholarshipData.years?.length || 0} Academic Year(s) Registered</span>
+                                </div>
+                            </div>
+                        )}
+                    </>
+                ) : (
+                    <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center shadow-xs">
+                        <ShieldCheck className="w-8 h-8 text-[#94A3B8] mx-auto" />
+                        <h3 className="text-[15px] font-bold text-[#0F172A] mt-2">Registration Status Regular</h3>
+                        <p className="text-[12.5px] text-[#64748B] mt-1">
+                            Active registered student record for admission #{user?.admission_number || 'N/A'}.
+                        </p>
+                    </div>
+                )}
+            </div>
+
+            {/* =============================================================== */}
+            {/* DESKTOP VIEW (Preserved 100% unchanged)                         */}
+            {/* =============================================================== */}
+            <div className="hidden md:block w-full space-y-4 sm:space-y-6 animate-fade-in pb-16 px-3 sm:px-6 pt-3 sm:pt-6">
             {/* ── Cycle Overview Card ── */}
             <div className={`rounded-2xl p-4 sm:p-5 border transition-all shadow-sm ${
                 isActuallyComplete
@@ -648,8 +772,9 @@ const SemesterRegistration = () => {
                     </div>
                 )}
             </div>
+            </div>
 
-            {/* Modal Overlay */}
+            {/* Modal Overlay (SHARED) */}
             {activeStepId && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
                     <div className="bg-surface rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col animate-scale-in">
@@ -962,7 +1087,7 @@ const SemesterRegistration = () => {
                     </div>
                 </div>
             )}
-        </div>
+        </>
     );
 };
 

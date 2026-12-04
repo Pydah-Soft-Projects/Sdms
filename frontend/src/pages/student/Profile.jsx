@@ -4,7 +4,8 @@ import api, { getStaticFileUrlDirect } from '../../config/api';
 import {
     User, Mail, Phone, MapPin, Calendar, Book, Hash, Lock, Shield,
     Clock, CheckCircle, Building2, GraduationCap, LogOut, Edit3,
-    AlertCircle, CreditCard, Printer, X, RotateCw, ExternalLink
+    AlertCircle, CreditCard, Printer, X, RotateCw, ExternalLink,
+    Users, UserCheck, ShieldAlert, FileText, Award, Compass, Heart, PhoneCall
 } from 'lucide-react';
 import { SkeletonBox } from '../../components/SkeletonLoader';
 import useAuthStore from '../../store/authStore';
@@ -48,6 +49,9 @@ const Profile = () => {
     // Profile Requests State
     const [pendingRequest, setPendingRequest] = useState(null);
     const [latestRequest, setLatestRequest] = useState(null);
+
+    // Mobile-app active tab ('personal' | 'contact' | 'academic')
+    const [mobileActiveTab, setMobileActiveTab] = useState('personal');
 
 
     const handleChangePassword = async (e) => {
@@ -258,8 +262,241 @@ const Profile = () => {
     const profileActionBtn =
         'inline-flex items-center justify-center gap-1 sm:gap-2 flex-1 min-w-0 px-2 sm:px-4 py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl text-[10px] sm:text-xs font-black uppercase tracking-tight sm:tracking-wider shadow-md sm:shadow-lg transition-all hover:-translate-y-0.5 active:scale-95 text-center min-h-[44px] cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 
+    const mobileCourseBranch = (() => {
+        const c = displayData?.course || getStudentData('Program', '') || getStudentData('Course', '');
+        const b = displayData?.branch || getStudentData('Branch', '') || getStudentData('Branch Name', '');
+        if (c && b && c !== b) return `${c} - ${b}`;
+        return c || b || '—';
+    })();
+
+    const MobileDetailRow = ({ icon: RowIcon, label, value, isLast }) => (
+        <div className={`flex items-center gap-3 px-4 py-3 ${!isLast ? 'border-b border-[#F1F5F9]' : ''}`}>
+            <div className="w-[34px] h-[34px] rounded-[10px] bg-[#EFF6FF] flex items-center justify-center shrink-0">
+                <RowIcon size={16} color="#0047BA" />
+            </div>
+            <div className="flex-1 min-w-0">
+                <p className="text-[11px] font-semibold text-[#64748B]">{label}</p>
+                <p className="text-[13.5px] font-bold text-[#0F172A] mt-0.5 break-words">{value || '—'}</p>
+            </div>
+        </div>
+    );
+
     return (
-        <div className="space-y-4 sm:space-y-6 lg:space-y-8 flex flex-col p-1 sm:p-2 w-full max-w-full overflow-x-hidden scroll-smooth bg-[var(--background)]/80">
+        <>
+        {/* Mobile View: Exact SDMS-Mobile-App Profile Replica */}
+        <div className="md:hidden -mx-2 sm:-mx-4 bg-[#F8FAFC] min-h-full px-4 pt-3.5 pb-6 max-w-[720px] mx-auto">
+            {/* 1. HERO BANNER CARD (Vibrant Royal Blue Gradient with Building Watermark) */}
+            <div
+                className="relative rounded-[20px] p-4 pb-8 overflow-hidden shadow-[0_6px_14px_rgba(0,71,186,0.22)]"
+                style={{
+                    background: 'linear-gradient(135deg, #0047BA 0%, #0052CC 50%, #0284C7 100%)',
+                }}
+            >
+                <Building2
+                    size={135}
+                    color="rgba(255, 255, 255, 0.13)"
+                    className="absolute -right-4 -top-2 pointer-events-none"
+                />
+
+                <div className="relative z-10 flex items-center gap-3.5">
+                    <div className="w-[74px] h-[74px] rounded-full p-[3px] bg-white/30 shrink-0">
+                        <div className="w-full h-full rounded-full bg-white overflow-hidden flex items-center justify-center">
+                            {displayData.student_photo ? (
+                                <img
+                                    src={displayData.student_photo}
+                                    alt={displayData.student_name || 'Student'}
+                                    className="w-full h-full object-cover"
+                                />
+                            ) : (
+                                <User size={40} color="#0052CC" />
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                        <h1 className="text-[18px] font-bold text-white leading-tight tracking-[-0.2px] line-clamp-2">
+                            {displayData.student_name || user?.name || 'Student'}
+                        </h1>
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                            <span className="px-2 py-0.5 rounded-[10px] bg-white/20 text-white text-[10.5px] font-bold">
+                                Adm: {displayData.admission_number || user?.admission_number || '—'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-[10px] bg-white/20 text-white text-[10.5px] font-bold">
+                                Pin: {displayData.pin_no || displayData.pin_number || displayData.pin || getStudentData('PIN', '') || getStudentData('Pin Number', '') || 'Not Assigned'}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Overlapping Academic Floating Subcard */}
+            <div className="bg-white rounded-[16px] px-4 py-1 mx-2 -mt-5 mb-3.5 border border-[#E2E8F0] shadow-[0_3px_10px_rgba(15,23,42,0.06)] relative z-10">
+                <div className="flex items-center gap-2.5 py-2.5 border-b border-[#F1F5F9]">
+                    <Building2 size={17} color="#0052CC" className="shrink-0" />
+                    <span className="text-[12.5px] font-bold text-[#1E293B] truncate">
+                        {displayData.college || getStudentData('College')}
+                    </span>
+                </div>
+                <div className="flex items-center gap-2.5 py-2.5 border-b border-[#F1F5F9]">
+                    <GraduationCap size={17} color="#1E293B" className="shrink-0" />
+                    <span className="text-[12.5px] font-bold text-[#1E293B] truncate">
+                        {mobileCourseBranch}
+                    </span>
+                </div>
+                <div className="flex items-center gap-2.5 py-2.5">
+                    <Calendar size={17} color="#EA580C" className="shrink-0" />
+                    <span className="text-[12.5px] font-bold text-[#1E293B] truncate">
+                        Year {displayData.current_year || getStudentData('Year')} / Sem {displayData.current_semester || getStudentData('Semister')}
+                    </span>
+                </div>
+            </div>
+
+            {/* 2. ACTION BUTTONS ROW */}
+            <div className="grid grid-cols-3 gap-2 mb-3.5">
+                <button
+                    type="button"
+                    onClick={() => setShowVerifyProfile(true)}
+                    className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-[12px] text-white text-[12px] font-bold shadow-xs active:opacity-85 ${
+                        pendingRequest ? 'bg-[#D97706]' : 'bg-[#0047BA]'
+                    }`}
+                >
+                    {pendingRequest ? <Clock size={14} color="#FFFFFF" /> : <Edit3 size={14} color="#FFFFFF" />}
+                    <span className="truncate">{pendingRequest ? 'Pending' : 'Edit Profile'}</span>
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setShowChangePassModal(true)}
+                    className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-[12px] bg-[#1E293B] text-white text-[12px] font-bold shadow-xs active:opacity-85"
+                >
+                    <Lock size={14} color="#FFFFFF" />
+                    <span className="truncate">Password</span>
+                </button>
+                {isStudent && (
+                    <button
+                        type="button"
+                        onClick={() => setShowIdCardModal(true)}
+                        className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-[12px] bg-[#EA580C] text-white text-[12px] font-bold shadow-xs active:opacity-85"
+                    >
+                        <CreditCard size={14} color="#FFFFFF" />
+                        <span className="truncate">ID Card</span>
+                    </button>
+                )}
+            </div>
+
+            {/* Pending Request Banner */}
+            {pendingRequest && (
+                <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-[14px] p-3.5 mb-3.5">
+                    <div className="flex items-start gap-2.5">
+                        <div className="w-7 h-7 rounded-lg bg-[#D97706] flex items-center justify-center shrink-0">
+                            <Clock size={15} color="#FFFFFF" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <p className="text-[12.5px] font-bold text-[#92400E]">Profile Change Request Under Review</p>
+                            <p className="text-[11px] text-[#B45309] mt-0.5">
+                                Your requested changes are awaiting approval from the College Principal and Super Admin.
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setShowVerifyProfile(true)}
+                        className="mt-2.5 w-full py-2 rounded-lg bg-[#D97706] text-white text-[11.5px] font-bold flex items-center justify-center gap-1.5"
+                    >
+                        <Clock size={13} color="#FFFFFF" />
+                        <span>View Request</span>
+                    </button>
+                </div>
+            )}
+
+            {/* 3. SEGMENTED TABS PILL BAR: Personal | Contact | Academic */}
+            <div className="flex bg-[#F1F5F9] rounded-[12px] p-1 gap-1 mb-3.5 border border-[#E2E8F0]">
+                {[
+                    { key: 'personal', label: 'Personal' },
+                    { key: 'contact', label: 'Contact' },
+                    { key: 'academic', label: 'Academic' },
+                ].map((t) => (
+                    <button
+                        key={t.key}
+                        type="button"
+                        onClick={() => setMobileActiveTab(t.key)}
+                        className={`flex-1 py-2 rounded-[9px] text-[12.5px] font-bold transition-all ${
+                            mobileActiveTab === t.key ? 'bg-[#0047BA] text-white shadow-2xs' : 'text-[#64748B]'
+                        }`}
+                    >
+                        {t.label}
+                    </button>
+                ))}
+            </div>
+
+            {/* 4. DETAILS CARD WITH ICON ROWS */}
+            <div className="bg-white rounded-[18px] border border-[#E2E8F0] overflow-hidden shadow-2xs mb-4">
+                <div className="flex items-center gap-2.5 px-4 py-3 bg-[#F8FAFC] border-b border-[#E2E8F0]">
+                    <div className="w-7 h-7 rounded-[8px] bg-[#0047BA] flex items-center justify-center">
+                        {mobileActiveTab === 'personal' && <User size={15} color="#FFFFFF" />}
+                        {mobileActiveTab === 'contact' && <Phone size={15} color="#FFFFFF" />}
+                        {mobileActiveTab === 'academic' && <GraduationCap size={15} color="#FFFFFF" />}
+                    </div>
+                    <h2 className="text-[13.5px] font-bold text-[#0F172A]">
+                        {mobileActiveTab === 'personal' ? 'Personal Details' : mobileActiveTab === 'contact' ? 'Contact Details' : 'Academic Details'}
+                    </h2>
+                </div>
+
+                {mobileActiveTab === 'personal' && (
+                    <div>
+                        <MobileDetailRow icon={User} label="Father Name" value={displayData.father_name || getStudentData('Father Name')} />
+                        <MobileDetailRow icon={UserCheck} label="Gender" value={displayData.gender || getStudentData('Gender')} />
+                        <MobileDetailRow icon={Calendar} label="Date of Birth" value={formatDate(displayData.dob || getStudentData('DOB'))} />
+                        <MobileDetailRow icon={Users} label="Caste / Subcaste" value={displayData.caste || getStudentData('Caste')} />
+                        <MobileDetailRow icon={CreditCard} label="Aadhar Number" value={displayData.adhar_no || getStudentData('Adhar No')} isLast={!(displayData.mother_name || displayData.blood_group)} />
+                        {(displayData.mother_name || getStudentData('Mother Name', '') !== '') && (
+                            <MobileDetailRow icon={Heart} label="Mother Name" value={displayData.mother_name || getStudentData('Mother Name')} isLast={!displayData.blood_group} />
+                        )}
+                        {(displayData.blood_group || getStudentData('Blood Group', '') !== '') && (
+                            <MobileDetailRow icon={ShieldAlert} label="Blood Group" value={displayData.blood_group || getStudentData('Blood Group')} isLast />
+                        )}
+                    </div>
+                )}
+
+                {mobileActiveTab === 'contact' && (
+                    <div>
+                        <MobileDetailRow icon={Phone} label="Student Mobile" value={displayData.student_mobile || getStudentData('Student Mobile number')} />
+                        <MobileDetailRow icon={Mail} label="Student Email" value={displayData.student_email || displayData.email || getStudentData('Student Email')} />
+                        <MobileDetailRow icon={PhoneCall} label="Parent Mobile 1" value={displayData.parent_mobile1 || getStudentData('Parent Mobile Number 1')} />
+                        <MobileDetailRow icon={PhoneCall} label="Parent Mobile 2" value={displayData.parent_mobile2 || getStudentData('Parent Mobile Number 2')} />
+                        <MobileDetailRow icon={MapPin} label="Full Address" value={displayData.student_address || getStudentData('Student Address')} />
+                        <MobileDetailRow icon={Building2} label="City / Village" value={displayData.city_village || getStudentData('City')} />
+                        <MobileDetailRow icon={Compass} label="Mandal" value={displayData.mandal_name || getStudentData('Mandal')} />
+                        <MobileDetailRow icon={MapPin} label="District" value={displayData.district || getStudentData('District')} isLast />
+                    </div>
+                )}
+
+                {mobileActiveTab === 'academic' && (
+                    <div>
+                        <MobileDetailRow icon={FileText} label="Admission Number" value={displayData.admission_number || user?.admission_number} />
+                        <MobileDetailRow icon={CreditCard} label="PIN / Roll No" value={displayData.pin_no || displayData.pin_number || displayData.pin || getStudentData('PIN')} />
+                        <MobileDetailRow icon={Building2} label="College" value={displayData.college || getStudentData('College')} />
+                        <MobileDetailRow icon={GraduationCap} label="Course" value={displayData.course || getStudentData('Course')} />
+                        <MobileDetailRow icon={Book} label="Branch" value={displayData.branch || getStudentData('Branch')} />
+                        <MobileDetailRow icon={Calendar} label="Year & Semester" value={`Year ${displayData.current_year || getStudentData('Year')} / Sem ${displayData.current_semester || getStudentData('Semister')}`} />
+                        <MobileDetailRow icon={Clock} label="Section / Batch" value={displayData.section || getStudentData('Section') || displayData.batch || getStudentData('Batch')} />
+                        <MobileDetailRow icon={Award} label="Regulation" value={displayData.regulation || getStudentData('Regulation')} isLast />
+                    </div>
+                )}
+            </div>
+
+            {/* Bottom Logout Button */}
+            <button
+                type="button"
+                onClick={() => setShowLogoutModal(true)}
+                className="w-full py-3.5 rounded-[14px] bg-[#DC2626] text-white font-bold text-[13.5px] uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm active:opacity-85"
+            >
+                <LogOut size={18} color="#FFFFFF" />
+                <span>LOGOUT</span>
+            </button>
+        </div>
+
+        {/* Desktop View (Unchanged) */}
+        <div className="hidden md:flex space-y-4 sm:space-y-6 lg:space-y-8 flex-col p-1 sm:p-2 w-full max-w-full overflow-x-hidden scroll-smooth bg-[var(--background)]/80">
             {/* Header */}
             <div className="relative mb-1 shrink-0">
                 <div className="h-28 sm:h-36 lg:h-44 rounded-2xl sm:rounded-[2.5rem] bg-gradient-to-r from-[var(--primary)] via-[var(--primary)] to-[var(--primary)] shadow-xl overflow-hidden relative">
@@ -500,7 +737,7 @@ const Profile = () => {
                     <span>Logout</span>
                 </button>
             </div>
-
+        </div>
 
             {/* Digital ID Card Modal / Bottom Sheet (Visible only to students) */}
             {isStudent && showIdCardModal && (
@@ -700,7 +937,7 @@ const Profile = () => {
                 isOpen={showLogoutModal}
                 onClose={() => setShowLogoutModal(false)}
             />
-        </div>
+        </>
     );
 };
 

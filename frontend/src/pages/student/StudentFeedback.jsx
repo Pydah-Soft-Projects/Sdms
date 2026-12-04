@@ -26,6 +26,16 @@ import {
     RiLockLine,
     RiTimerLine,
 } from 'react-icons/ri';
+import {
+    Star,
+    CheckCircle2,
+    Clock,
+    Search,
+    X,
+    ArrowRight,
+    AlertCircle,
+    Lock
+} from 'lucide-react';
 import api from '../../config/api';
 import toast from 'react-hot-toast';
 import { SkeletonBox } from '../../components/SkeletonLoader';
@@ -824,7 +834,246 @@ const StudentFeedback = () => {
     };
 
     return (
-        <div className="max-w-7xl mx-auto space-y-3.5 sm:space-y-6 px-0 sm:px-4 py-1 sm:py-6 text-main">
+        <>
+            {/* =============================================================== */}
+            {/* MOBILE VIEW (SDMS-Mobile-App StudentFeedbackView Replica)       */}
+            {/* =============================================================== */}
+            <div className="md:hidden pb-24 space-y-4">
+                {/* 0. Top Hero Image Card */}
+                <div className="relative h-44 rounded-2xl overflow-hidden bg-[#0F172A] shadow-sm">
+                    <img
+                        src="/mobile-screen-dashbaord-pngs/feedback-banner.webp"
+                        alt="Faculty Evaluation"
+                        className="absolute inset-0 w-full h-full object-cover opacity-75"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0F172A]/95 via-[#0F172A]/55 to-transparent" />
+                    <div className="relative z-10 h-full flex flex-col justify-end p-4">
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 border border-white/20 w-fit mb-2">
+                            <Star className="w-3 h-3 text-[#FDE047] fill-[#FDE047]" />
+                            <span className="text-[10px] font-extrabold tracking-wider text-[#FEF9C3]">
+                                FACULTY EVALUATION
+                            </span>
+                        </div>
+                        <h2 className="text-[19px] font-extrabold text-white leading-tight line-clamp-2">
+                            {activePub?.title || 'Faculty Feedback'}
+                        </h2>
+                    </div>
+                </div>
+
+                {!publications.length ? (
+                    <div className="bg-white rounded-2xl border border-[#E2E8F0] p-7 text-center shadow-sm">
+                        <div className="w-14 h-14 rounded-2xl bg-[#ECFDF5] flex items-center justify-center mx-auto mb-3">
+                            <CheckCircle2 className="w-7 h-7 text-[#10B981]" />
+                        </div>
+                        <h3 className="text-[16px] font-bold text-[#0F172A]">No Active Feedback Surveys</h3>
+                        <p className="text-[12.5px] text-[#64748B] mt-1 leading-relaxed">
+                            There are currently no active faculty evaluation surveys published for your class or section.
+                        </p>
+                    </div>
+                ) : (
+                    <>
+                        {/* 1. Session Picker */}
+                        {publications.length > 1 && (
+                            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                                {publications.map((pub) => {
+                                    const isSelected = pub.id === (activePub?.id ?? selectedPubId);
+                                    return (
+                                        <button
+                                            key={pub.id}
+                                            type="button"
+                                            onClick={() => setSelectedPubId(pub.id)}
+                                            className={`px-3.5 py-1.5 rounded-full text-[12px] font-bold whitespace-nowrap border transition-all ${
+                                                isSelected
+                                                    ? 'bg-[#0047BA] border-[#0047BA] text-white'
+                                                    : 'bg-white border-[#E2E8F0] text-[#475569]'
+                                            }`}
+                                        >
+                                            {pub.title || 'Feedback Session'}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {/* 2. Active Session Progress Card */}
+                        {activePub && (
+                            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-sm space-y-3">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-1.5 text-[12px] text-[#64748B] font-semibold">
+                                        <Clock className="w-3.5 h-3.5 text-[#64748B]" />
+                                        <span>Closes {formatDate(activePub.endDate)}</span>
+                                    </div>
+                                    <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-extrabold tracking-wide">
+                                        {isPubScheduled(activePub) ? 'SCHEDULED' : 'ACTIVE'}
+                                    </span>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <div className="flex items-center justify-between text-[12px]">
+                                        <span className="font-bold text-[#0F172A]">Evaluation Progress</span>
+                                        <span className="font-bold text-[#0047BA]">
+                                            {completedCount} of {totalCount} Completed ({completionPercentage}%)
+                                        </span>
+                                    </div>
+                                    <div className="w-full h-2 rounded-full bg-[#E2E8F0] overflow-hidden">
+                                        <div
+                                            className="h-full rounded-full bg-[#0047BA] transition-all duration-300"
+                                            style={{ width: `${completionPercentage}%` }}
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* 3. Filter Tabs (All | Pending | Completed) */}
+                        <div className="bg-[#F1F5F9] p-1 rounded-xl grid grid-cols-3 gap-1">
+                            {[
+                                { id: 'all', label: `All (${totalCount})` },
+                                { id: 'pending', label: `Pending (${pendingCount})` },
+                                { id: 'completed', label: `Completed (${completedCount})` },
+                            ].map((tab) => (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => setActiveTab(tab.id)}
+                                    className={`py-2 px-2 rounded-lg text-[11.5px] font-bold transition-all ${
+                                        activeTab === tab.id
+                                            ? 'bg-white text-[#0047BA] shadow-xs'
+                                            : 'text-[#64748B]'
+                                    }`}
+                                >
+                                    {tab.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* 4. Search Bar */}
+                        <div className="bg-white rounded-xl border border-[#E2E8F0] px-3 py-2 flex items-center gap-2">
+                            <Search className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                            <input
+                                type="text"
+                                placeholder="Search subjects or faculty..."
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                className="flex-1 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] outline-none bg-transparent"
+                            />
+                            {searchQuery && (
+                                <button type="button" onClick={() => setSearchQuery('')} className="text-[#94A3B8]">
+                                    <X className="w-4 h-4" />
+                                </button>
+                            )}
+                        </div>
+
+                        {/* 5. Subject Cards List */}
+                        {filteredCards.length > 0 ? (
+                            <div className="space-y-3">
+                                {filteredCards.map(({ pub, subject }, idx) => {
+                                    const submitted = isSubmitted(pub, subject);
+                                    const scheduled = isPubScheduled(pub);
+                                    const countdown = scheduled && pub.startDate ? getCountdownParts(pub.startDate, currentTime) : null;
+                                    const countdownStr = countdown ? formatCountdownString(countdown) : '';
+                                    const initials = getInitials(subject.facultyName);
+                                    const formattedSubject = toTitleCase(subject.subjectName);
+                                    const formattedFaculty = toTitleCase(subject.facultyName);
+
+                                    return (
+                                        <div
+                                            key={`${pub.id}-${subject.subjectName}-${subject.facultyName || idx}`}
+                                            className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-3"
+                                        >
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    {subject.subjectCode && (
+                                                        <span className="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#0047BA] text-[10.5px] font-bold">
+                                                            {subject.subjectCode}
+                                                        </span>
+                                                    )}
+                                                    {subject.sectionName && (
+                                                        <span className="px-2 py-0.5 rounded-md bg-[#F1F5F9] text-[#475569] text-[10.5px] font-bold">
+                                                            Sec {subject.sectionName}
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                {submitted ? (
+                                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10.5px] font-bold">
+                                                        <CheckCircle2 className="w-3 h-3" />
+                                                        Completed
+                                                    </span>
+                                                ) : scheduled ? (
+                                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#0047BA] text-[10.5px] font-bold">
+                                                        <Clock className="w-3 h-3" />
+                                                        Scheduled
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] text-[10.5px] font-bold">
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-[#D97706]" />
+                                                        Pending
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <h3 className="text-[15px] font-bold text-[#0F172A] leading-snug">
+                                                {formattedSubject}
+                                            </h3>
+
+                                            <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
+                                                <div className="w-9 h-9 rounded-xl bg-[#0047BA] text-white font-bold text-[12px] flex items-center justify-center shrink-0">
+                                                    {initials}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <span className="text-[9.5px] font-extrabold text-[#64748B] tracking-wider block">
+                                                        FACULTY INSTRUCTOR
+                                                    </span>
+                                                    <p className="text-[12.5px] font-bold text-[#0F172A] truncate">
+                                                        {formattedFaculty || 'Department Faculty'}
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            {submitted ? (
+                                                <div className="w-full py-2.5 px-4 rounded-xl bg-[#DCFCE7] text-[#15803D] text-[12.5px] font-bold flex items-center justify-center gap-1.5">
+                                                    <CheckCircle2 className="w-4 h-4" />
+                                                    <span>Evaluation Completed</span>
+                                                </div>
+                                            ) : scheduled ? (
+                                                <div className="w-full py-2.5 px-4 rounded-xl bg-[#F1F5F9] text-[#64748B] text-[12px] font-bold flex items-center justify-center gap-1.5">
+                                                    <Lock className="w-3.5 h-3.5" />
+                                                    <span>Opens in {countdownStr || 'Scheduled Time'}</span>
+                                                </div>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleOpenForm(pub, subject)}
+                                                    className="w-full py-2.5 px-4 rounded-xl bg-[#0047BA] text-white text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.99]"
+                                                >
+                                                    <span>Give Feedback</span>
+                                                    <ArrowRight className="w-4 h-4" />
+                                                </button>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        ) : (
+                            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center">
+                                <AlertCircle className="w-7 h-7 text-[#94A3B8] mx-auto" />
+                                <p className="text-[14px] font-bold text-[#0F172A] mt-2">No Subjects Found</p>
+                                <p className="text-[12px] text-[#64748B] mt-1">
+                                    {searchQuery
+                                        ? `No courses matching "${searchQuery}".`
+                                        : `No subjects currently under "${activeTab}" status.`}
+                                </p>
+                            </div>
+                        )}
+                    </>
+                )}
+            </div>
+
+            {/* =============================================================== */}
+            {/* DESKTOP VIEW (Preserved 100% unchanged)                         */}
+            {/* =============================================================== */}
+            <div className="hidden md:block max-w-7xl mx-auto space-y-3.5 sm:space-y-6 px-0 sm:px-4 py-1 sm:py-6 text-main">
             {/* ── Top Header & Context Card ─────────────────────────────────── */}
             <div className="bg-surface rounded-xl sm:rounded-2xl border border-border p-3.5 sm:p-6 shadow-xs">
                 {/* Desktop/Tablet Header */}
@@ -1353,8 +1602,9 @@ const StudentFeedback = () => {
                     {filteredCards.map(({ pub, subject }, idx) => renderCourseCard(pub, subject, idx))}
                 </div>
             )}
+            </div>
 
-            {/* ── Evaluation Modal ── */}
+            {/* ── Evaluation Modal (SHARED) ── */}
             <AnimatePresence>
                 {modalPub && modalSubject && (
                     <div className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 z-50">
@@ -1481,7 +1731,7 @@ const StudentFeedback = () => {
                     </div>
                 )}
             </AnimatePresence>
-        </div>
+        </>
     );
 };
 

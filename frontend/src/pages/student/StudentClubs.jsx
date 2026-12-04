@@ -263,6 +263,70 @@ const StudentClubs = () => {
                             </div>
                         ) : (
                             <>
+                                {/* MOBILE CLUBS LIST VIEW (SDMS-Mobile-App Replica) */}
+                                <div className="md:hidden pb-24 space-y-3.5">
+                                    {displayClubs.length === 0 ? (
+                                        <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center">
+                                            <Users className="w-8 h-8 text-[#94A3B8] mx-auto" />
+                                            <h3 className="text-[15px] font-bold text-[#0F172A] mt-2">No Clubs Found</h3>
+                                            <p className="text-[12px] text-[#64748B] mt-1">
+                                                {listSegment === 'joined' ? 'Switch to Discover to browse and join.' : 'No registered campus clubs available at this time.'}
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        displayClubs.map((club) => (
+                                            <div
+                                                key={club.id}
+                                                onClick={() => handleViewClub(club)}
+                                                className="bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden shadow-xs cursor-pointer active:scale-[0.99] transition-transform"
+                                            >
+                                                <div className="h-36 bg-[#F8FAFC] flex items-center justify-center overflow-hidden border-b border-[#E2E8F0]">
+                                                    <img
+                                                        src={club.image_url || '/mobile-screen-dashbaord-pngs/campo-logo.png'}
+                                                        alt={club.name}
+                                                        className="w-full h-full object-contain p-2"
+                                                    />
+                                                </div>
+                                                <div className="p-4 space-y-2.5">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <h3 className="text-[15px] font-bold text-[#0F172A] truncate flex-1">{club.name}</h3>
+                                                        <span
+                                                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                                                                club.userStatus === 'approved'
+                                                                    ? 'bg-[#DCFCE7] text-[#15803D]'
+                                                                    : club.userStatus === 'pending'
+                                                                    ? 'bg-[#FEF3C7] text-[#B45309]'
+                                                                    : 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                                            }`}
+                                                        >
+                                                            {club.userStatus === 'approved'
+                                                                ? 'ACTIVE MEMBER'
+                                                                : club.userStatus === 'pending'
+                                                                ? 'PENDING APPROVAL'
+                                                                : 'OPEN TO JOIN'}
+                                                        </span>
+                                                    </div>
+                                                    <p className="text-[12.5px] text-[#64748B] line-clamp-2">
+                                                        {club.description || 'Active campus student association.'}
+                                                    </p>
+                                                    <div className="flex items-center justify-between text-[12px] text-[#64748B]">
+                                                        <span>Members: {club.memberCount || club.member_count || 0}</span>
+                                                        <span className="font-bold text-[#0F172A]">
+                                                            {Number(club.membership_fee) > 0 ? `₹${club.membership_fee}` : 'Free'}
+                                                        </span>
+                                                    </div>
+                                                    <div className="pt-2 border-t border-[#F1F5F9] flex items-center justify-between text-[12.5px] font-bold text-[#1D4ED8]">
+                                                        <span>{club.userStatus === 'approved' ? 'View Club & Portal' : 'View Club Details'}</span>
+                                                        <ChevronRight className="w-4 h-4" />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+
+                                {/* DESKTOP CLUBS LIST VIEW (Preserved 100% unchanged) */}
+                                <div className="hidden md:block">
                                 {displayClubs.length === 0 ? (
                                     <div className="bg-surface rounded-2xl border-2 border-dashed border-border p-8 sm:p-12 text-center">
                                         <Users size={36} className="mx-auto text-muted-text mb-3 sm:w-12 sm:h-12 sm:mb-4" />
@@ -340,6 +404,7 @@ const StudentClubs = () => {
                                         ))}
                                     </div>
                                 )}
+                                </div>
                             </>
                         )}
                     </>

@@ -15,6 +15,13 @@ import {
     Award,
     ChevronLeft,
     ChevronRight,
+    BarChart3,
+    BarChart2 as ChartColumn,
+    CalendarDays,
+    X,
+    AlertTriangle,
+    CheckCircle2,
+    User,
 } from 'lucide-react';
 import {
     ResponsiveContainer,
@@ -992,6 +999,15 @@ const Attendance = ({ apiPath = '/attendance/student', logParentView = false }) 
     const [historyData, setHistoryData] = useState(null);
     const [activeTab, setActiveTab] = useState('daily');
 
+    // Mobile-app (SDMS-Mobile-App) states
+    const [mobileModeTab, setMobileModeTab] = useState('daywise');
+    const [mobileRangeTab, setMobileRangeTab] = useState('semester');
+    const [mobileMonthDate, setMobileMonthDate] = useState(() => new Date());
+    const [mobileInsightsOpen, setMobileInsightsOpen] = useState(false);
+    const [mobileLogFilter, setMobileLogFilter] = useState('all');
+    const [mobileSelectedDayModal, setMobileSelectedDayModal] = useState(null);
+    const [mobilePeriodModal, setMobilePeriodModal] = useState(null);
+
     useEffect(() => {
         if (logParentView) {
             api.post('/parent/view-log', { page: 'attendance' }).catch(() => {});
@@ -1074,6 +1090,225 @@ const Attendance = ({ apiPath = '/attendance/student', logParentView = false }) 
         return { startDate: startKey, endDate: endKey, totals, series, holidays: series.filter(s => s.isHoliday) };
     }, [semesterSeries, attendanceStartDate]);
 
+    // Sync initial mobile calendar view with latest record
+    useEffect(() => {
+        if (!historyData) return;
+        const dates = [
+            ...(historyData.semester?.series || []),
+            ...(historyData.monthly?.series || []),
+            ...(historyData.weekly?.series || []),
+            ...(historyData.periodWise?.records || []),
+            ...(historyData.daily?.records || []),
+        ]
+            .map((r) => r?.date?.split('T')[0])
+            .filter(Boolean)
+            .sort();
+        if (dates.length > 0) {
+            const [y, m] = dates[dates.length - 1].split('-').map(Number);
+            if (y && m) setMobileMonthDate(new Date(y, m - 1, 1));
+        }
+    }, [historyData]);
+
+    const mobileTotals = useMemo(() => {
+        if (!historyData) return { percentage: 0, present: 0, absent: 0, pending: 0, workingDays: 0 };
+        if (mobileModeTab === 'periodwise') {
+            const pw = historyData.periodWise;
+            const raw =
+                mobileRangeTab === 'weekly'
+                    ? pw?.weekly?.totals
+                    : mobileRangeTab === 'monthly'
+                    ? pw?.monthly?.totals
+                    : pw?.semester?.totals;
+            const present = Number(raw?.present ?? 0);
+            const absent = Number(raw?.absent ?? 0);
+            const pending = Number(raw?.pending ?? 0);
+            const workingDays = Number(raw?.workingDays ?? present + absent);
+            const rawPct = raw?.percentage;
+            const pct =
+                rawPct !== undefined && rawPct !== null && !isNaN(Number(rawPct))
+                    ? Number(rawPct)
+                    : workingDays > 0
+                    ? (present / workingDays) * 100
+                    : 0;
+            return { percentage: Number.isFinite(pct) ? pct : 0, present, absent, pending, workingDays };
+        }
+        let raw = null;
+        if (mobileRangeTab === 'weekly') raw = historyData.weekly?.totals || derivedWeekly.totals;
+        else if (mobileRangeTab === 'monthly') raw = historyData.monthly?.totals || derivedMonthly.totals;
+        else {
+            const semT = historyData.semester?.totals;
+            if (semT) raw = semT;
+            else {
+                let p = 0, a = 0, u = 0;
+                (semesterSeries || []).forEach((e) => {
+                    if (!e.isHoliday) {
+                        if (e.status === 'present') p++;
+                        else if (e.status === 'absent') a++;
+                        else u++;
+                    }
+                });
+                raw = { present: p, absent: a, unmarked: u, workingDays: p + a };
+            }
+        }
+        const present = Number(raw?.present ?? 0);
+        const absent = Number(raw?.absent ?? 0);
+        const pending = Number(raw?.pending ?? raw?.unmarked ?? 0);
+        const workingDays = Number(raw?.workingDays ?? present + absent);
+        const rawPct = raw?.percentage ?? raw?.rate;
+        const pct =
+            rawPct !== undefined && rawPct !== null && !isNaN(Number(rawPct))
+                ? Number(rawPct)
+                : workingDays > 0
+                ? (present / workingDays) * 100
+                : 0;
+        return { percentage: Number.isFinite(pct) ? pct : 0, present, absent, pending, workingDays };
+    }, [historyData, mobileModeTab, mobileRangeTab, derivedWeekly, derivedMonthly, semesterSeries]);
+
+    const mobileDaywiseMap = useMemo(() => {
+        const map = new Map();
+        const allSeries = [
+            ...(historyData?.semester?.series || []),
+            ...(historyData?.monthly?.series || []),
+            ...(historyData?.weekly?.series || []),
+        ];
+        for (const item of allSeries) {
+            if (!item?.date) continue;
+            const dateKey = String(item.date).split('T')[0];
+            const stLower = String(item.status || '').toLowerCase();
+            const holidayReason = item.holidayReason || item.holiday?.title || item.holiday?.localName || item.holiday?.name;
+            if (item.isHoliday || stLower === 'holiday') map.set(dateKey, { status: 'Holiday', reason: holidayReason });
+            else if (stLower === 'present') map.set(dateKey, { status: 'Present' });
+            else if (stLower === 'absent') map.set(dateKey, { status: 'Absent' });
+            else if (stLower === 'pending') map.set(dateKey, { status: 'Pending' });
+        }
+        return map;
+    }, [historyData]);
+
+    const mobilePeriodwiseMap = useMemo(() => {
+        const map = new Map();
+        const allSeries = [
+            ...(historyData?.semester?.series || []),
+            ...(historyData?.monthly?.series || []),
+            ...(historyData?.weekly?.series || []),
+        ];
+        for (const item of allSeries) {
+            if (!item?.date) continue;
+            const dateKey = String(item.date).split('T')[0];
+            const stLower = String(item.status || '').toLowerCase();
+            if (item.isHoliday || stLower === 'holiday') {
+                const reason = item.holidayReason || item.holiday?.title || item.holiday?.localName || item.holiday?.name;
+                map.set(dateKey, { status: 'Holiday', reason });
+            }
+        }
+        const periodRecords = historyData?.periodWise?.records || [];
+        if (periodRecords.length > 0) {
+            for (const rec of periodRecords) {
+                if (!rec?.date) continue;
+                const dateKey = String(rec.date).split('T')[0];
+                const status = rec.absentCount > 0 ? 'Absent' : rec.presentCount >= 7 ? 'Present' : rec.dayStatus === 'holiday' ? 'Holiday' : 'Pending';
+                map.set(dateKey, { status, reason: rec.holidayReason || undefined, record: rec });
+            }
+        } else if (historyData?.daily?.records?.length) {
+            for (const rec of historyData.daily.records) {
+                if (!rec?.date) continue;
+                const sessions = Array.isArray(rec.sessions) ? rec.sessions : [];
+                if (sessions.length === 1 && sessions[0]?.subjectCode === 'DAILY') continue;
+                const dateKey = String(rec.date).split('T')[0];
+                const absentCount = Number(rec.absent || 0);
+                const presentCount = Number(rec.present || 0);
+                const hours = sessions.map((s, idx) => ({
+                    id: s.id || `${dateKey}_${idx}`,
+                    periodNumber: idx + 1,
+                    slotLabel: s.slotLabel || `H${idx + 1}`,
+                    subjectCode: s.subjectCode || '-',
+                    subjectName: s.subjectName || 'Class Session',
+                    facultyName: s.facultyName || null,
+                    startTime: s.startTime || null,
+                    endTime: s.endTime || null,
+                    status: s.status === 'present' ? 'present' : s.status === 'absent' ? 'absent' : 'pending',
+                }));
+                while (hours.length < 7) {
+                    const nextNum = hours.length + 1;
+                    hours.push({
+                        id: `placeholder_${dateKey}_${nextNum}`,
+                        periodNumber: nextNum,
+                        slotLabel: `H${nextNum}`,
+                        subjectCode: '—',
+                        subjectName: 'Period Not Posted',
+                        facultyName: null,
+                        startTime: null,
+                        endTime: null,
+                        status: 'pending',
+                    });
+                }
+                const pendingCount = hours.filter((h) => h.status === 'pending').length;
+                const status = absentCount > 0 ? 'Absent' : presentCount >= 7 ? 'Present' : 'Pending';
+                map.set(dateKey, {
+                    status,
+                    record: { date: dateKey, dayStatus: status.toLowerCase(), totalHours: hours.length, presentCount, absentCount, pendingCount, hours },
+                });
+            }
+        }
+        return map;
+    }, [historyData]);
+
+    const mobileActiveMap = mobileModeTab === 'periodwise' ? mobilePeriodwiseMap : mobileDaywiseMap;
+
+    const mobileFullActivityLog = useMemo(() => {
+        const list = [];
+        mobileActiveMap.forEach((val, dateKey) => {
+            list.push({ date: dateKey, status: val.status, reason: val.reason, record: val.record });
+        });
+        return list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }, [mobileActiveMap]);
+
+    const mobileFilteredLog = useMemo(() => {
+        if (mobileLogFilter === 'all') return mobileFullActivityLog;
+        return mobileFullActivityLog.filter((item) => item.status.toLowerCase() === mobileLogFilter);
+    }, [mobileFullActivityLog, mobileLogFilter]);
+
+    const mobileCalendarGrid = useMemo(() => {
+        const year = mobileMonthDate.getFullYear();
+        const month = mobileMonthDate.getMonth();
+        const firstDayIndex = new Date(year, month, 1).getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const grid = [];
+        for (let i = 0; i < firstDayIndex; i++) grid.push({ day: null });
+        for (let d = 1; d <= daysInMonth; d++) {
+            const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            const isSunday = new Date(year, month, d).getDay() === 0;
+            const rec = mobileActiveMap.get(dateKey);
+            const status = rec ? rec.status : isSunday ? 'Holiday' : 'Normal';
+            grid.push({ day: d, dateKey, status, isSunday });
+        }
+        return grid;
+    }, [mobileMonthDate, mobileActiveMap]);
+
+    const mobileMonthYearTitle = mobileMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const mobileIsEligible = (mobileTotals.percentage || 0) >= 75;
+
+    const handleMobileDayClick = (item) => {
+        if (!item.day || !item.dateKey) return;
+        if (mobileModeTab === 'periodwise') {
+            const entry = mobilePeriodwiseMap.get(item.dateKey);
+            setMobilePeriodModal({
+                dateKey: item.dateKey,
+                record: entry?.record || null,
+                isHoliday: Boolean(entry?.status === 'Holiday' || (!entry?.record && item.isSunday)),
+                holidayReason: entry?.reason || (item.isSunday ? 'Sunday Holiday' : null),
+            });
+            return;
+        }
+        const rec = mobileDaywiseMap.get(item.dateKey);
+        if (rec || item.isSunday) {
+            setMobileSelectedDayModal({
+                dateKey: item.dateKey,
+                status: rec?.status || 'Holiday',
+                reason: rec?.reason || (item.isSunday ? 'Sunday Holiday' : null),
+            });
+        }
+    };
+
     if (loading) return <LoadingSkeleton />;
 
     if (!historyData) {
@@ -1087,7 +1322,431 @@ const Attendance = ({ apiPath = '/attendance/student', logParentView = false }) 
     }
 
     return (
-        <div className="space-y-4 sm:space-y-6 animate-fade-in w-full max-w-[1920px] mx-auto px-3 sm:px-4 md:px-6 pb-20 sm:pb-12">
+        <>
+        {/* Mobile View: Exact SDMS-Mobile-App Attendance Replica */}
+        <div className="md:hidden -mx-2 sm:-mx-4 bg-[#F8FAFC] min-h-full">
+            {/* Primary Mode Tabs: Day-wise | Period-wise */}
+            <div className="bg-white px-4 pt-2.5 pb-0.5 max-w-[720px] mx-auto">
+                <div className="flex bg-[#F1F5F9] rounded-[14px] p-1 gap-1 border border-[#E2E8F0]">
+                    {[
+                        { key: 'daywise', label: 'Day-wise' },
+                        { key: 'periodwise', label: 'Period-wise' },
+                    ].map((m) => (
+                        <button
+                            key={m.key}
+                            type="button"
+                            onClick={() => {
+                                setMobileModeTab(m.key);
+                                setMobileLogFilter('all');
+                            }}
+                            className={`flex-1 py-2.5 rounded-[10px] text-[13.5px] transition-all ${
+                                mobileModeTab === m.key
+                                    ? 'bg-white text-[#0047BA] font-bold shadow-2xs'
+                                    : 'text-[#64748B] font-semibold'
+                            }`}
+                        >
+                            {m.label}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            {/* Range Filter Pills: Semester | This Month | This Week */}
+            <div className="flex bg-white px-4 py-2.5 gap-2 border-b border-[#F1F5F9] max-w-[720px] mx-auto">
+                {[
+                    { key: 'semester', label: 'Semester' },
+                    { key: 'monthly', label: 'This Month' },
+                    { key: 'weekly', label: 'This Week' },
+                ].map((r) => (
+                    <button
+                        key={r.key}
+                        type="button"
+                        onClick={() => {
+                            setMobileRangeTab(r.key);
+                            if (r.key === 'monthly' || r.key === 'weekly') {
+                                const now = new Date();
+                                setMobileMonthDate(new Date(now.getFullYear(), now.getMonth(), 1));
+                            }
+                        }}
+                        className={`flex-1 py-2.5 rounded-[12px] text-[13px] font-bold transition-all ${
+                            mobileRangeTab === r.key
+                                ? 'bg-[#0047BA] text-white shadow-[0_2px_4px_rgba(0,71,186,0.2)]'
+                                : 'bg-[#EFF6FF] text-[#475569]'
+                        }`}
+                    >
+                        {r.label}
+                    </button>
+                ))}
+            </div>
+
+            <div className="p-[14px] max-w-[720px] mx-auto pb-8">
+                {/* 4 Metric Stats Row */}
+                <div className="grid grid-cols-4 gap-2 mb-[14px]">
+                    <div className="rounded-[16px] py-3 px-1.5 flex flex-col items-center justify-center border border-[#DBEAFE] bg-[#EFF6FF] min-h-[82px] shadow-2xs">
+                        <span className="text-[18px] font-bold text-[#0A2540] tracking-[-0.3px]">
+                            {(mobileTotals.percentage ?? 0).toFixed(1)}%
+                        </span>
+                        <div className="flex items-center gap-1 mt-1">
+                            <span className="text-[11px] font-bold text-[#0052CC]">
+                                {mobileRangeTab === 'semester' ? 'Semester' : mobileRangeTab === 'monthly' ? 'Month' : 'Week'}
+                            </span>
+                            <BarChart3 size={13} color="#0052CC" />
+                        </div>
+                    </div>
+
+                    {mobileModeTab === 'periodwise' ? (
+                        <>
+                            <div className="rounded-[16px] py-3 px-1.5 flex flex-col items-center justify-center border border-[#DCFCE7] bg-[#F0FDF4] min-h-[82px] shadow-2xs">
+                                <span className="text-[20px] font-bold text-[#16A34A]">{mobileTotals.present}</span>
+                                <span className="text-[11.5px] font-bold text-[#15803D] mt-[3px]">Present</span>
+                            </div>
+                            <div className="rounded-[16px] py-3 px-1.5 flex flex-col items-center justify-center border border-[#FEE2E2] bg-[#FEF2F2] min-h-[82px] shadow-2xs">
+                                <span className="text-[20px] font-bold text-[#DC2626]">{mobileTotals.absent}</span>
+                                <span className="text-[11.5px] font-bold text-[#B91C1C] mt-[3px]">Absent</span>
+                            </div>
+                            <div className="rounded-[16px] py-3 px-1.5 flex flex-col items-center justify-center border border-[#FFEDD5] bg-[#FFF7ED] min-h-[82px] shadow-2xs">
+                                <span className="text-[20px] font-bold text-[#EA580C]">{mobileTotals.pending ?? 0}</span>
+                                <span className="text-[11.5px] font-bold text-[#C2410C] mt-[3px]">Pending</span>
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <div className="rounded-[16px] py-3 px-1.5 flex flex-col items-center justify-center border border-[#E2E8F0] bg-[#F8FAFC] min-h-[82px] shadow-2xs">
+                                <span className="text-[20px] font-bold text-[#0F172A]">{mobileTotals.workingDays}</span>
+                                <span className="text-[11.5px] font-bold text-[#475569] mt-[3px]">Working</span>
+                            </div>
+                            <div className="rounded-[16px] py-3 px-1.5 flex flex-col items-center justify-center border border-[#DCFCE7] bg-[#F0FDF4] min-h-[82px] shadow-2xs">
+                                <span className="text-[20px] font-bold text-[#16A34A]">{mobileTotals.present}</span>
+                                <span className="text-[11.5px] font-bold text-[#15803D] mt-[3px]">Present</span>
+                            </div>
+                            <div className="rounded-[16px] py-3 px-1.5 flex flex-col items-center justify-center border border-[#FEE2E2] bg-[#FEF2F2] min-h-[82px] shadow-2xs">
+                                <span className="text-[20px] font-bold text-[#DC2626]">{mobileTotals.absent}</span>
+                                <span className="text-[11.5px] font-bold text-[#B91C1C] mt-[3px]">Absent</span>
+                            </div>
+                        </>
+                    )}
+                </div>
+
+                {/* Interactive Monthly Calendar Card */}
+                <div className="bg-white rounded-[22px] px-4 py-[18px] mb-[14px] border border-[#E2E8F0] shadow-[0_3px_8px_rgba(15,23,42,0.05)]">
+                    <div className="flex items-center justify-between mb-[18px] px-2">
+                        <button
+                            type="button"
+                            onClick={() => setMobileMonthDate((p) => new Date(p.getFullYear(), p.getMonth() - 1, 1))}
+                            className="p-1.5 rounded-[12px] bg-[#F8FAFC] active:opacity-70"
+                        >
+                            <ChevronLeft size={22} color="#0F172A" />
+                        </button>
+                        <div className="text-center">
+                            <h3 className="text-[18px] font-bold text-[#0F172A] tracking-[-0.2px]">{mobileMonthYearTitle}</h3>
+                            {mobileModeTab === 'periodwise' && (
+                                <p className="text-[11px] font-semibold text-[#64748B] mt-0.5">Tap any date for 7-hr details</p>
+                            )}
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setMobileMonthDate((p) => new Date(p.getFullYear(), p.getMonth() + 1, 1))}
+                            className="p-1.5 rounded-[12px] bg-[#F8FAFC] active:opacity-70"
+                        >
+                            <ChevronRight size={22} color="#0F172A" />
+                        </button>
+                    </div>
+
+                    <div className="grid grid-cols-7 mb-3 pb-2 border-b border-[#F1F5F9]">
+                        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                            <div key={d} className="text-center text-[12.5px] font-bold text-[#64748B]">{d}</div>
+                        ))}
+                    </div>
+
+                    <div className="grid grid-cols-7">
+                        {mobileCalendarGrid.map((item, idx) => {
+                            if (!item.day) return <div key={`blank_${idx}`} className="py-[4.5px]" />;
+                            const circleClass =
+                                item.status === 'Present'
+                                    ? 'bg-[#DCFCE7] text-[#15803D]'
+                                    : item.status === 'Absent'
+                                    ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                                    : item.status === 'Pending'
+                                    ? 'bg-[#FFEDD5] text-[#C2410C]'
+                                    : item.status === 'Holiday'
+                                    ? 'bg-[#FEF3C7] text-[#B45309]'
+                                    : 'text-[#0F172A]';
+                            return (
+                                <button
+                                    key={`${mobileModeTab}_${item.dateKey}`}
+                                    type="button"
+                                    onClick={() => handleMobileDayClick(item)}
+                                    className="flex items-center justify-center py-[4.5px] cursor-pointer active:opacity-75"
+                                >
+                                    <span className={`w-9 h-9 rounded-full flex items-center justify-center text-[14px] font-bold ${circleClass}`}>
+                                        {item.day}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                {/* Attendance Insights Card */}
+                <button
+                    type="button"
+                    onClick={() => setMobileInsightsOpen(true)}
+                    className="w-full flex items-center justify-between bg-white rounded-[18px] p-4 border border-[#E2E8F0] shadow-xs mb-[14px] text-left cursor-pointer active:opacity-85"
+                >
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-[12px] bg-[#EFF6FF] flex items-center justify-center shrink-0">
+                            <ChartColumn size={20} color="#0047BA" />
+                        </div>
+                        <div>
+                            <p className="text-[14px] font-bold text-[#0F172A]">
+                                {mobileModeTab === 'periodwise' ? 'Period-wise Insights' : 'Attendance Insights'}
+                            </p>
+                            <p className="text-[12px] font-semibold text-[#0047BA] mt-0.5">
+                                View detailed report &gt;
+                            </p>
+                        </div>
+                    </div>
+                    <div className="w-8 h-8 rounded-full bg-[#EFF6FF] flex items-center justify-center shrink-0">
+                        <ChevronRight size={17} color="#0047BA" />
+                    </div>
+                </button>
+
+                {/* Status Legend Row */}
+                <div className="flex items-center justify-around bg-white rounded-[16px] py-3 px-2 border border-[#E2E8F0]">
+                    {[
+                        { label: 'Present', color: '#22C55E' },
+                        { label: 'Absent', color: '#EF4444' },
+                        { label: 'Pending', color: '#F97316' },
+                        { label: 'Holiday', color: '#F59E0B' },
+                    ].map((leg) => (
+                        <div key={leg.label} className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: leg.color }} />
+                            <span className="text-[11.5px] font-semibold text-[#475569]">{leg.label}</span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            {/* Day-wise Tap Detail Modal */}
+            {mobileSelectedDayModal && (
+                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-5" onClick={() => setMobileSelectedDayModal(null)}>
+                    <div className="bg-white rounded-2xl w-full max-w-sm p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between mb-3">
+                            <h3 className="text-[15px] font-bold text-[#0F172A]">
+                                {new Date(mobileSelectedDayModal.dateKey).toLocaleDateString('en-IN', {
+                                    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+                                })}
+                            </h3>
+                            <button type="button" onClick={() => setMobileSelectedDayModal(null)} className="p-1.5 rounded-full bg-[#F1F5F9]">
+                                <X size={16} color="#64748B" />
+                            </button>
+                        </div>
+                        <p className="text-[13px] font-semibold text-[#334155]">
+                            Status: <span className="font-bold text-[#0047BA]">{mobileSelectedDayModal.status}</span>
+                        </p>
+                        {mobileSelectedDayModal.reason && (
+                            <p className="text-[12.5px] text-[#64748B] mt-1.5">Reason: {mobileSelectedDayModal.reason}</p>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* 7-Hour Period Detail Modal */}
+            {mobilePeriodModal && (
+                <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setMobilePeriodModal(null)}>
+                    <div className="bg-white rounded-t-3xl sm:rounded-2xl w-full max-w-md max-h-[85vh] flex flex-col p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between pb-3 border-b border-[#F1F5F9] mb-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] flex items-center justify-center shrink-0">
+                                    <CalendarDays size={19} color="#0047BA" />
+                                </div>
+                                <div className="min-w-0">
+                                    <h3 className="text-[14px] font-bold text-[#0F172A] truncate">
+                                        {new Date(mobilePeriodModal.dateKey).toLocaleDateString('en-IN', {
+                                            weekday: 'long', day: 'numeric', month: 'short', year: 'numeric',
+                                        })}
+                                    </h3>
+                                    <p className="text-[11px] text-[#64748B]">7-Hour Period-wise Breakdown</p>
+                                </div>
+                            </div>
+                            <button type="button" onClick={() => setMobilePeriodModal(null)} className="p-1.5 rounded-full bg-[#F1F5F9]">
+                                <X size={18} color="#64748B" />
+                            </button>
+                        </div>
+
+                        <div className="overflow-y-auto flex-1 space-y-2.5 pr-1">
+                            {mobilePeriodModal.record ? (
+                                <>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        <div className="rounded-xl p-2 text-center bg-[#F0FDF4] border border-[#DCFCE7]">
+                                            <div className="text-[16px] font-bold text-[#16A34A]">{mobilePeriodModal.record.presentCount}</div>
+                                            <div className="text-[10px] font-bold text-[#15803D]">Present Hrs</div>
+                                        </div>
+                                        <div className="rounded-xl p-2 text-center bg-[#FEF2F2] border border-[#FEE2E2]">
+                                            <div className="text-[16px] font-bold text-[#DC2626]">{mobilePeriodModal.record.absentCount}</div>
+                                            <div className="text-[10px] font-bold text-[#B91C1C]">Absent Hrs</div>
+                                        </div>
+                                        <div className="rounded-xl p-2 text-center bg-[#FFF7ED] border border-[#FFEDD5]">
+                                            <div className="text-[16px] font-bold text-[#EA580C]">{mobilePeriodModal.record.pendingCount}</div>
+                                            <div className="text-[10px] font-bold text-[#C2410C]">Pending Hrs</div>
+                                        </div>
+                                    </div>
+                                    {mobilePeriodModal.record.hours.map((hr, hIdx) => {
+                                        const isP = hr.status === 'present';
+                                        const isA = hr.status === 'absent';
+                                        return (
+                                            <div key={hr.id || hIdx} className="flex items-start gap-3 p-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]">
+                                                <div className={`px-2 py-1 rounded-lg text-[11px] font-bold ${isP ? 'bg-[#DCFCE7] text-[#15803D]' : isA ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'bg-[#FFEDD5] text-[#C2410C]'}`}>
+                                                    H{hr.periodNumber || hIdx + 1}
+                                                </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <p className="text-[12.5px] font-bold text-[#0F172A] truncate">{hr.subjectName || 'Class Session'}</p>
+                                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isP ? 'bg-[#DCFCE7] text-[#15803D]' : isA ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'bg-[#FFEDD5] text-[#C2410C]'}`}>
+                                                            {isP ? 'Present' : isA ? 'Absent' : 'Pending'}
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex flex-wrap gap-2 mt-1 text-[10.5px] text-[#64748B]">
+                                                        {hr.subjectCode && hr.subjectCode !== '—' && <span>{hr.subjectCode}</span>}
+                                                        {hr.facultyName && <span>• {hr.facultyName}</span>}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </>
+                            ) : (
+                                <div className="py-8 text-center">
+                                    <CalendarDays size={34} color="#94A3B8" className="mx-auto mb-2" />
+                                    <p className="text-[14px] font-bold text-[#0F172A]">
+                                        {mobilePeriodModal.isHoliday ? mobilePeriodModal.holidayReason || 'Holiday' : 'No Period-wise Classes Found'}
+                                    </p>
+                                    <p className="text-[12px] text-[#64748B] mt-1">
+                                        {mobilePeriodModal.isHoliday
+                                            ? 'No regular academic classes were scheduled on this holiday.'
+                                            : 'No period-wise schedule or attendance was posted from Academics for this date.'}
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Attendance Insights Modal */}
+            {mobileInsightsOpen && (
+                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setMobileInsightsOpen(false)}>
+                    <div className="bg-white rounded-2xl w-full max-w-md max-h-[85vh] flex flex-col p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between pb-3 border-b border-[#F1F5F9] mb-3">
+                            <div className="flex items-center gap-2.5">
+                                <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] flex items-center justify-center">
+                                    <ChartColumn size={19} color="#0047BA" />
+                                </div>
+                                <div>
+                                    <h3 className="text-[15px] font-bold text-[#0F172A]">
+                                        {mobileModeTab === 'periodwise' ? 'Period-wise Analysis' : 'Attendance Analysis'}
+                                    </h3>
+                                    <p className="text-[11px] text-[#64748B]">Academic Eligibility &amp; Logs</p>
+                                </div>
+                            </div>
+                            <button type="button" onClick={() => setMobileInsightsOpen(false)} className="p-1.5 rounded-full bg-[#F1F5F9]">
+                                <X size={18} color="#64748B" />
+                            </button>
+                        </div>
+
+                        <div className="overflow-y-auto flex-1 space-y-3 pr-1">
+                            <div className={`rounded-xl p-3 border flex items-start gap-2.5 ${mobileIsEligible ? 'bg-[#F0FDF4] border-[#BBF7D0]' : 'bg-[#FEF2F2] border-[#FECACA]'}`}>
+                                {mobileIsEligible ? <CheckCircle2 size={18} color="#15803D" className="shrink-0 mt-0.5" /> : <AlertTriangle size={18} color="#B91C1C" className="shrink-0 mt-0.5" />}
+                                <div>
+                                    <p className={`text-[13px] font-bold ${mobileIsEligible ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+                                        {mobileIsEligible ? 'Examination Eligible (≥ 75%)' : 'Shortage of Attendance (< 75%)'}
+                                    </p>
+                                    <p className="text-[11.5px] text-[#475569] mt-0.5">
+                                        {mobileIsEligible
+                                            ? `Your overall attendance of ${(mobileTotals.percentage || 0).toFixed(1)}% satisfies college examination guidelines.`
+                                            : `Your attendance is ${(mobileTotals.percentage || 0).toFixed(1)}%. Regular attendance in upcoming sessions is advised.`}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-4 gap-2">
+                                <div className="rounded-xl p-2 text-center bg-[#F8FAFC] border border-[#E2E8F0]">
+                                    <p className="text-[10px] font-bold text-[#64748B]">Finalized</p>
+                                    <p className="text-[15px] font-bold text-[#0F172A]">{mobileTotals.workingDays}</p>
+                                </div>
+                                <div className="rounded-xl p-2 text-center bg-[#F8FAFC] border border-[#E2E8F0]">
+                                    <p className="text-[10px] font-bold text-[#64748B]">Present</p>
+                                    <p className="text-[15px] font-bold text-[#16A34A]">{mobileTotals.present}</p>
+                                </div>
+                                <div className="rounded-xl p-2 text-center bg-[#F8FAFC] border border-[#E2E8F0]">
+                                    <p className="text-[10px] font-bold text-[#64748B]">Absent</p>
+                                    <p className="text-[15px] font-bold text-[#DC2626]">{mobileTotals.absent}</p>
+                                </div>
+                                <div className="rounded-xl p-2 text-center bg-[#F8FAFC] border border-[#E2E8F0]">
+                                    <p className="text-[10px] font-bold text-[#64748B]">Pending</p>
+                                    <p className="text-[15px] font-bold text-[#EA580C]">{mobileTotals.pending ?? 0}</p>
+                                </div>
+                            </div>
+
+                            <p className="text-[13px] font-bold text-[#0F172A]">Daily Activity Log ({mobileFilteredLog.length} Days)</p>
+
+                            <div className="flex flex-wrap gap-1.5">
+                                {[
+                                    { key: 'all', label: `All (${mobileFullActivityLog.length})`, active: 'bg-[#0047BA] text-white' },
+                                    { key: 'present', label: 'Present', active: 'bg-[#DCFCE7] text-[#15803D]' },
+                                    { key: 'absent', label: 'Absent', active: 'bg-[#FEE2E2] text-[#B91C1C]' },
+                                    { key: 'pending', label: 'Pending', active: 'bg-[#FFEDD5] text-[#C2410C]' },
+                                    { key: 'holiday', label: 'Holiday', active: 'bg-[#FEF3C7] text-[#B45309]' },
+                                ].map((f) => (
+                                    <button
+                                        key={f.key}
+                                        type="button"
+                                        onClick={() => setMobileLogFilter(f.key)}
+                                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                                            mobileLogFilter === f.key ? f.active : 'bg-[#F1F5F9] text-[#475569]'
+                                        }`}
+                                    >
+                                        {f.label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="space-y-1.5">
+                                {mobileFilteredLog.length > 0 ? (
+                                    mobileFilteredLog.slice(0, 60).map((item, idx) => {
+                                        const s = item.status.toLowerCase();
+                                        const pillCls =
+                                            s === 'present' ? 'bg-[#DCFCE7] text-[#15803D]'
+                                            : s === 'absent' ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                                            : s === 'pending' ? 'bg-[#FFEDD5] text-[#C2410C]'
+                                            : 'bg-[#FEF3C7] text-[#B45309]';
+                                        return (
+                                            <div key={item.date || idx} className="flex items-center justify-between p-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <CalendarDays size={15} color="#64748B" className="shrink-0" />
+                                                    <div className="min-w-0">
+                                                        <p className="text-[12px] font-bold text-[#0F172A] truncate">
+                                                            {new Date(item.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+                                                        </p>
+                                                        {item.reason && <p className="text-[10.5px] text-[#64748B] truncate">{item.reason}</p>}
+                                                    </div>
+                                                </div>
+                                                <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${pillCls}`}>{item.status}</span>
+                                            </div>
+                                        );
+                                    })
+                                ) : (
+                                    <p className="text-center text-[12px] text-[#64748B] py-4">No records found for this filter.</p>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+
+        {/* Desktop View (Unchanged) */}
+        <div className="hidden md:block space-y-4 sm:space-y-6 animate-fade-in w-full max-w-[1920px] mx-auto px-3 sm:px-4 md:px-6 pb-20 sm:pb-12">
 
             {/* ── Header ── */}
             <header className="flex items-center justify-between shrink-0">
@@ -1156,6 +1815,7 @@ const Attendance = ({ apiPath = '/attendance/student', logParentView = false }) 
                 )}
             </div>
         </div>
+        </>
     );
 };
 

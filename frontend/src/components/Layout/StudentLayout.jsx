@@ -50,7 +50,9 @@ import {
     RiBuilding4Line,
     RiBuilding4Fill
 } from 'react-icons/ri';
+import { Home, CalendarCheck, CreditCard, Bell, User } from 'lucide-react';
 import useAuthStore from '../../store/authStore';
+import useNotificationStore from '../../store/notificationStore';
 import api from '../../config/api';
 import toast from 'react-hot-toast';
 import NotificationPermissionModal from '../NotificationPermissionModal';
@@ -83,6 +85,18 @@ const StudentLayout = ({ children }) => {
     const navigate = useNavigate();
     const location = useLocation();
     const { user, logout } = useAuthStore();
+    const { unreadCount } = useNotificationStore();
+
+    const mobileTabs = [
+        { key: 'home', label: 'Home', path: '/student/dashboard', icon: Home },
+        { key: 'attendance', label: 'Attendance', path: '/student/attendance', icon: CalendarCheck },
+        { key: 'fees', label: 'Fees', path: '/student/fees', icon: CreditCard },
+        { key: 'announcements', label: 'Events', path: '/student/announcements', icon: Bell, showBadge: true },
+        { key: 'profile', label: 'Profile', path: '/student/profile', icon: User },
+    ];
+    const activeMobileTabIndex = mobileTabs.findIndex(
+        (tab) => location.pathname === tab.path || location.pathname.startsWith(`${tab.path}/`)
+    );
 
     // Guard: Ensure Pydah Universal Portal Switcher is completely suppressed for student portal
     useEffect(() => {
@@ -651,12 +665,12 @@ const StudentLayout = ({ children }) => {
 
             {/* Main Content */}
             <main className={`
-                flex-1 h-screen overflow-y-auto px-2 py-3 sm:p-4 lg:p-5 xl:p-6 relative transition-all duration-300 
+                flex-1 h-screen overflow-y-auto px-2 py-3 sm:p-4 lg:p-5 xl:p-6 relative transition-all duration-300 bg-[#F8FAFC] md:bg-transparent
                 ${desktopSidebarOpen ? 'lg:ml-72' : 'lg:ml-0'}
-                pb-6 lg:pb-8
+                pb-24 lg:pb-8
             `}>
                 {/* Persistent Top Navigation Bar Header across all Student pages */}
-                <TopHeaderBar />
+                <TopHeaderBar studentData={fetchedStatus} />
 
                 {/* Birthday banner strip */}
                 {isBirthday && (
@@ -671,6 +685,59 @@ const StudentLayout = ({ children }) => {
                     <Outlet />
                 </div>
             </main>
+
+            {/* Mobile Bottom Tab Bar (Exact SDMS-Mobile-App Replica) */}
+            <nav
+                className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#E2E8F0] flex items-center shadow-[0_-1px_4px_rgba(0,0,0,0.03)]"
+                style={{
+                    height: 'calc(58px + env(safe-area-inset-bottom, 0px))',
+                    paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+                }}
+            >
+                {activeMobileTabIndex >= 0 && (
+                    <div
+                        className="absolute top-0 h-[2.5px] w-[48px] bg-[#1E3A8A] rounded-b-[1px] z-10 transition-all duration-300 ease-out"
+                        style={{
+                            left: `calc(${activeMobileTabIndex} * 20% + 10% - 24px)`,
+                        }}
+                    />
+                )}
+                {mobileTabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const isFocused =
+                        location.pathname === tab.path || location.pathname.startsWith(`${tab.path}/`);
+                    return (
+                        <NavLink
+                            key={tab.key}
+                            to={tab.path}
+                            onClick={(e) => handleNavigation(e, tab.path)}
+                            className="flex-1 flex flex-col items-center justify-center pt-1.5 pb-0.5 min-w-0"
+                        >
+                            <div className="relative h-7 w-7 flex items-center justify-center">
+                                <Icon
+                                    size={22}
+                                    color={isFocused ? '#1E3A8A' : '#64748B'}
+                                    strokeWidth={isFocused ? 2.2 : 1.8}
+                                />
+                                {tab.showBadge && unreadCount > 0 && (
+                                    <span className="absolute -top-1 -right-2 bg-[#DC2626] min-w-[16px] h-4 rounded-full flex items-center justify-center px-[3px] border-[1.5px] border-white text-[9px] font-bold text-white leading-none">
+                                        {unreadCount > 9 ? '9+' : unreadCount}
+                                    </span>
+                                )}
+                            </div>
+                            <span
+                                className="text-[10.5px] mt-0.5 tracking-[-0.1px] truncate max-w-full leading-tight"
+                                style={{
+                                    color: isFocused ? '#1E3A8A' : '#64748B',
+                                    fontWeight: isFocused ? 700 : 500,
+                                }}
+                            >
+                                {tab.label}
+                            </span>
+                        </NavLink>
+                    );
+                })}
+            </nav>
 
             
             {/* Logout Confirmation Modal */}

@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Loader2, Megaphone, Calendar, BarChart2, CheckCircle, Clock, AlertCircle, X, RefreshCw, ChevronRight, Ticket, Users, Check, AlertTriangle, Send, User, Trophy, FileText, FileDown, ExternalLink, MapPin } from 'lucide-react';
+import { Loader2, Megaphone, Calendar, BarChart2, CheckCircle, Clock, AlertCircle, X, RefreshCw, ChevronRight, Ticket, Users, Check, AlertTriangle, Send, User, Trophy, FileText, FileDown, ExternalLink, MapPin, Bell, CalendarDays, Vote, Sparkles } from 'lucide-react';
 import { SkeletonBox } from '../../components/SkeletonLoader';
 import api from '../../config/api';
 import useAuthStore from '../../store/authStore';
@@ -572,7 +572,291 @@ const StudentAnnouncements = () => {
 
     return (
         <div className="animate-fade-in bg-[var(--background)]/50 min-h-screen">
+            {/* Mobile View: Exact SDMS-Mobile-App Events & Updates Replica */}
+            <div className="md:hidden -mx-2 sm:-mx-4 bg-[#F8FAFC] min-h-full pb-8">
+                {/* Segmented Tab Switcher */}
+                <div className="bg-white px-4 py-2.5 border-b border-[#F1F5F9] sticky top-0 z-30">
+                    <div className="flex bg-[#F1F5F9] rounded-[12px] p-1 gap-1 border border-[#E2E8F0] max-w-[720px] mx-auto">
+                        {[
+                            { id: 'announcements', label: 'Circulars', icon: Bell },
+                            { id: 'events', label: 'Events', icon: CalendarDays },
+                            { id: 'polls', label: 'Polls', icon: Vote, dot: polls.some((p) => !p.has_voted) },
+                        ].map((tab) => {
+                            const Icon = tab.icon;
+                            const isAct = activeTab === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => setActiveTab(tab.id)}
+                                    className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-[9px] text-[12.5px] font-bold transition-all relative ${
+                                        isAct ? 'bg-white text-[#1E3A8A] shadow-2xs' : 'text-[#64748B]'
+                                    }`}
+                                >
+                                    <Icon size={14} color={isAct ? '#1E3A8A' : '#64748B'} />
+                                    <span className="truncate">{tab.label}</span>
+                                    {tab.dot && <span className="w-1.5 h-1.5 rounded-full bg-[#EF4444]" />}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
 
+                <div className="p-4 max-w-[720px] mx-auto space-y-3.5">
+                    {/* TAB 1: CIRCULARS / ANNOUNCEMENTS */}
+                    {activeTab === 'announcements' && (
+                        <>
+                            {announcements.length > 0 ? (
+                                announcements.map((item) => {
+                                    const formattedDate = new Date(item.created_at).toLocaleDateString('en-IN', {
+                                        day: 'numeric', month: 'short', year: 'numeric',
+                                    });
+                                    const priority = String(item.priority || item.announcement_type || 'NORMAL').toUpperCase();
+                                    return (
+                                        <div
+                                            key={item.id}
+                                            onClick={() => setSelectedAnnouncement(item)}
+                                            className="bg-white rounded-[16px] p-3.5 border border-[#E2E8F0] shadow-2xs cursor-pointer active:opacity-90"
+                                        >
+                                            <div className="flex items-center justify-between mb-2">
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EEF2FF] text-[#1E3A8A] text-[10px] font-bold uppercase">
+                                                    <AlertCircle size={12} color="#1E3A8A" />
+                                                    {priority}
+                                                </span>
+                                                <span className="flex items-center gap-1 text-[11px] text-[#64748B] font-medium">
+                                                    <Calendar size={12} color="#94A3B8" />
+                                                    {formattedDate}
+                                                </span>
+                                            </div>
+
+                                            <h3 className="text-[14.5px] font-bold text-[#0F172A] leading-snug line-clamp-2 mb-2.5">
+                                                {item.title}
+                                            </h3>
+
+                                            <div className="relative w-full h-40 rounded-[12px] overflow-hidden bg-[#0F172A] mb-2.5">
+                                                <img
+                                                    src={item.image_url || '/event-poster-default.svg'}
+                                                    alt={item.title}
+                                                    className="w-full h-full object-contain"
+                                                    onError={(e) => {
+                                                        if (!e.currentTarget.src.endsWith('/event-poster-default.svg')) {
+                                                            e.currentTarget.src = '/event-poster-default.svg';
+                                                        }
+                                                    }}
+                                                />
+                                            </div>
+
+                                            {item.content && (
+                                                <div className="mb-2">
+                                                    <p className="text-[12.5px] text-[#475569] leading-[18px] line-clamp-3">{item.content}</p>
+                                                    <div className="flex items-center gap-0.5 mt-1 text-[12px] font-bold text-[#1E3A8A]">
+                                                        <span>Read more</span>
+                                                        <ChevronRight size={14} color="#1E3A8A" />
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {item.file_url && (
+                                                <a
+                                                    href={item.file_url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    className="w-full py-2.5 rounded-[10px] bg-[#1E3A8A] text-white text-[12px] font-bold flex items-center justify-center gap-1.5 mt-2"
+                                                >
+                                                    <ExternalLink size={15} color="#FFFFFF" />
+                                                    <span>Open Attachment</span>
+                                                </a>
+                                            )}
+                                        </div>
+                                    );
+                                })
+                            ) : (
+                                <div className="bg-white rounded-[16px] p-8 text-center border border-[#E2E8F0]">
+                                    <Bell size={36} color="#CBD5E1" className="mx-auto mb-2" />
+                                    <p className="text-[14px] font-bold text-[#0F172A]">No Circulars Available</p>
+                                    <p className="text-[12px] text-[#64748B] mt-1">There are no active announcements posted at this time.</p>
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    {/* TAB 2: CAMPUS EVENTS */}
+                    {activeTab === 'events' && (
+                        <>
+                            {events.length > 0 ? (
+                                events.map((event) => {
+                                    const formattedDate = event.event_date
+                                        ? new Date(event.event_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+                                        : 'Scheduled';
+                                    const isRegistered = Boolean(event.my_registration_id || event.is_registered || event.registered);
+                                    return (
+                                        <div
+                                            key={event.id}
+                                            onClick={() => {
+                                                setSelectedEvent(event);
+                                                openEventRegistration(event);
+                                            }}
+                                            className="bg-white rounded-[16px] p-3.5 border border-[#E2E8F0] shadow-2xs cursor-pointer active:opacity-90"
+                                        >
+                                            <div className="flex items-center justify-between mb-2">
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1D4ED8] text-[10px] font-bold uppercase">
+                                                    <Sparkles size={12} color="#2563EB" />
+                                                    {String(event.event_type || 'CAMPUS EVENT').toUpperCase()}
+                                                </span>
+                                                <span className="flex items-center gap-1 text-[11px] text-[#64748B] font-medium">
+                                                    <Calendar size={12} color="#94A3B8" />
+                                                    {formattedDate}
+                                                </span>
+                                            </div>
+
+                                            <h3 className="text-[14.5px] font-bold text-[#0F172A] leading-snug line-clamp-2 mb-2.5">
+                                                {event.title}
+                                            </h3>
+
+                                            <div className="relative w-full h-40 rounded-[12px] overflow-hidden bg-[#0F172A] mb-2.5">
+                                                <EventPoster event={event} className="!object-contain" />
+                                            </div>
+
+                                            {(event.start_time || event.location || event.venue) && (
+                                                <div className="flex flex-wrap gap-3 text-[11.5px] text-[#64748B] mb-2">
+                                                    {event.start_time && (
+                                                        <span className="flex items-center gap-1">
+                                                            <Clock size={13} color="#64748B" />
+                                                            {event.start_time}{event.end_time ? ` - ${event.end_time}` : ''}
+                                                        </span>
+                                                    )}
+                                                    {(event.location || event.venue) && (
+                                                        <span className="flex items-center gap-1">
+                                                            <MapPin size={13} color="#64748B" />
+                                                            {event.location || event.venue}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {event.description && (
+                                                <p className="text-[12.5px] text-[#475569] leading-[18px] line-clamp-2 mb-2.5">
+                                                    {event.description}
+                                                </p>
+                                            )}
+
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setSelectedEvent(event);
+                                                    openEventRegistration(event);
+                                                }}
+                                                className={`w-full py-2.5 rounded-[10px] text-white text-[12.5px] font-bold flex items-center justify-center gap-1.5 ${
+                                                    isRegistered ? 'bg-[#15803D]' : 'bg-[#1E3A8A]'
+                                                }`}
+                                            >
+                                                {isRegistered ? <CheckCircle size={15} color="#FFFFFF" /> : <CalendarDays size={15} color="#FFFFFF" />}
+                                                <span>{isRegistered ? 'Registered • View Details' : 'Register for Event'}</span>
+                                            </button>
+                                        </div>
+                                    );
+                                })
+                            ) : (
+                                <div className="bg-white rounded-[16px] p-8 text-center border border-[#E2E8F0]">
+                                    <Calendar size={36} color="#CBD5E1" className="mx-auto mb-2" />
+                                    <p className="text-[14px] font-bold text-[#0F172A]">No Upcoming Events</p>
+                                    <p className="text-[12px] text-[#64748B] mt-1">There are no scheduled campus events at this moment.</p>
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    {/* TAB 3: CAMPUS POLLS */}
+                    {activeTab === 'polls' && (
+                        <>
+                            {polls.length > 0 ? (
+                                polls.map((poll) => {
+                                    const timeLeft = poll.end_time ? new Date(poll.end_time) - new Date() : null;
+                                    const isUrgent = timeLeft && timeLeft > 0 && timeLeft < 86400000;
+                                    return (
+                                        <div key={poll.id} className="bg-white rounded-[16px] border border-[#E2E8F0] shadow-2xs overflow-hidden">
+                                            <div className="flex items-start gap-2.5 p-3.5 border-b border-[#F1F5F9]">
+                                                <div className="w-8 h-8 rounded-[10px] bg-[#EFF6FF] flex items-center justify-center shrink-0">
+                                                    <Vote size={15} color="#1E3A8A" />
+                                                </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="text-[13.5px] font-bold text-[#0F172A] leading-snug">{poll.question}</p>
+                                                    <p className="text-[10.5px] text-[#64748B] mt-1">
+                                                        {new Date(poll.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                                                        {poll.end_time && ` • Ends ${new Date(poll.end_time).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`}
+                                                    </p>
+                                                </div>
+                                                {poll.has_voted ? (
+                                                    <span className="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-bold">Done</span>
+                                                ) : (
+                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isUrgent ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#EFF6FF] text-[#1E3A8A]'}`}>
+                                                        {isUrgent ? 'Soon' : 'Vote'}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {!poll.has_voted ? (
+                                                <div className="p-3.5 space-y-2">
+                                                    {poll.options.map((opt, idx) => {
+                                                        const isSel = selectedPollOptions[poll.id] === idx;
+                                                        return (
+                                                            <button
+                                                                key={idx}
+                                                                type="button"
+                                                                onClick={() => setSelectedPollOptions((prev) => ({ ...prev, [poll.id]: idx }))}
+                                                                className={`w-full text-left px-3 py-2.5 rounded-[10px] border text-[12.5px] font-semibold flex items-center justify-between ${
+                                                                    isSel ? 'border-[#1E3A8A] bg-[#EFF6FF] text-[#1E3A8A] font-bold' : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#334155]'
+                                                                }`}
+                                                            >
+                                                                <span className="truncate">{opt}</span>
+                                                                <span className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${isSel ? 'border-[#1E3A8A] bg-[#1E3A8A]' : 'border-[#CBD5E1]'}`}>
+                                                                    {isSel && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                                                </span>
+                                                            </button>
+                                                        );
+                                                    })}
+                                                    {selectedPollOptions[poll.id] !== undefined && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                const optIdx = selectedPollOptions[poll.id];
+                                                                const optText = poll.options[optIdx];
+                                                                if (window.confirm(`Are you sure you want to vote for "${optText}"?`)) {
+                                                                    handleVote(poll.id, optIdx);
+                                                                }
+                                                            }}
+                                                            disabled={votingId === poll.id}
+                                                            className="w-full py-2.5 rounded-[10px] bg-[#1E3A8A] text-white text-[12.5px] font-bold flex items-center justify-center gap-1.5"
+                                                        >
+                                                            <CheckCircle size={14} color="#FFFFFF" />
+                                                            <span>Confirm &amp; Cast Vote</span>
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                <div className="px-3.5 py-2.5 flex items-center gap-1.5 text-[#15803D] text-[12px] font-bold">
+                                                    <CheckCircle size={14} color="#15803D" />
+                                                    <span>Your vote has been recorded.</span>
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })
+                            ) : (
+                                <div className="bg-white rounded-[16px] p-8 text-center border border-[#E2E8F0]">
+                                    <Vote size={36} color="#CBD5E1" className="mx-auto mb-2" />
+                                    <p className="text-[14px] font-bold text-[#0F172A]">No Active Polls</p>
+                                    <p className="text-[12px] text-[#64748B] mt-1">Check back later for new polls.</p>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
+            </div>
+
+            {/* Desktop View (Unchanged) */}
+            <div className="hidden md:block">
             {/* ── Sticky Tab Bar ── */}
             <div className="sticky top-0 z-30 px-3 sm:px-6 py-2 flex items-center justify-center">
                 <div className="bg-[var(--background)]/70 backdrop-blur-md border border-border rounded-xl p-1 flex gap-1 w-full max-w-md shadow-xs">
@@ -1170,6 +1454,7 @@ const StudentAnnouncements = () => {
                 </div>
             )}
 
+            </div>
             </div>
             {/* ── Detail Modal (bottom-sheet on mobile, centered on desktop) ── */}
             {selectedEvent && (

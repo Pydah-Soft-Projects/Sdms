@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../config/api';
-import { Award, ArrowLeft, Loader2, BarChart2, CheckCircle, AlertCircle } from 'lucide-react';
+import { Award, ArrowLeft, Loader2, BarChart2, CheckCircle, AlertCircle, FileText } from 'lucide-react';
 
 const StudentInternalMarks = () => {
   const navigate = useNavigate();
@@ -50,7 +50,118 @@ const StudentInternalMarks = () => {
   }, [filteredMarks]);
 
   return (
-    <div className="max-w-5xl mx-auto space-y-4 pb-8">
+    <>
+      {/* ================================================================= */}
+      {/* MOBILE VIEW (SDMS-Mobile-App internal-marks Replica)              */}
+      {/* ================================================================= */}
+      <div className="md:hidden pb-24 space-y-4">
+        {semesters.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              onClick={() => setSelectedSem('all')}
+              className={`px-3.5 py-1.5 rounded-full text-[12px] font-bold whitespace-nowrap border ${
+                selectedSem === 'all'
+                  ? 'bg-[#0047BA] border-[#0047BA] text-white'
+                  : 'bg-white border-[#E2E8F0] text-[#475569]'
+              }`}
+            >
+              All Semesters
+            </button>
+            {semesters.map((sem) => (
+              <button
+                key={sem}
+                onClick={() => setSelectedSem(sem)}
+                className={`px-3.5 py-1.5 rounded-full text-[12px] font-bold whitespace-nowrap border ${
+                  selectedSem === sem
+                    ? 'bg-[#0047BA] border-[#0047BA] text-white'
+                    : 'bg-white border-[#E2E8F0] text-[#475569]'
+                }`}
+              >
+                Sem {sem}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="bg-white rounded-2xl border border-[#E2E8F0] p-10 text-center">
+            <Loader2 className="w-7 h-7 text-[#0047BA] animate-spin mx-auto mb-2" />
+            <p className="text-[12.5px] font-semibold text-[#64748B]">Loading internal marks...</p>
+          </div>
+        ) : filteredMarks.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center shadow-xs">
+            <div className="w-12 h-12 rounded-2xl bg-[#F1F5F9] flex items-center justify-center mx-auto mb-3">
+              <FileText className="w-6 h-6 text-[#94A3B8]" />
+            </div>
+            <h3 className="text-[15px] font-bold text-[#0F172A]">No Internal Marks Found</h3>
+            <p className="text-[12.5px] text-[#64748B] mt-1">
+              Examination marks have not been published for this semester yet.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 shadow-xs">
+                <span className="text-[11px] font-semibold text-[#64748B] block">Exams Recorded</span>
+                <p className="text-[22px] font-extrabold text-[#0F172A] mt-0.5">{filteredMarks.length}</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 shadow-xs">
+                <span className="text-[11px] font-semibold text-[#64748B] block">Assessment Mode</span>
+                <p className="text-[16px] font-extrabold text-[#0284C7] mt-1.5">CIE &amp; Internal</p>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <h3 className="text-[12px] font-extrabold text-[#64748B] uppercase tracking-wider px-0.5">
+                Assessment Marks List
+              </h3>
+              {filteredMarks.map((mark, idx) => {
+                const obtained = Number(mark.marks_obtained ?? mark.marks ?? 0);
+                const max = Number(mark.max_marks ?? mark.total_marks ?? 100);
+                const pct = max > 0 ? Math.round((obtained / max) * 100) : 0;
+                const isPass = pct >= 40;
+                return (
+                  <div
+                    key={mark.id || idx}
+                    className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="text-[14px] font-bold text-[#0F172A] leading-snug flex-1">
+                        {mark.subject_name || mark.subject || 'Subject Assessment'}
+                      </h4>
+                      <span
+                        className={`text-[15px] font-extrabold shrink-0 ${
+                          isPass ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                        }`}
+                      >
+                        {obtained} / {max}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] text-[#64748B] font-medium">
+                        {mark.exam_type || mark.marks_type || mark.exam_name || 'CIE Assessment'}
+                        {mark.semester ? ` • Sem ${mark.semester}` : ''}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                          isPass ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'
+                        }`}
+                      >
+                        {pct}% Score
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* ================================================================= */}
+      {/* DESKTOP VIEW (Preserved 100% unchanged)                           */}
+      {/* ================================================================= */}
+      <div className="hidden md:block max-w-5xl mx-auto space-y-4 pb-8">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-surface p-4 sm:p-5 rounded-2xl border border-border shadow-xs">
         <div className="flex items-center gap-3">
@@ -163,7 +274,8 @@ const StudentInternalMarks = () => {
           ))}
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 };
 

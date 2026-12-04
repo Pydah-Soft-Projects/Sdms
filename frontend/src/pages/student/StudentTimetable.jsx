@@ -15,7 +15,13 @@ import {
     ChevronRight,
     ChevronLeft,
     Layers,
-    ShieldCheck
+    ShieldCheck,
+    CalendarDays,
+    FlaskConical,
+    Coffee,
+    Utensils,
+    GraduationCap,
+    User
 } from 'lucide-react';
 import { SkeletonBox } from '../../components/SkeletonLoader';
 import useAuthStore from '../../store/authStore';
@@ -36,6 +42,8 @@ const StudentTimetable = () => {
     const [selectedYear, setSelectedYear] = useState(Number(user?.current_year) || 1);
     const [selectedSem, setSelectedSem] = useState(Number(user?.current_semester) || 1);
     const [activeTab, setActiveTab] = useState('grid'); // 'grid' | 'periodwise' | 'academic'
+    const [mobileTab, setMobileTab] = useState('timetable'); // 'timetable' | 'subjects' matching SDMS-Mobile-App
+    const [mobileSubjectFilter, setMobileSubjectFilter] = useState('all'); // 'all' | 'theory' | 'lab'
     const [selectedPeriodModal, setSelectedPeriodModal] = useState(null);
     const [isCalendarView, setIsCalendarView] = useState(false);
     const [calendarMonthDate, setCalendarMonthDate] = useState(new Date());
@@ -420,6 +428,59 @@ const StudentTimetable = () => {
         return Array.from(subjectAttendanceStatsMap.values());
     }, [subjectAttendanceStatsMap]);
 
+    // Mobile Registered Subjects list (Theory / Lab / Other) matching StudentTimetableView.tsx
+    const mobileSubjectsList = useMemo(() => {
+        const subjectsMap = new Map();
+        (timetableData || []).forEach((item) => {
+            const name = (item.subject_name || item.custom_label || item.title || '').trim();
+            if (!name || name.toLowerCase().includes('break') || name.toLowerCase().includes('lunch')) return;
+            const rawType = String(item.type || item.entry_type || '').toLowerCase();
+            let resolvedType = 'THEORY';
+            if (rawType.includes('lab') || rawType.includes('practical') || name.toLowerCase().includes('lab')) {
+                resolvedType = 'LAB';
+            } else if (rawType.includes('other') || rawType.includes('crt')) {
+                resolvedType = 'OTHER';
+            }
+            const key = item.subject_code ? item.subject_code.toUpperCase() : name.toUpperCase();
+            if (!subjectsMap.has(key)) {
+                subjectsMap.set(key, {
+                    subject_name: name,
+                    subject_code: item.subject_code,
+                    faculty_name: item.faculty_name || item.teacher_name || item.faculty || item.staff_name || 'Department Faculty',
+                    type: resolvedType,
+                });
+            }
+        });
+        return Array.from(subjectsMap.values());
+    }, [timetableData]);
+
+    const mobileTheoryCount = useMemo(
+        () => mobileSubjectsList.filter((s) => s.type === 'THEORY').length,
+        [mobileSubjectsList]
+    );
+    const mobileLabCount = useMemo(
+        () => mobileSubjectsList.filter((s) => s.type === 'LAB').length,
+        [mobileSubjectsList]
+    );
+    const mobileFilteredSubjects = useMemo(() => {
+        if (mobileSubjectFilter === 'theory') return mobileSubjectsList.filter((s) => s.type === 'THEORY');
+        if (mobileSubjectFilter === 'lab') return mobileSubjectsList.filter((s) => s.type === 'LAB');
+        return mobileSubjectsList;
+    }, [mobileSubjectsList, mobileSubjectFilter]);
+
+    const mobileSelectedDateTitle = useMemo(() => {
+        const dayIndexMap = { MON: 1, TUE: 2, WED: 3, THUR: 4, FRI: 5, SAT: 6 };
+        const dayFullMap = { MON: 'Monday', TUE: 'Tuesday', WED: 'Wednesday', THUR: 'Thursday', FRI: 'Friday', SAT: 'Saturday' };
+        const targetIdx = dayIndexMap[activeDay] ?? 1;
+        const refDate = new Date();
+        const curDay = refDate.getDay();
+        const diff = targetIdx - (curDay === 0 ? 7 : curDay);
+        const targetDate = new Date(refDate);
+        targetDate.setDate(refDate.getDate() + diff);
+        const monthShort = targetDate.toLocaleDateString('en-US', { month: 'short' });
+        return `${dayFullMap[activeDay] || activeDay}, ${monthShort} ${targetDate.getDate()}, ${targetDate.getFullYear()}`;
+    }, [activeDay]);
+
     if (loading) {
         return (
             <div className="space-y-6 max-w-[1920px] mx-auto px-3 sm:px-4 md:px-6 pb-8 animate-pulse">
@@ -725,7 +786,358 @@ const StudentTimetable = () => {
     };
 
     return (
-        <div className="space-y-3.5 sm:space-y-6 animate-fade-in w-full max-w-[1920px] mx-auto px-0 sm:px-4 md:px-6 pb-40 sm:pb-16 overflow-x-hidden">
+        <>
+            {/* =============================================================== */}
+            {/* MOBILE VIEW (SDMS-Mobile-App StudentTimetableView Replica)      */}
+            {/* =============================================================== */}
+            <div className="md:hidden pb-24 space-y-4">
+                {/* 1. Top Segmented Switcher: Timetable | Your Subjects */}
+                <div className="bg-white border border-[#E2E8F0] rounded-2xl p-1 grid grid-cols-2 gap-1 shadow-xs">
+                    <button
+                        onClick={() => setMobileTab('timetable')}
+                        className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-[13px] font-bold transition-all ${
+                            mobileTab === 'timetable'
+                                ? 'bg-[#0047BA] text-white shadow-xs'
+                                : 'text-[#64748B]'
+                        }`}
+                    >
+                        <CalendarDays className="w-4 h-4" />
+                        <span>Timetable</span>
+                    </button>
+                    <button
+                        onClick={() => setMobileTab('subjects')}
+                        className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-[13px] font-bold transition-all ${
+                            mobileTab === 'subjects'
+                                ? 'bg-[#0047BA] text-white shadow-xs'
+                                : 'text-[#64748B]'
+                        }`}
+                    >
+                        <BookOpen className="w-4 h-4" />
+                        <span>Your Subjects</span>
+                    </button>
+                </div>
+
+                {/* 2. TAB: TIMETABLE */}
+                {mobileTab === 'timetable' && (
+                    <>
+                        {/* Day Selector Row (MON - SAT) */}
+                        <div className="grid grid-cols-6 gap-1.5">
+                            {days.map((day) => {
+                                const isSelected = activeDay === day;
+                                const shortLabel = day === 'THUR' ? 'THU' : day;
+                                return (
+                                    <button
+                                        key={day}
+                                        onClick={() => setActiveDay(day)}
+                                        className={`py-2.5 rounded-xl text-[11.5px] font-extrabold tracking-wide transition-all border ${
+                                            isSelected
+                                                ? 'bg-[#0047BA] border-[#0047BA] text-white shadow-xs'
+                                                : 'bg-white border-[#E2E8F0] text-[#475569]'
+                                        }`}
+                                    >
+                                        {shortLabel}
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {/* 3. Hero Banner Card */}
+                        {(() => {
+                            const academicCount = effectiveSlots.filter((s, idx) => {
+                                const sName = String(s.slot_name || s.name || '').toUpperCase();
+                                const sType = String(s.slot_type || '').toLowerCase();
+                                const entry = getMobileEntryForSlot(activeDay, idx);
+                                const eType = String(entry?.type || '').toLowerCase();
+                                return !(sType === 'break' || sType === 'lunch' || sName.includes('BREAK') || sName.includes('LUNCH') || eType === 'break' || eType === 'lunch');
+                            }).length;
+                            const breakCount = effectiveSlots.filter((s) => {
+                                const sName = String(s.slot_name || s.name || '').toUpperCase();
+                                const sType = String(s.slot_type || '').toLowerCase();
+                                return (sType === 'break' || sName.includes('BREAK')) && !sName.includes('LUNCH') && sType !== 'lunch';
+                            }).length;
+                            const lunchCount = effectiveSlots.filter((s) => {
+                                const sName = String(s.slot_name || s.name || '').toUpperCase();
+                                const sType = String(s.slot_type || '').toLowerCase();
+                                return sType === 'lunch' || sName.includes('LUNCH');
+                            }).length;
+
+                            return (
+                                <div className="rounded-2xl p-4 text-white shadow-sm flex items-center justify-between gap-3 bg-gradient-to-br from-[#0047BA] via-[#0052CC] to-[#0284C7]">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                                            <CalendarDays className="w-6 h-6 text-white" />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <h2 className="text-[15px] font-extrabold text-white truncate">
+                                                {mobileSelectedDateTitle}
+                                            </h2>
+                                            <p className="text-[12px] font-medium text-[#E0F2FE] mt-0.5 truncate">
+                                                {academicCount} Periods
+                                                {breakCount > 0 ? ` • ${breakCount} Break` : ''}
+                                                {lunchCount > 0 ? ` • ${lunchCount} Lunch` : ''}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    {/* Stylized Calendar Pad */}
+                                    <div className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 p-1.5 flex flex-col justify-between shrink-0">
+                                        <div className="flex justify-around">
+                                            <span className="w-1 h-1.5 rounded-full bg-white/80" />
+                                            <span className="w-1 h-1.5 rounded-full bg-white/80" />
+                                            <span className="w-1 h-1.5 rounded-full bg-white/80" />
+                                        </div>
+                                        <div className="grid grid-cols-4 gap-1">
+                                            {Array.from({ length: 12 }).map((_, i) => (
+                                                <span key={i} className="w-1 h-1 rounded-full bg-white/70" />
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
+                        {/* 4. Schedule Cards List */}
+                        {effectiveSlots.length === 0 ? (
+                            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center">
+                                <Calendar className="w-10 h-10 text-[#94A3B8] mx-auto" />
+                                <p className="text-[14px] font-bold text-[#0F172A] mt-2">No Timetable Scheduled</p>
+                                <p className="text-[12px] text-[#64748B] mt-1">
+                                    Periods for Year {selectedYear} Sem {selectedSem} have not been published yet.
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="space-y-2.5">
+                                {effectiveSlots.map((slot, idx) => {
+                                    const entry = getMobileEntryForSlot(activeDay, idx);
+                                    if (entry?.isCovered) return null;
+
+                                    const sName = String(slot?.slot_name || slot?.name || slot?.label || '').toUpperCase();
+                                    const sType = String(slot?.slot_type || '').toLowerCase();
+                                    const eType = String(entry?.type || entry?.entry_type || '').toLowerCase();
+                                    const titleText = entry
+                                        ? (entry.subject_name || entry.custom_label || entry.title || entry.name || 'Academic Class')
+                                        : (sType === 'lunch' || sName.includes('LUNCH')
+                                            ? 'Lunch Break'
+                                            : sType === 'break' || sName.includes('BREAK')
+                                            ? 'Short Break'
+                                            : 'Free Period');
+
+                                    const lowerTitle = titleText.toLowerCase();
+                                    const isLunch = sType === 'lunch' || sName.includes('LUNCH') || lowerTitle.includes('lunch');
+                                    const isBreak = !isLunch && (sType === 'break' || sName.includes('BREAK') || eType === 'break' || lowerTitle.includes('break'));
+                                    const isLab = eType.includes('lab') || eType.includes('practical') || lowerTitle.includes('lab');
+                                    const isOther = eType.includes('other') || eType.includes('crt');
+                                    const activeNow = isSlotCurrent(slot, activeDay);
+                                    const timeRange = `${formatTimeTo12h(slot?.start_time)}${slot?.end_time ? ` - ${formatTimeTo12h(slot.end_time)}` : ''}`;
+
+                                    if (isLunch) {
+                                        return (
+                                            <div
+                                                key={slot.id || idx}
+                                                className={`rounded-2xl p-3.5 border flex items-center justify-between gap-3 ${
+                                                    activeNow
+                                                        ? 'bg-[#FEF9C3] border-[#D97706] ring-2 ring-[#F59E0B]/30'
+                                                        : 'bg-[#FFFBEB] border-[#FDE68A]'
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-3 min-w-0">
+                                                    <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] flex items-center justify-center shrink-0">
+                                                        <Utensils className="w-5 h-5 text-[#D97706]" />
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <p className="text-[11px] font-bold text-[#B45309]">{timeRange}</p>
+                                                        <p className="text-[14px] font-extrabold text-[#78350F] truncate">{titleText}</p>
+                                                    </div>
+                                                </div>
+                                                {activeNow && (
+                                                    <span className="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-extrabold shrink-0">
+                                                        ● NOW
+                                                    </span>
+                                                )}
+                                            </div>
+                                        );
+                                    }
+
+                                    const palettes = [
+                                        { bg: '#EFF6FF', color: '#0052CC' },
+                                        { bg: '#F0FDF4', color: '#16A34A' },
+                                        { bg: '#FDF2F8', color: '#DB2777' },
+                                        { bg: '#F5F3FF', color: '#7C3AED' },
+                                    ];
+                                    const pal = palettes[idx % palettes.length];
+                                    const badge = isBreak
+                                        ? { label: 'BREAK', bg: '#F1F5F9', color: '#64748B' }
+                                        : isLab
+                                        ? { label: 'LAB', bg: '#F3E8FF', color: '#9333EA' }
+                                        : isOther
+                                        ? { label: 'OTHER', bg: '#F1F5F9', color: '#475569' }
+                                        : !entry
+                                        ? { label: 'FREE', bg: '#F1F5F9', color: '#64748B' }
+                                        : { label: 'THEORY', bg: '#EFF6FF', color: '#0052CC' };
+
+                                    return (
+                                        <div
+                                            key={slot.id || idx}
+                                            onClick={() => entry && openPeriodModal(entry, slot, activeDay)}
+                                            className={`bg-white rounded-2xl p-3.5 border flex items-center justify-between gap-3 shadow-xs transition-all ${
+                                                entry ? 'cursor-pointer active:scale-[0.99]' : ''
+                                            } ${
+                                                activeNow
+                                                    ? 'border-[#0047BA] ring-2 ring-[#0047BA]/20 bg-[#EFF6FF]/40'
+                                                    : 'border-[#E2E8F0]'
+                                            }`}
+                                        >
+                                            <div className="flex items-center gap-3 min-w-0">
+                                                <div
+                                                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                                                    style={{
+                                                        backgroundColor: isBreak
+                                                            ? '#F8FAFC'
+                                                            : isLab
+                                                            ? '#FFF7ED'
+                                                            : isOther
+                                                            ? '#EEF2FF'
+                                                            : pal.bg,
+                                                    }}
+                                                >
+                                                    {isBreak ? (
+                                                        <Coffee className="w-5 h-5 text-[#64748B]" />
+                                                    ) : isLab ? (
+                                                        <FlaskConical className="w-5 h-5 text-[#EA580C]" />
+                                                    ) : isOther ? (
+                                                        <GraduationCap className="w-5 h-5 text-[#4F46E5]" />
+                                                    ) : (
+                                                        <BookOpen className="w-5 h-5" style={{ color: pal.color }} />
+                                                    )}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="text-[11px] font-bold text-[#64748B]">{timeRange}</p>
+                                                    <p className="text-[14px] font-bold text-[#0F172A] leading-snug line-clamp-2">
+                                                        {titleText}
+                                                    </p>
+                                                    {(entry?.faculty_name || entry?.teacher_name || entry?.staff_name) && (
+                                                        <p className="text-[11px] font-medium text-[#64748B] truncate mt-0.5">
+                                                            {entry.faculty_name || entry.teacher_name || entry.staff_name}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            <div className="flex flex-col items-end gap-1 shrink-0">
+                                                <span
+                                                    className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide"
+                                                    style={{ backgroundColor: badge.bg, color: badge.color }}
+                                                >
+                                                    {badge.label}
+                                                </span>
+                                                {activeNow && (
+                                                    <span className="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[9.5px] font-extrabold">
+                                                        ● NOW
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </>
+                )}
+
+                {/* 5. TAB: YOUR SUBJECTS */}
+                {mobileTab === 'subjects' && (
+                    <div className="space-y-3.5">
+                        <div>
+                            <h3 className="text-[16px] font-extrabold text-[#0F172A]">Your Registered Subjects</h3>
+                            <p className="text-[12px] font-semibold text-[#64748B] mt-0.5">
+                                {mobileTheoryCount} Theory • {mobileLabCount} Labs • {mobileSubjectsList.length} Total
+                            </p>
+                        </div>
+
+                        {/* Filter Pills */}
+                        <div className="flex items-center gap-2">
+                            {[
+                                { id: 'all', label: `All (${mobileSubjectsList.length})`, activeClass: 'bg-[#0F172A] text-white border-[#0F172A]' },
+                                { id: 'theory', label: `Theory (${mobileTheoryCount})`, activeClass: 'bg-[#EFF6FF] text-[#0052CC] border-[#BFDBFE]' },
+                                { id: 'lab', label: `Labs (${mobileLabCount})`, activeClass: 'bg-[#F3E8FF] text-[#9333EA] border-[#E9D5FF]' },
+                            ].map((pill) => (
+                                <button
+                                    key={pill.id}
+                                    onClick={() => setMobileSubjectFilter(pill.id)}
+                                    className={`px-3.5 py-1.5 rounded-full text-[12px] font-bold border transition-all ${
+                                        mobileSubjectFilter === pill.id
+                                            ? pill.activeClass
+                                            : 'bg-white text-[#64748B] border-[#E2E8F0]'
+                                    }`}
+                                >
+                                    {pill.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {mobileFilteredSubjects.length === 0 ? (
+                            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center">
+                                <BookOpen className="w-9 h-9 text-[#94A3B8] mx-auto" />
+                                <p className="text-[13px] font-bold text-[#0F172A] mt-2">No Subjects Found</p>
+                            </div>
+                        ) : (
+                            <div className="space-y-2.5">
+                                {mobileFilteredSubjects.map((sub, idx) => {
+                                    const isLab = sub.type === 'LAB';
+                                    return (
+                                        <div
+                                            key={sub.subject_code || idx}
+                                            className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 flex items-center justify-between gap-3 shadow-xs"
+                                        >
+                                            <div className="flex items-center gap-3 min-w-0">
+                                                <div
+                                                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                                        isLab ? 'bg-[#F3E8FF]' : 'bg-[#EFF6FF]'
+                                                    }`}
+                                                >
+                                                    {isLab ? (
+                                                        <FlaskConical className="w-5 h-5 text-[#9333EA]" />
+                                                    ) : (
+                                                        <BookOpen className="w-5 h-5 text-[#0052CC]" />
+                                                    )}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <h4 className="text-[13.5px] font-bold text-[#0F172A] leading-snug line-clamp-2">
+                                                        {sub.subject_name}
+                                                    </h4>
+                                                    <div className="flex items-center gap-1 text-[11.5px] text-[#64748B] mt-0.5">
+                                                        <User className="w-3 h-3 shrink-0" />
+                                                        <span className="truncate">{sub.faculty_name}</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className="flex flex-col items-end gap-1 shrink-0">
+                                                {sub.subject_code && (
+                                                    <span className="px-2 py-0.5 rounded bg-[#F1F5F9] text-[#334155] text-[10px] font-bold">
+                                                        {sub.subject_code}
+                                                    </span>
+                                                )}
+                                                <span
+                                                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${
+                                                        isLab ? 'bg-[#F3E8FF] text-[#9333EA]' : 'bg-[#EFF6FF] text-[#0052CC]'
+                                                    }`}
+                                                >
+                                                    {sub.type}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {/* =============================================================== */}
+            {/* DESKTOP VIEW (Preserved 100% unchanged)                         */}
+            {/* =============================================================== */}
+            <div className="hidden md:block space-y-3.5 sm:space-y-6 animate-fade-in w-full max-w-[1920px] mx-auto px-0 sm:px-4 md:px-6 pb-40 sm:pb-16 overflow-x-hidden">
 
             {/* ── Top Portal Header ── */}
             <header className="flex items-center justify-between gap-2.5 sm:gap-4 w-full shrink-0">
@@ -1225,8 +1637,9 @@ const StudentTimetable = () => {
                     </div>
                 </div>
             )}
+            </div>
 
-            {/* ── PERIOD DETAILS & ATTENDANCE CALENDAR POPUP MODAL ── */}
+            {/* ── PERIOD DETAILS & ATTENDANCE CALENDAR POPUP MODAL (SHARED) ── */}
             {selectedPeriodModal && (
                 <div
                     className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-[var(--sidebar)]/70 backdrop-blur-xs animate-fade-in"
@@ -1513,7 +1926,7 @@ const StudentTimetable = () => {
                     </div>
                 </div>
             )}
-        </div>
+        </>
     );
 };
 

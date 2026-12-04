@@ -19,7 +19,9 @@ import {
   Upload,
   Image as ImageIcon,
   Check,
-  ChevronDown
+  ChevronDown,
+  ChevronRight,
+  Wrench
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../../config/api';
@@ -49,6 +51,7 @@ const MyTickets = () => {
   const [selectedTicket, setSelectedTicket] = useState(null);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [showRaiseModal, setShowRaiseModal] = useState(false);
+  const [mobileFilter, setMobileFilter] = useState('all'); // 'all' | 'pending' | 'in_progress' | 'completed'
   const [feedbackForm, setFeedbackForm] = useState({ rating: 5, feedback_text: '' });
 
   // Form state for raising a complaint
@@ -272,12 +275,178 @@ const MyTickets = () => {
     );
   }
 
+  const pendingStrictCount = tickets.filter((t) => t.status === 'pending').length;
+  const inProgCount = tickets.filter((t) => t.status === 'approaching' || t.status === 'resolving').length;
+  const mobileFilteredTickets = tickets.filter((t) => {
+    if (mobileFilter === 'pending') return t.status === 'pending';
+    if (mobileFilter === 'in_progress') return t.status === 'approaching' || t.status === 'resolving';
+    if (mobileFilter === 'completed') return t.status === 'completed' || t.status === 'closed';
+    return true;
+  });
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      className="max-w-6xl mx-auto px-3 sm:px-6 space-y-6 pb-12"
+      className="max-w-6xl mx-auto px-0 sm:px-6 space-y-6 pb-24 md:pb-12"
     >
+      {/* ================================================================= */}
+      {/* MOBILE VIEW (SDMS-Mobile-App my-tickets Replica)                  */}
+      {/* ================================================================= */}
+      <div className="md:hidden space-y-4">
+        {/* Maintenance Featured Banner Card */}
+        <div className="bg-white rounded-2xl border border-[#E2E8F0] overflow-hidden shadow-sm">
+          <div className="relative h-36 bg-[#0F172A]">
+            <img
+              src="/mobile-screen-dashbaord-pngs/maintenance-report.webp"
+              alt="Any Issues Buddy"
+              className="w-full h-full object-cover opacity-85"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0F172A]/85 via-[#0F172A]/40 to-transparent flex items-center p-4">
+              <h2 className="text-[22px] font-extrabold text-white leading-tight">
+                Any Issues<br />Buddy?
+              </h2>
+            </div>
+          </div>
+          <div className="p-3.5">
+            <button
+              onClick={() => setShowRaiseModal(true)}
+              className="w-full py-2.5 px-4 rounded-xl bg-[#0047BA] text-white text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.99]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Raise Maintenance Ticket</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 3 Mini Stats Cards */}
+        <div className="grid grid-cols-3 gap-2.5">
+          <div className="rounded-2xl border border-[#FDE68A] bg-[#FEF3C7] p-3 text-center">
+            <p className="text-[20px] font-extrabold text-[#B45309]">{pendingStrictCount}</p>
+            <p className="text-[11px] font-bold text-[#92400E]">Pending</p>
+          </div>
+          <div className="rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] p-3 text-center">
+            <p className="text-[20px] font-extrabold text-[#1D4ED8]">{inProgCount}</p>
+            <p className="text-[11px] font-bold text-[#1E40AF]">In Progress</p>
+          </div>
+          <div className="rounded-2xl border border-[#BBF7D0] bg-[#DCFCE7] p-3 text-center">
+            <p className="text-[20px] font-extrabold text-[#15803D]">{completedCount}</p>
+            <p className="text-[11px] font-bold text-[#166534]">Resolved</p>
+          </div>
+        </div>
+
+        {/* Segmented Filter Switcher */}
+        <div className="bg-[#F1F5F9] p-1 rounded-xl grid grid-cols-4 gap-1">
+          {[
+            { id: 'all', label: 'All', count: tickets.length },
+            { id: 'pending', label: 'Pending', count: pendingStrictCount },
+            { id: 'in_progress', label: 'Active', count: inProgCount },
+            { id: 'completed', label: 'Resolved', count: completedCount },
+          ].map((tab) => {
+            const active = mobileFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setMobileFilter(tab.id)}
+                className={`py-2 px-1 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
+                  active ? 'bg-white text-[#0047BA] shadow-xs' : 'text-[#64748B]'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-extrabold ${
+                    active ? 'bg-[#DBEAFE] text-[#0047BA]' : 'bg-[#E2E8F0] text-[#64748B]'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Complaints Cards List */}
+        {mobileFilteredTickets.length > 0 ? (
+          <div className="space-y-3">
+            {mobileFilteredTickets.map((item, idx) => {
+              const st = (item.status || '').toLowerCase();
+              const stBadge =
+                st === 'pending'
+                  ? { bg: '#FEF3C7', text: '#B45309', border: '#FDE68A', label: 'Pending' }
+                  : st === 'approaching'
+                  ? { bg: '#E0F2FE', text: '#0369A1', border: '#BAE6FD', label: 'Assigned' }
+                  : st === 'resolving'
+                  ? { bg: '#F3E8FF', text: '#6B21A8', border: '#E9D5FF', label: 'In Progress' }
+                  : st === 'completed'
+                  ? { bg: '#DCFCE7', text: '#15803D', border: '#BBF7D0', label: 'Resolved' }
+                  : { bg: '#F1F5F9', text: '#475569', border: '#E2E8F0', label: item.status || 'Closed' };
+              return (
+                <div
+                  key={item.id || idx}
+                  onClick={() => setSelectedTicket(item)}
+                  className="bg-white rounded-2xl border border-[#E2E8F0] p-4 shadow-xs space-y-2.5 cursor-pointer active:scale-[0.99]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[#0047BA] text-[11px] font-bold truncate max-w-[65%]">
+                      <Wrench className="w-3 h-3 shrink-0" />
+                      <span className="truncate">
+                        {item.category_name || 'Maintenance'}
+                        {item.sub_category_name ? ` • ${item.sub_category_name}` : ''}
+                      </span>
+                    </span>
+                    <span
+                      className="px-2.5 py-0.5 rounded-full border text-[10.5px] font-bold shrink-0"
+                      style={{ backgroundColor: stBadge.bg, color: stBadge.text, borderColor: stBadge.border }}
+                    >
+                      {stBadge.label}
+                    </span>
+                  </div>
+
+                  <h4 className="text-[14.5px] font-bold text-[#0F172A] truncate">
+                    {item.title || item.subject || 'Maintenance Request'}
+                  </h4>
+                  {item.description && (
+                    <p className="text-[12px] text-[#64748B] truncate">{item.description}</p>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#F1F5F9]">
+                    <div className="flex items-center gap-2 text-[11px] text-[#64748B] min-w-0">
+                      {(item.block_no || item.room_no) && (
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <MapPin className="w-3 h-3 shrink-0" />
+                          {item.block_no ? `Block ${item.block_no}` : ''}
+                          {item.block_no && item.room_no ? ' • ' : ''}
+                          {item.room_no ? `Room ${item.room_no}` : ''}
+                        </span>
+                      )}
+                      {item.created_at && (
+                        <span className="inline-flex items-center gap-1 shrink-0">
+                          <Clock className="w-3 h-3 text-[#94A3B8]" />
+                          {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                        </span>
+                      )}
+                    </div>
+                    <span className="inline-flex items-center gap-0.5 text-[11.5px] font-bold text-[#0047BA] shrink-0">
+                      View Details <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-[#E2E8F0] p-8 text-center">
+            <Ticket className="w-8 h-8 text-[#94A3B8] mx-auto" />
+            <p className="text-[14px] font-bold text-[#0F172A] mt-2">No Complaints Found</p>
+            <p className="text-[12px] text-[#64748B] mt-1">No maintenance requests match the selected filter.</p>
+          </div>
+        )}
+      </div>
+
+      {/* ================================================================= */}
+      {/* DESKTOP VIEW (Preserved 100% unchanged)                           */}
+      {/* ================================================================= */}
+      <div className="hidden md:block space-y-6">
       {/* Header Section */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
         <div>
@@ -447,8 +616,9 @@ const MyTickets = () => {
           </div>
         )}
       </AnimatePresence>
+      </div>
 
-      {/* POPUP MODAL: FILE A COMPLAINT */}
+      {/* POPUP MODAL: FILE A COMPLAINT (SHARED) */}
       <AnimatePresence>
         {showRaiseModal && (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">

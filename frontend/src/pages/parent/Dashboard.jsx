@@ -27,7 +27,9 @@ import {
   Home,
   Users,
   Award,
-  ArrowRight
+  ArrowRight,
+  ArrowUpDown,
+  ShieldCheck
 } from 'lucide-react';
 
 const formatCurrency = (amount) => {
@@ -200,8 +202,271 @@ const ParentDashboard = () => {
     );
   }
 
+  const mobileParentServices = [
+    { key: 'attendance', label: 'Attendance', route: '/parent/attendance', image: '/mobile-screen-dashbaord-pngs/attendance.webp' },
+    { key: 'fees', label: 'Fee Dues', route: '/parent/fees', image: '/mobile-screen-dashbaord-pngs/fees.webp' },
+    { key: 'timetable', label: 'Timetable', route: '/parent/timetable', image: '/mobile-screen-dashbaord-pngs/timetable.webp' },
+    { key: 'transport', label: 'Bus (GPS)', route: '/parent/transport', image: '/mobile-screen-dashbaord-pngs/transport.webp', show: Boolean(transportPass) },
+    { key: 'calendar', label: 'Calendar', route: '/parent/calendar', image: '/mobile-screen-dashbaord-pngs/academic.webp' },
+    { key: 'announcements', label: 'Circulars', route: '/parent/announcements', image: '/mobile-screen-dashbaord-pngs/polls.webp' },
+    { key: 'profile', label: 'Profile', route: '/parent/profile', image: '/mobile-screen-dashbaord-pngs/documents.webp' },
+    { key: 'id-card', label: 'ID Card', route: '/parent/id-card', image: '/mobile-screen-dashbaord-pngs/crt-portal.webp' },
+  ].filter((s) => s.show !== false);
+
   return (
-    <div className="w-full max-w-7xl mx-auto flex-1 flex flex-col min-h-full space-y-6 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-10 font-sans">
+    <>
+      {/* ================================================================= */}
+      {/* MOBILE VIEW (SDMS-Mobile-App ParentDashboardView Replica)         */}
+      {/* ================================================================= */}
+      <div className="md:hidden px-4 pt-3 pb-24 space-y-5 bg-[#F8FAFC]">
+        {/* Royal Blue Ward Hero Card */}
+        <div
+          className="rounded-[22px] p-4.5 text-white shadow-md space-y-3.5"
+          style={{ background: 'linear-gradient(135deg, #003896 0%, #0047BA 55%, #0284C7 100%)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 border border-white/20">
+              <ShieldCheck className="w-3 h-3 text-white" />
+              <span className="text-[10px] font-extrabold tracking-wider">PARENT PORTAL</span>
+            </div>
+
+            {childrenList.length > 1 && (
+              <button
+                type="button"
+                disabled={switchingChild}
+                onClick={() => {
+                  const nextChild = childrenList.find((c) => String(c.id) !== String(user?.studentId || user?.id));
+                  if (nextChild) handleSwitchChild(nextChild.id);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/20 text-white text-[11px] font-bold"
+              >
+                <ArrowUpDown className="w-3 h-3" />
+                <span>{switchingChild ? 'Switching...' : 'Switch Ward'}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3.5">
+            <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-white/80 bg-white/20 flex items-center justify-center shrink-0">
+              {photoUrl ? (
+                <img src={photoUrl} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <User className="w-8 h-8 text-white" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <h2 className="text-[18px] font-extrabold leading-tight truncate">
+                {display?.student_name || 'Student Name'}
+              </h2>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="px-2 py-0.5 rounded-md bg-white/20 text-[10.5px] font-bold">
+                  Adm: {display?.admission_number || 'N/A'}
+                </span>
+                {display?.pin_no && display.pin_no !== display.admission_number && (
+                  <span className="px-2 py-0.5 rounded-md bg-white/20 text-[10.5px] font-bold">
+                    PIN: {display.pin_no}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11.5px] text-white/90 truncate">
+                {display?.college || 'Pydah College of Engineering'}
+              </p>
+              <p className="text-[11.5px] font-semibold text-[#DBEAFE] truncate">
+                {display?.course || 'B.Tech'} • {display?.branch || 'CSE'} • Year {display?.current_year || 1} / Sem {display?.current_semester || 1}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+            <button
+              type="button"
+              onClick={() => navigate('/parent/id-card')}
+              className="py-2.5 px-3 rounded-xl border border-white/40 bg-white/10 text-white text-[12px] font-bold flex items-center justify-center gap-1.5"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Digital ID Card</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/parent/profile')}
+              className="py-2.5 px-3 rounded-xl bg-white text-[#0047BA] text-[12px] font-bold flex items-center justify-center gap-1.5"
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>Full Profile</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 4 Quick Metric Cards */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate('/parent/attendance')}
+            className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-2xl p-3.5 text-left space-y-1"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11.5px] font-bold text-[#475569]">Attendance</span>
+              <CheckCircle2 className="w-4 h-4 text-[#0047BA]" />
+            </div>
+            <p className="text-[22px] font-extrabold text-[#0047BA] leading-tight">
+              {Number(attendance.percentage || 0).toFixed(1)}%
+            </p>
+            <span className="text-[11px] font-medium text-[#64748B] block">Live Academic Status</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/parent/fees')}
+            className={`rounded-2xl p-3.5 text-left border space-y-1 ${
+              feeMetrics.due > 0
+                ? 'bg-[#FFFBEB] border-[#FDE68A]'
+                : 'bg-[#ECFDF5] border-[#A7F3D0]'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11.5px] font-bold text-[#475569]">Fee Dues</span>
+              <CreditCard className={`w-4 h-4 ${feeMetrics.due > 0 ? 'text-[#D97706]' : 'text-[#16A34A]'}`} />
+            </div>
+            <p className={`text-[20px] font-extrabold leading-tight ${feeMetrics.due > 0 ? 'text-[#B45309]' : 'text-[#15803D]'}`}>
+              {feeMetrics.due > 0 ? formatCurrency(feeMetrics.due) : 'All Clear'}
+            </p>
+            <span className="text-[11px] font-medium text-[#64748B] block">
+              {feeMetrics.due > 0 ? 'Payment Pending' : 'No Overdue Dues'}
+            </span>
+          </button>
+
+          <div className="bg-[#FAF5FF] border border-[#E9D5FF] rounded-2xl p-3.5 text-left space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[11.5px] font-bold text-[#475569]">Today&apos;s Status</span>
+              <Clock className="w-4 h-4 text-[#9333EA]" />
+            </div>
+            <p className="text-[17px] font-extrabold text-[#9333EA] leading-tight truncate">
+              {attendance.todayStatus || 'Present'}
+            </p>
+            <span className="text-[11px] font-medium text-[#64748B] block">Daily Attendance Log</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate('/parent/timetable')}
+            className="bg-[#F0FDFA] border border-[#99F6E4] rounded-2xl p-3.5 text-left space-y-1"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11.5px] font-bold text-[#475569]">Timetable</span>
+              <GraduationCap className="w-4 h-4 text-[#0D9488]" />
+            </div>
+            <p className="text-[17px] font-extrabold text-[#0D9488] leading-tight">
+              Year {display?.current_year || 1}
+            </p>
+            <span className="text-[11px] font-medium text-[#64748B] block">View Daily Periods ›</span>
+          </button>
+        </div>
+
+        {/* Portals & Services 3-Column Grid */}
+        <div className="space-y-2.5">
+          <h3 className="text-[16px] font-extrabold text-[#0F172A]">Portals &amp; Services</h3>
+          <div className="grid grid-cols-3 gap-2.5">
+            {mobileParentServices.map((action) => (
+              <button
+                key={action.key}
+                type="button"
+                onClick={() => navigate(action.route)}
+                className="bg-white rounded-2xl border border-[#E2E8F0] p-3 flex flex-col items-center gap-2 shadow-2xs active:scale-[0.97] transition-transform"
+              >
+                <img src={action.image} alt={action.label} className="w-11 h-11 object-contain" />
+                <span className="text-[11.5px] font-bold text-[#1E293B] truncate w-full text-center">
+                  {action.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Today's Classes */}
+        {todayClasses.length > 0 && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[16px] font-extrabold text-[#0F172A]">Today&apos;s Classes</h3>
+              <button
+                type="button"
+                onClick={() => navigate('/parent/timetable')}
+                className="text-[12px] font-bold text-[#0047BA]"
+              >
+                Full Schedule ›
+              </button>
+            </div>
+            <div className="space-y-2">
+              {todayClasses.map((item, idx) => (
+                <div
+                  key={item.id || idx}
+                  className="bg-white rounded-2xl border border-[#E2E8F0] p-3 flex items-center gap-3 shadow-2xs"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#0047BA] font-extrabold text-[12px] flex items-center justify-center shrink-0">
+                    P{item.slot_order || idx + 1}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13.5px] font-bold text-[#0F172A] truncate">
+                      {item.subject_name || 'Academic Lecture'}
+                    </p>
+                    <p className="text-[11.5px] text-[#64748B] truncate">
+                      {formatTime12h(item.start_time)} – {formatTime12h(item.end_time)}
+                      {item.faculty_name ? ` • ${item.faculty_name}` : ''}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Ward Notices & Circulars */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[16px] font-extrabold text-[#0F172A]">Ward Notices &amp; Circulars</h3>
+            <button
+              type="button"
+              onClick={() => navigate('/parent/announcements')}
+              className="text-[12px] font-bold text-[#0047BA]"
+            >
+              View All ›
+            </button>
+          </div>
+          {latestAnnouncements.length > 0 ? (
+            <div className="space-y-2">
+              {latestAnnouncements.slice(0, 3).map((item, idx) => (
+                <div
+                  key={item.id || idx}
+                  onClick={() => navigate('/parent/announcements')}
+                  className="bg-white rounded-2xl border border-[#E2E8F0] p-3.5 flex items-center gap-3 shadow-2xs cursor-pointer"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] flex items-center justify-center shrink-0">
+                    <Megaphone className="w-4 h-4 text-[#0047BA]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13.5px] font-bold text-[#0F172A] line-clamp-2">{item.title}</p>
+                    <p className="text-[11px] text-[#64748B] mt-0.5">
+                      {(item.createdAt || item.created_at)
+                        ? new Date(item.createdAt || item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+                        : 'Recent Circular'}
+                    </p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl border border-[#E2E8F0] p-4 flex items-center gap-2.5 text-[12.5px] font-semibold text-[#15803D]">
+              <CheckCircle2 className="w-5 h-5 text-[#16A34A] shrink-0" />
+              <span>All caught up! No unread notices for {display?.student_name || 'your ward'}.</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ================================================================= */}
+      {/* DESKTOP VIEW (Preserved 100% unchanged)                           */}
+      {/* ================================================================= */}
+      <div className="hidden md:flex w-full max-w-7xl mx-auto flex-1 flex-col min-h-full space-y-6 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-10 font-sans">
       {/* Multi-Child Selector Banner (if parent has multiple children) */}
       {childrenList.length > 1 && (
         <div className="p-3 bg-surface rounded-2xl border border-primary/30 shadow-xs flex items-center justify-between gap-3 overflow-x-auto">
@@ -717,7 +982,8 @@ const ParentDashboard = () => {
           </section>
         </div>
       </div>
-    </div>
+      </div>
+    </>
   );
 };
 

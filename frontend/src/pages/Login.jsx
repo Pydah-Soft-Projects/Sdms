@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
-import { LogIn, Loader2, Eye, EyeOff, Users, Home, Clock, User, ArrowRight, Phone, ShieldCheck } from 'lucide-react';
+import { LogIn, Loader2, Eye, EyeOff, Users, Home, Clock, User, ArrowRight, Phone, ShieldCheck, Lock, AlertCircle, Languages, ChevronDown, Check, ChevronRight } from 'lucide-react';
 import useAuthStore from '../store/authStore';
 import toast from 'react-hot-toast';
 import api, { CRM_BACKEND_URL, CRM_FRONTEND_URL } from '../config/api';
@@ -49,6 +49,92 @@ const Login = () => {
   const [parentLoading, setParentLoading] = useState(false);
   const [selectionToken, setSelectionToken] = useState(null);
   const [linkedStudents, setLinkedStudents] = useState([]);
+  const [mobileLang, setMobileLang] = useState('en');
+  const [mobileLangOpen, setMobileLangOpen] = useState(false);
+
+  const mobileStrings = mobileLang === 'te' ? {
+    welcomeTitle: 'మళ్ళీ స్వాగతం',
+    parentPortalTitle: 'పేరెంట్ పోర్టల్',
+    studentTab: 'విద్యార్థి',
+    parentTab: 'తల్లిదండ్రులు',
+    staffTab: 'సిబ్బంది',
+    identifierLabel: 'రోల్ నంబర్ / పిన్ / ఇమెయిల్',
+    identifierPlaceholder: 'ఉదా. 246T1A0301 లేదా పిన్',
+    passwordLabel: 'పాస్‌వర్డ్',
+    passwordPlaceholder: 'మీ పాస్‌వర్డ్ ఎంటర్ చేయండి',
+    forgotPasswordLink: 'పాస్‌వర్డ్ మర్చిపోయారా?',
+    signInStudentBtn: 'విద్యార్థిగా లాగిన్ అవ్వండి',
+    signInStaffBtn: 'సిబ్బందిగా లాగిన్ అవ్వండి',
+    parentMobileLabel: 'నమోదైన మొబైల్ నంబర్',
+    parentMobilePlaceholder: 'ఉదా. 9876543210',
+    parentNotice: 'మీ విద్యార్థి కళాశాల రికార్డులలో నమోదైన మొబైల్ నంబర్‌కు వన్-టైమ్ పాస్‌వర్డ్ (OTP) పంపబడుతుంది.',
+    sendOtpBtn: 'OTP పంపండి',
+    otpSentToPrefix: 'OTP +91 కు పంపబడింది',
+    editBtn: 'మార్చండి',
+    otpLabel: '6-అంకెల వెరిఫికేషన్ కోడ్',
+    otpPlaceholder: 'ఉదా. 123456',
+    resendOtpLink: 'మళ్ళీ OTP పంపండి',
+    verifySignInBtn: 'వెరిఫై & సైన్ ఇన్',
+    selectWardHeading: 'విద్యార్థిని ఎంచుకోండి',
+    selectWardSub: 'ఈ నంబర్‌కు ఒకటి కంటే ఎక్కువ మంది విద్యార్థులు అనుసంధానించబడి ఉన్నారు:',
+    securedByText: 'కాంపో యూనిఫైడ్ అథెంటికేషన్ ద్వారా సురక్షితం',
+    supportText: 'సహాయం కావాలా? మీ క్యాంపస్ అడ్మినిస్ట్రేషన్‌ను సంప్రదించండి',
+  } : {
+    welcomeTitle: 'Welcome Back Buddy',
+    parentPortalTitle: 'Parent Portal',
+    studentTab: 'Student',
+    parentTab: 'Parent',
+    staffTab: 'Staff',
+    identifierLabel: 'Roll Number / PIN / Email',
+    identifierPlaceholder: 'e.g. 246T1A0301 or PIN',
+    passwordLabel: 'Password',
+    passwordPlaceholder: 'Enter your password',
+    forgotPasswordLink: 'Forgot Password?',
+    signInStudentBtn: 'Sign In as Student',
+    signInStaffBtn: 'Sign In as Staff',
+    parentMobileLabel: 'Registered Mobile Number',
+    parentMobilePlaceholder: 'e.g. 9876543210',
+    parentNotice: "We will send a one-time password (OTP) to the mobile number registered in your ward's college records.",
+    sendOtpBtn: 'Send OTP',
+    otpSentToPrefix: 'OTP sent to +91',
+    editBtn: 'Edit',
+    otpLabel: '6-Digit Verification Code',
+    otpPlaceholder: 'e.g. 123456',
+    resendOtpLink: 'Resend OTP',
+    verifySignInBtn: 'Verify & Sign In',
+    selectWardHeading: 'Select Ward Profile',
+    selectWardSub: 'Multiple students are linked to this number. Select which ward to sign into:',
+    securedByText: 'Secured by Campo Unified Authentication',
+    supportText: 'Need assistance? Reach out to your Campus Administration',
+  };
+  const mt = isParentLogin ? mobileStrings : {
+    welcomeTitle: 'Welcome Back Buddy',
+    parentPortalTitle: 'Parent Portal',
+    studentTab: 'Student',
+    parentTab: 'Parent',
+    staffTab: 'Staff',
+    identifierLabel: 'Roll Number / PIN / Email',
+    identifierPlaceholder: 'e.g. 246T1A0301 or PIN',
+    passwordLabel: 'Password',
+    passwordPlaceholder: 'Enter your password',
+    forgotPasswordLink: 'Forgot Password?',
+    signInStudentBtn: 'Sign In as Student',
+    signInStaffBtn: 'Sign In as Staff',
+    parentMobileLabel: 'Registered Mobile Number',
+    parentMobilePlaceholder: 'e.g. 9876543210',
+    parentNotice: "We will send a one-time password (OTP) to the mobile number registered in your ward's college records.",
+    sendOtpBtn: 'Send OTP',
+    otpSentToPrefix: 'OTP sent to +91',
+    editBtn: 'Edit',
+    otpLabel: '6-Digit Verification Code',
+    otpPlaceholder: 'e.g. 123456',
+    resendOtpLink: 'Resend OTP',
+    verifySignInBtn: 'Verify & Sign In',
+    selectWardHeading: 'Select Ward Profile',
+    selectWardSub: 'Multiple students are linked to this number. Select which ward to sign into:',
+    securedByText: 'Secured by Campo Unified Authentication',
+    supportText: 'Need assistance? Reach out to your Campus Administration',
+  };
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -386,8 +472,317 @@ const Login = () => {
   }
 
   return (
-    <div
-      className="min-h-screen flex items-center justify-center p-2 sm:p-4 animate-fade-in overflow-x-hidden relative login-stars-optimized"
+    <>
+      {/* Mobile View: Exact SDMS-Mobile-App Login Screen Replica */}
+      <div
+        className="md:hidden min-h-screen w-full relative flex flex-col justify-center px-6 pt-11 pb-10 bg-[#F0F6FF] bg-cover bg-center overflow-x-hidden"
+        style={{
+          backgroundImage: "url('/mobile-screen-dashbaord-pngs/Campo-Login-BG.webp')",
+          backgroundSize: '100% 100%',
+        }}
+      >
+        {/* Parent-Only Language Dropdown placed in top-right */}
+        {isParentLogin && (
+          <div className="fixed top-5 right-5 z-50">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMobileLangOpen(!mobileLangOpen)}
+                className="flex items-center gap-[5px] bg-white/95 rounded-[18px] px-2.5 py-[5px] border border-[#CBD5E1]/95 shadow-sm text-[12px] font-bold text-[#1E3A8A]"
+              >
+                <Languages size={14} color="#1E3A8A" />
+                <span>{mobileLang === 'te' ? 'తెలుగు' : 'English'}</span>
+                <ChevronDown size={13} color="#1E3A8A" />
+              </button>
+              {mobileLangOpen && (
+                <div className="absolute right-0 mt-1.5 w-28 bg-white rounded-xl border border-[#E2E8F0] shadow-lg overflow-hidden py-1">
+                  {[
+                    { code: 'en', label: 'English' },
+                    { code: 'te', label: 'తెలుగు' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      onClick={() => {
+                        setMobileLang(opt.code);
+                        setMobileLangOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-3 py-2 text-[12px] font-semibold ${
+                        mobileLang === opt.code ? 'bg-[#EFF6FF] text-[#1E3A8A] font-bold' : 'text-[#334155]'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {mobileLang === opt.code && <Check size={12} color="#1E3A8A" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="w-full max-w-sm mx-auto">
+          {/* Branding & Welcome Header */}
+          <div className="flex flex-col items-center mb-[26px]">
+            <img
+              src="/mobile-screen-dashbaord-pngs/campo-logo.png"
+              alt="CAMPO"
+              className="w-[200px] h-[58px] object-contain mb-4"
+            />
+            <h1 className="text-[24px] font-bold text-[#0F172A] text-center tracking-[-0.3px] mb-1.5">
+              {isParentLogin ? mt.parentPortalTitle : mt.welcomeTitle}
+            </h1>
+          </div>
+
+          {/* Role Switcher Segmented Control */}
+          <div className="flex bg-white/85 rounded-[28px] p-1 mb-5 border border-[#E2E8F0]/80">
+            {[
+              { id: 'student', label: mt.studentTab, icon: User },
+              { id: 'parent', label: mt.parentTab, icon: Users },
+              { id: 'staff', label: mt.staffTab, icon: ShieldCheck },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const isSelected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => switchTab(tab.id)}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-[24px] text-[13px] font-bold transition-all ${
+                    isSelected ? 'bg-[#1E3A8A] text-white' : 'bg-transparent text-[#64748B]'
+                  }`}
+                >
+                  <Icon size={15} color={isSelected ? '#FFFFFF' : '#64748B'} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* SSO error banner */}
+          {ssoError && (
+            <div className="mb-4 bg-[#FEF2F2] border border-[#FCA5A5] rounded-[14px] px-3 py-2.5 flex items-center gap-2">
+              <AlertCircle size={18} color="#B91C1C" className="shrink-0" />
+              <p className="text-[12.5px] font-semibold text-[#B91C1C]">{ssoError}</p>
+            </div>
+          )}
+
+          {/* TAB 1: STUDENT / STAFF LOGIN */}
+          {!isParentLogin ? (
+            <form onSubmit={handleSubmit}>
+              <div className="mb-[18px]">
+                <label className="block text-[13px] font-semibold text-[#334155] mb-[7px] tracking-[0.2px]">
+                  {isStudentLogin ? mt.identifierLabel : 'Username / Email'}
+                </label>
+                <div className="flex items-center bg-white border-[1.5px] border-[#E2E8F0] rounded-[28px] px-[18px] h-[50px] focus-within:border-[#1D4ED8]">
+                  <User size={19} color="#64748B" className="mr-3 shrink-0" />
+                  <input
+                    type="text"
+                    name="username"
+                    required
+                    placeholder={isStudentLogin ? mt.identifierPlaceholder : 'Enter your username or email'}
+                    value={formData.username}
+                    onChange={handleChange}
+                    className="w-full bg-transparent text-[14px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="mb-[18px]">
+                <label className="block text-[13px] font-semibold text-[#334155] mb-[7px] tracking-[0.2px]">
+                  {mt.passwordLabel}
+                </label>
+                <div className="flex items-center bg-white border-[1.5px] border-[#E2E8F0] rounded-[28px] px-[18px] h-[50px] focus-within:border-[#1D4ED8]">
+                  <Lock size={19} color="#64748B" className="mr-3 shrink-0" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    name="password"
+                    required
+                    placeholder={mt.passwordPlaceholder}
+                    value={formData.password}
+                    onChange={handleChange}
+                    className="w-full bg-transparent text-[14px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="ml-2 text-[#64748B] shrink-0"
+                  >
+                    {showPassword ? <EyeOff size={19} color="#64748B" /> : <Eye size={19} color="#64748B" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex justify-end -mt-1 mb-5">
+                <button
+                  type="button"
+                  onClick={() => setShowForgotModal(true)}
+                  className="text-[13px] font-semibold text-[#1E3A8A]"
+                >
+                  {mt.forgotPasswordLink}
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full h-[52px] bg-[#1E3A8A] text-white rounded-[28px] font-bold text-[15px] flex items-center justify-center gap-2 shadow-sm active:opacity-90 disabled:opacity-70"
+              >
+                {loading ? (
+                  <Loader2 className="animate-spin" size={20} color="#FFFFFF" />
+                ) : (
+                  <>
+                    <span>{isStudentLogin ? mt.signInStudentBtn : mt.signInStaffBtn}</span>
+                    <ArrowRight size={18} color="#FFFFFF" />
+                  </>
+                )}
+              </button>
+            </form>
+          ) : (
+            /* TAB 2: PARENT PORTAL OTP LOGIN */
+            <div>
+              {parentStep === 'mobile' && (
+                <form onSubmit={handleParentSendOtp}>
+                  <div className="mb-[18px]">
+                    <label className="block text-[13px] font-semibold text-[#334155] mb-[7px] tracking-[0.2px]">
+                      {mt.parentMobileLabel}
+                    </label>
+                    <div className="flex items-center bg-white border-[1.5px] border-[#E2E8F0] rounded-[28px] px-[18px] h-[50px] focus-within:border-[#1D4ED8]">
+                      <Phone size={19} color="#64748B" className="mr-3 shrink-0" />
+                      <input
+                        type="tel"
+                        required
+                        maxLength={10}
+                        placeholder={mt.parentMobilePlaceholder}
+                        value={parentMobile}
+                        onChange={(e) => setParentMobile(e.target.value)}
+                        className="w-full bg-transparent text-[14px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[12px] text-[#64748B] leading-[17px] -mt-1 mb-4 px-1">
+                    {mt.parentNotice}
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={parentLoading}
+                    className="w-full h-[52px] bg-[#1E3A8A] text-white rounded-[28px] font-bold text-[15px] flex items-center justify-center gap-2 active:opacity-90 disabled:opacity-70"
+                  >
+                    {parentLoading ? (
+                      <Loader2 className="animate-spin" size={20} color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <span>{mt.sendOtpBtn}</span>
+                        <ArrowRight size={18} color="#FFFFFF" />
+                      </>
+                    )}
+                  </button>
+                </form>
+              )}
+
+              {parentStep === 'otp' && (
+                <form onSubmit={handleParentVerifyOtp}>
+                  <div className="flex items-center justify-between bg-[#EFF6FF] border border-[#DBEAFE] rounded-[14px] px-3.5 py-2.5 mb-3.5">
+                    <span className="text-[12.5px] font-bold text-[#1E3A8A]">
+                      {mt.otpSentToPrefix} {parentMobile}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setParentStep('mobile')}
+                      className="text-[12.5px] font-bold text-[#1E3A8A] underline"
+                    >
+                      {mt.editBtn}
+                    </button>
+                  </div>
+                  <div className="mb-[18px]">
+                    <label className="block text-[13px] font-semibold text-[#334155] mb-[7px] tracking-[0.2px]">
+                      {mt.otpLabel}
+                    </label>
+                    <div className="flex items-center bg-white border-[1.5px] border-[#E2E8F0] rounded-[28px] px-[18px] h-[50px] focus-within:border-[#1D4ED8]">
+                      <ShieldCheck size={19} color="#64748B" className="mr-3 shrink-0" />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        placeholder={mt.otpPlaceholder}
+                        value={parentOtp}
+                        onChange={(e) => setParentOtp(e.target.value.replace(/\D/g, ''))}
+                        className="w-full bg-transparent text-[14px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none tracking-widest"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end -mt-1 mb-5">
+                    <button
+                      type="button"
+                      onClick={handleParentSendOtp}
+                      disabled={parentLoading}
+                      className="text-[13px] font-semibold text-[#1E3A8A]"
+                    >
+                      {mt.resendOtpLink}
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={parentLoading}
+                    className="w-full h-[52px] bg-[#1E3A8A] text-white rounded-[28px] font-bold text-[15px] flex items-center justify-center gap-2 active:opacity-90 disabled:opacity-70"
+                  >
+                    {parentLoading ? (
+                      <Loader2 className="animate-spin" size={20} color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <span>{mt.verifySignInBtn}</span>
+                        <ArrowRight size={18} color="#FFFFFF" />
+                      </>
+                    )}
+                  </button>
+                </form>
+              )}
+
+              {parentStep === 'select' && (
+                <div className="space-y-2.5 mb-2.5">
+                  <h2 className="text-[16px] font-bold text-[#0F172A]">{mt.selectWardHeading}</h2>
+                  <p className="text-[12.5px] text-[#64748B] leading-[17px]">{mt.selectWardSub}</p>
+                  <div className="space-y-2 mt-1.5">
+                    {linkedStudents.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        disabled={parentLoading}
+                        onClick={() => handleParentSelectStudent(s.id)}
+                        className="w-full flex items-center gap-3 bg-white border border-[#E2E8F0] rounded-[16px] p-3.5 text-left shadow-xs active:opacity-85 disabled:opacity-60"
+                      >
+                        <div className="w-10 h-10 rounded-full bg-[#EFF6FF] flex items-center justify-center shrink-0">
+                          <User size={20} color="#0047BA" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[14px] font-bold text-[#0F172A] truncate">{s.student_name}</p>
+                          <p className="text-[11.5px] text-[#64748B] font-semibold mt-0.5">Adm: {s.admission_number}</p>
+                          <p className="text-[11px] text-[#1E3A8A] font-bold mt-0.5">{s.course} • {s.branch}</p>
+                        </div>
+                        <ChevronRight size={18} color="#64748B" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Footer / Support Notice */}
+          <div className="flex flex-col items-center mt-7 px-4 gap-1.5">
+            <div className="flex items-center gap-1.5">
+              <ShieldCheck size={14} color="#64748B" />
+              <span className="text-[12px] text-[#64748B] font-medium">{mt.securedByText}</span>
+            </div>
+            <p className="text-[11.5px] text-[#94A3B8] text-center">{mt.supportText}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Desktop View (Unchanged) */}
+      <div
+        className="hidden md:flex min-h-screen items-center justify-center p-2 sm:p-4 animate-fade-in overflow-x-hidden relative login-stars-optimized"
       style={{
         '--primary': '#0284C7',
         '--primary-hover': '#0369A1',
@@ -692,6 +1087,7 @@ const Login = () => {
           </div>
         </div>
       </div>
+      </div>
 
       {/* Forgot Password Modal */}
       {showForgotModal && (
@@ -780,7 +1176,7 @@ const Login = () => {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 };
 

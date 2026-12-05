@@ -161,12 +161,18 @@ const StudentPortalLayoutSettings = ({ readOnly = false }) => {
                                     <Icon size={18} />
                                 </div>
                                 <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={Boolean(isEnabled)}
+                                    aria-label={`Toggle ${comp.label}`}
                                     onClick={() => handleToggle(comp.key)}
-                                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${isEnabled ? 'bg-primary' : 'bg-background'
+                                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${isEnabled
+                                        ? 'border-primary bg-primary'
+                                        : 'border-slate-400 bg-slate-300'
                                         }`}
                                 >
                                     <span
-                                        className={`inline-block h-3 w-3 transform rounded-full bg-surface transition-transform ${isEnabled ? 'translate-x-5' : 'translate-x-1'
+                                        className={`inline-block h-3 w-3 transform rounded-full bg-white shadow-sm transition-transform ${isEnabled ? 'translate-x-[18px]' : 'translate-x-1'
                                             }`}
                                     />
                                 </button>

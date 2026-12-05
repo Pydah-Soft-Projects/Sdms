@@ -1203,12 +1203,62 @@ const generateTemplatedCertificate = async (
 
   const contentWidth = pageWidth - paddingLeft - paddingRight;
 
-  // Calculate header height with validation (footer is completely removed)
+  // Calculate header and optional footer heights with validation
   const headerHeight = Math.min(
     Math.max(parseInt(template.header_height) || 80, 50),
     150,
   );
-  const footerHeight = 0;
+  const hasFooterDiskFile = Boolean(
+    template.footer_image_url &&
+    !String(template.footer_image_url).startsWith("/api/"),
+  );
+  const hasFooter = Boolean(
+    includeHeader && (collegeDetails?.footer_image || hasFooterDiskFile),
+  );
+  const footerHeight = hasFooter
+    ? Math.min(Math.max(parseInt(template.footer_height) || 65, 40), 140)
+    : 0;
+
+  const renderFooterBanner = () => {
+    if (!hasFooter) return;
+    const footerY = pageHeight - footerHeight;
+    const prevX = doc.x;
+    const prevY = doc.y;
+    if (collegeDetails.footer_image) {
+      try {
+        doc.image(collegeDetails.footer_image, 0, footerY, {
+          width: pageWidth,
+          height: footerHeight,
+        });
+      } catch (error) {
+        console.error("Error rendering footer image from buffer:", error);
+      }
+    } else if (hasFooterDiskFile) {
+      try {
+        const footerPath = path.join(
+          process.cwd(),
+          template.footer_image_url.startsWith("/")
+            ? template.footer_image_url.substring(1)
+            : template.footer_image_url,
+        );
+        if (fs.existsSync(footerPath)) {
+          doc.image(footerPath, 0, footerY, {
+            width: pageWidth,
+            height: footerHeight,
+          });
+        }
+      } catch (error) {
+        console.error("Error loading footer image from path:", error);
+      }
+    }
+    doc.x = prevX;
+    doc.y = prevY;
+  };
+
+  if (hasFooter) {
+    renderFooterBanner();
+    doc.on("pageAdded", renderFooterBanner);
+  }
 
   // Set initial Y position (will be adjusted after header is rendered)
   let currentY = paddingTop;
@@ -1260,9 +1310,10 @@ const generateTemplatedCertificate = async (
     currentY = Math.max(headerHeight + 15, paddingTop + 20);
   }
 
-  // Calculate maximum Y position (footer removed; maximize space up to bottom padding)
-  const hasFooter = false;
-  const maxContentY = pageHeight - paddingBottom - 10;
+  // Calculate maximum Y position (reserve bottom space when graphic footer banner is active)
+  const maxContentY = hasFooter
+    ? pageHeight - Math.max(paddingBottom, footerHeight + 10)
+    : pageHeight - paddingBottom - 10;
 
   // Helper function to render text section with justify alignment and dynamic formatting
   const renderSection = (content, yPosition, additionalSpacing = 15) => {
@@ -1797,7 +1848,6 @@ const generateTemplatedCertificate = async (
     );
   }
 
-  // Footer is completely removed as certificates only use dynamic college header letterhead
   doc.end();
 
   return new Promise((resolve, reject) => {

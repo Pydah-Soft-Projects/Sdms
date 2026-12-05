@@ -1152,6 +1152,7 @@ exports.downloadCertificate = async (req, res) => {
             SELECT sr.*, s.name as service_name, s.price as service_price, s.template_type, s.template_config, st.*,
             c.id as college_id, c.name as college_name, c.metadata as college_metadata, c.address as college_address,
             c.header_image as college_header_image, c.header_image_type as college_header_image_type,
+            c.footer_image as college_footer_image, c.footer_image_type as college_footer_image_type,
             c.principal_signature as college_principal_signature, c.principal_signature_type as college_principal_signature_type
             FROM service_requests sr
             JOIN services s ON sr.service_id = s.id
@@ -1234,6 +1235,10 @@ exports.downloadCertificate = async (req, res) => {
     if (request.college_header_image) {
       collegeDetails.header_image = request.college_header_image;
       collegeDetails.header_image_type = request.college_header_image_type;
+    }
+    if (request.college_footer_image) {
+      collegeDetails.footer_image = request.college_footer_image;
+      collegeDetails.footer_image_type = request.college_footer_image_type;
     }
     if (request.college_principal_signature) {
       collegeDetails.principal_signature = request.college_principal_signature;
@@ -1383,24 +1388,24 @@ exports.downloadCertificate = async (req, res) => {
           || config?.header_height
           || 85;
 
+        const hasFooterImage = Boolean(
+          collegeDetails.footer_image ||
+          collegeDetails.footer_image_url ||
+          config?.footer_image_url
+        );
         const enrichedConfig = {
           ...config,
           header_height: headerHeightVal,
           header_image_url: collegeDetails.header_image_url,
-          footer_image_url: null,
-          footer_height: 0,
-        };
-        const sanitizedCollegeDetails = {
-          ...collegeDetails,
-          footer_image: null,
-          footer_image_url: null,
+          footer_image_url: collegeDetails.footer_image_url || config?.footer_image_url || null,
+          footer_height: hasFooterImage ? (config?.footer_height || 65) : 0,
         };
 
         filePath = await pdfService.generateTemplatedCertificate(
           enrichedConfig,
           processedContent,
           effectiveStudent,
-          sanitizedCollegeDetails,
+          collegeDetails,
           genOptions,
         );
       } else {
@@ -1560,13 +1565,15 @@ exports.previewTemplate = async (req, res) => {
             collegeDetails.website = target.website;
           }
         }
-        // Add image URLs and binary data for templated certificate (footers omitted)
+        // Add image URLs and binary data for templated certificate
         if (target.header_image_url)
           collegeDetails.header_image_url = target.header_image_url;
-        collegeDetails.footer_image_url = null;
+        if (target.footer_image_url)
+          collegeDetails.footer_image_url = target.footer_image_url;
         if (target.header_image)
           collegeDetails.header_image = target.header_image;
-        collegeDetails.footer_image = null;
+        if (target.footer_image)
+          collegeDetails.footer_image = target.footer_image;
         if (target.principal_signature)
           collegeDetails.principal_signature = target.principal_signature;
         if (target.principal_signature_url)
@@ -1714,12 +1721,17 @@ exports.previewTemplate = async (req, res) => {
           bottomContent: replaceVariables(config.bottom_content),
         };
 
-        // Merge image URLs into config for the generator (no footer)
+        // Merge image URLs into config for the generator
+        const hasFooterImage = Boolean(
+          collegeDetails.footer_image ||
+          collegeDetails.footer_image_url ||
+          config?.footer_image_url
+        );
         const enrichedConfig = {
           ...config,
           header_image_url: collegeDetails.header_image_url,
-          footer_image_url: null,
-          footer_height: 0,
+          footer_image_url: collegeDetails.footer_image_url || config?.footer_image_url || null,
+          footer_height: hasFooterImage ? (config?.footer_height || 65) : 0,
         };
 
         filePath = await pdfService.generateTemplatedCertificate(

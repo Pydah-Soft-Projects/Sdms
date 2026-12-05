@@ -39,6 +39,11 @@ const CollegeConfiguration = () => {
   const [headerImagePreview, setHeaderImagePreview] = useState(null);
   const [removeHeaderImage, setRemoveHeaderImage] = useState(false);
 
+  // Footer Image / Photo Upload
+  const [footerImageFile, setFooterImageFile] = useState(null);
+  const [footerImagePreview, setFooterImagePreview] = useState(null);
+  const [removeFooterImage, setRemoveFooterImage] = useState(false);
+
   // Principal Signature
   const [signatureImage, setSignatureImage] = useState(null);
   const [signaturePreview, setSignaturePreview] = useState(null);
@@ -104,6 +109,9 @@ const CollegeConfiguration = () => {
 
     if (!college) {
       setHeaderContent('');
+      setFooterImagePreview(null);
+      setFooterImageFile(null);
+      setRemoveFooterImage(false);
       return;
     }
 
@@ -135,6 +143,15 @@ const CollegeConfiguration = () => {
     setHeaderImageFile(null);
     setRemoveHeaderImage(false);
 
+    // Footer Image
+    if (college.footer_image_url) {
+      setFooterImagePreview(`${baseURL}${college.footer_image_url}`);
+    } else {
+      setFooterImagePreview(null);
+    }
+    setFooterImageFile(null);
+    setRemoveFooterImage(false);
+
     // Signature
     if (college.principal_signature_url) {
       setSignaturePreview(`${baseURL}${college.principal_signature_url}`);
@@ -150,6 +167,13 @@ const CollegeConfiguration = () => {
     setHeaderImageFile(file);
     setHeaderImagePreview(URL.createObjectURL(file));
     setRemoveHeaderImage(false);
+  };
+
+  const handleFooterImageUpload = (file) => {
+    if (!file) return;
+    setFooterImageFile(file);
+    setFooterImagePreview(URL.createObjectURL(file));
+    setRemoveFooterImage(false);
   };
 
   const applyPreset = (presetKey) => {
@@ -207,6 +231,19 @@ const CollegeConfiguration = () => {
         });
       } else if (removeHeaderImage) {
         await api.delete(`/colleges/${selectedCollege.id}/header-image`);
+      }
+
+      // 3b. Upload or remove footer image if changed
+      if (footerImageFile) {
+        const formData = new FormData();
+        formData.append('footer', footerImageFile);
+        await api.post(`/colleges/${selectedCollege.id}/upload-footer`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        setFooterImageFile(null);
+      } else if (removeFooterImage) {
+        await api.delete(`/colleges/${selectedCollege.id}/footer-image`);
+        setRemoveFooterImage(false);
       }
 
       // 4. Upload or remove signature if changed
@@ -405,6 +442,64 @@ const CollegeConfiguration = () => {
                   accept="image/jpeg,image/png,image/webp"
                   className="hidden"
                   onChange={(e) => e.target.files?.[0] && handleHeaderImageUpload(e.target.files[0])}
+                />
+              </label>
+            )}
+          </div>
+
+          {/* Official College Footer Photo Banner Card */}
+          <div className="bg-surface p-6 rounded-2xl border border-border shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-main flex items-center gap-2">
+                  <Upload size={18} className="text-[var(--primary)]" />
+                  Official Footer Photo Banner (Letterhead Footer Image)
+                </h3>
+                <p className="text-xs text-muted-text">
+                  Upload an official graphic footer image (e.g. campus address strip or accreditation footer). If uploaded, this photo banner will be printed at the bottom of certificates.
+                </p>
+              </div>
+              {footerImagePreview && (
+                <span className="text-xs text-success font-semibold bg-[var(--success-light)] px-2.5 py-1 rounded-full border border-[var(--success-light)]">
+                  ✓ Photo Active
+                </span>
+              )}
+            </div>
+
+            {footerImagePreview ? (
+              <div className="relative flex items-center justify-center p-4 bg-background rounded-xl border border-border overflow-hidden">
+                <img
+                  src={footerImagePreview}
+                  alt="College Footer Banner"
+                  className="max-h-36 w-full object-contain rounded-lg"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFooterImageFile(null);
+                    setFooterImagePreview(null);
+                    setRemoveFooterImage(true);
+                  }}
+                  className="absolute top-2 right-2 p-1.5 bg-danger text-white rounded-full hover:bg-danger shadow-md transition"
+                  title="Remove footer image"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            ) : (
+              <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-border-strong rounded-xl cursor-pointer hover:border-primary transition bg-background">
+                <Upload className="text-muted-text mb-1.5" size={28} />
+                <span className="text-xs text-sub font-bold">
+                  Click to upload College Footer Photo / Letterhead Footer Banner
+                </span>
+                <span className="text-[10px] text-muted-text mt-0.5">
+                  PNG, JPG, WEBP (Recommended: 800x80px to 1200x150px)
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => e.target.files?.[0] && handleFooterImageUpload(e.target.files[0])}
                 />
               </label>
             )}

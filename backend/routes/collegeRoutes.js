@@ -23,6 +23,7 @@ router.post('/:id/upload-footer', upload.single('footer'), collegeController.upl
 router.post('/:id/upload-principal-signature', upload.single('signature'), collegeController.uploadPrincipalSignature);
 router.delete('/:id/principal-signature', collegeController.deletePrincipalSignature);
 router.delete('/:id/header-image', collegeController.deleteHeaderImage);
+router.delete('/:id/footer-image', collegeController.deleteFooterImage);
 
 // Super admin dashboard stats (college-wise) — must be before /:collegeId
 router.get('/dashboard-stats', attachUserScope, collegeController.getCollegeDashboardStats);

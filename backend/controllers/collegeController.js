@@ -352,6 +352,39 @@ exports.uploadFooterImage = async (req, res) => {
 };
 
 /**
+ * DELETE /api/colleges/:id/footer-image
+ * Remove footer image for college
+ */
+exports.deleteFooterImage = async (req, res) => {
+  try {
+    const collegeId = parseInt(req.params.id, 10);
+
+    if (!collegeId || Number.isNaN(collegeId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid college ID'
+      });
+    }
+
+    await masterPool.execute(
+      'UPDATE colleges SET footer_image = NULL, footer_image_type = NULL WHERE id = ?',
+      [collegeId]
+    );
+
+    res.json({
+      success: true,
+      message: 'Footer image removed successfully'
+    });
+  } catch (error) {
+    console.error('deleteFooterImage error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to remove footer image'
+    });
+  }
+};
+
+/**
  * GET /api/colleges/:id/header-image
  * Get header image for college
  */

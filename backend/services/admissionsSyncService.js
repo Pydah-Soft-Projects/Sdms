@@ -15,6 +15,36 @@ function parseJson(data) {
 }
 
 /**
+ * Sync student, father, and mother photos into nested JSON structure without overwriting with empty values.
+ */
+function syncPhotosToLeadData(targetObj, studentPhoto, fatherPhoto, motherPhoto) {
+  if (!targetObj || typeof targetObj !== 'object') return;
+  if (studentPhoto) {
+    if (!targetObj.studentInfo || typeof targetObj.studentInfo !== 'object') {
+      targetObj.studentInfo = {};
+    }
+    targetObj.studentInfo.photo = studentPhoto;
+  }
+  if (fatherPhoto || motherPhoto) {
+    if (!targetObj.parents || typeof targetObj.parents !== 'object') {
+      targetObj.parents = {};
+    }
+    if (fatherPhoto) {
+      if (!targetObj.parents.father || typeof targetObj.parents.father !== 'object') {
+        targetObj.parents.father = {};
+      }
+      targetObj.parents.father.photo = fatherPhoto;
+    }
+    if (motherPhoto) {
+      if (!targetObj.parents.mother || typeof targetObj.parents.mother !== 'object') {
+        targetObj.parents.mother = {};
+      }
+      targetObj.parents.mother.photo = motherPhoto;
+    }
+  }
+}
+
+/**
  * Extract clean value prioritizing direct column value, then JSON payload field.
  */
 function getValue(colVal, jsonObj, jsonKeys = []) {
@@ -426,6 +456,8 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             if (pincode) leadData.pincode = pincode;
             if (state) leadData.state = state;
 
+            syncPhotosToLeadData(leadData, studentPhoto, fatherPhoto, motherPhoto);
+
             // Sync merit status to lead_data
             leadData.qualification_merit = qualificationMerit;
             if (!leadData.qualifications || typeof leadData.qualifications !== 'object') {
@@ -663,6 +695,8 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             if (district) leadData.district = district;
             if (pincode) leadData.pincode = pincode;
             if (state) leadData.state = state;
+
+            syncPhotosToLeadData(leadData, studentPhoto, fatherPhoto, motherPhoto);
 
             // Sync merit status to lead_data
             leadData.qualification_merit = qualificationMerit;
@@ -943,10 +977,18 @@ async function syncAdmissionsToStudent(admissionNumber) {
       }
     }
 
+    // Resolve photos from Admissions DB (columns first, then lead_data JSON)
+    const admStudentPhoto = getValue(adm.student_photo, ld, ['student_photo']) || ld?.studentInfo?.photo || null;
+    const admFatherPhoto = getValue(adm.father_photo, ld, ['father_photo']) || ld?.parents?.father?.photo || null;
+    const admMotherPhoto = getValue(adm.mother_photo, ld, ['mother_photo']) || ld?.parents?.mother?.photo || null;
+
     // 4. Merge into student_data (preserve all existing fields)
     const updatedStudentData = {
       ...sData,
       ...certUpdates,
+      ...(admStudentPhoto ? { student_photo: admStudentPhoto } : {}),
+      ...(admFatherPhoto ? { father_photo: admFatherPhoto } : {}),
+      ...(admMotherPhoto ? { mother_photo: admMotherPhoto } : {}),
       registrationFormData: {
         ...(sData.registrationFormData || {}),
         certificate_checklist: {
@@ -955,15 +997,26 @@ async function syncAdmissionsToStudent(admissionNumber) {
         }
       }
     };
+    syncPhotosToLeadData(updatedStudentData, admStudentPhoto, admFatherPhoto, admMotherPhoto);
 
-    // 5. Update SDMS students table
+    // 5. Update SDMS students table (preserve existing photos when Admissions has none)
     await masterPool.query(
       `UPDATE students 
        SET student_data = ?, 
            certificates_status = COALESCE(?, certificates_status),
+           student_photo = COALESCE(NULLIF(?, ''), student_photo),
+           father_photo = COALESCE(NULLIF(?, ''), father_photo),
+           mother_photo = COALESCE(NULLIF(?, ''), mother_photo),
            updated_at = CURRENT_TIMESTAMP 
        WHERE id = ?`,
-      [JSON.stringify(updatedStudentData), finalCertStatus, student.id]
+      [
+        JSON.stringify(updatedStudentData),
+        finalCertStatus,
+        admStudentPhoto || '',
+        admFatherPhoto || '',
+        admMotherPhoto || '',
+        student.id
+      ]
     );
 
     return {

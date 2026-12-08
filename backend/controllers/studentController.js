@@ -616,12 +616,22 @@ exports.uploadStudentPhoto = async (req, res) => {
       });
     }
 
-    // Get student PIN number for logging
+    // Get student PIN number and student_data for logging and JSON sync
     const [studentRows] = await masterPool.query(
-      'SELECT pin_no FROM students WHERE admission_number = ?',
+      'SELECT pin_no, student_data FROM students WHERE admission_number = ?',
       [admissionNumber]
     );
     const pinNo = studentRows.length > 0 ? studentRows[0].pin_no : null;
+    let studentDataObj = {};
+    if (studentRows.length > 0 && studentRows[0].student_data) {
+      try {
+        studentDataObj = typeof studentRows[0].student_data === 'string'
+          ? JSON.parse(studentRows[0].student_data)
+          : studentRows[0].student_data;
+      } catch (e) {
+        studentDataObj = {};
+      }
+    }
 
     // Read file and convert to base64
     const fs = require('fs');
@@ -632,10 +642,17 @@ exports.uploadStudentPhoto = async (req, res) => {
     // Create data URL for the image
     const imageDataUrl = `data:${mimeType};base64,${base64Image}`;
 
+    // Keep student_data JSON in sync with student_photo column
+    studentDataObj.student_photo = imageDataUrl;
+    studentDataObj.studentInfo = {
+      ...(studentDataObj.studentInfo && typeof studentDataObj.studentInfo === 'object' ? studentDataObj.studentInfo : {}),
+      photo: imageDataUrl
+    };
+
     // Update student record with base64 image data
     const [result] = await masterPool.query(
-      'UPDATE students SET student_photo = ? WHERE admission_number = ?',
-      [imageDataUrl, admissionNumber]
+      'UPDATE students SET student_photo = ?, student_data = ? WHERE admission_number = ?',
+      [imageDataUrl, JSON.stringify(studentDataObj), admissionNumber]
     );
 
     if (result.affectedRows === 0) {
@@ -655,6 +672,11 @@ exports.uploadStudentPhoto = async (req, res) => {
     fs.unlinkSync(req.file.path);
 
     clearStudentsCache();
+
+    // Sync updated photo to Admissions DB without blocking the upload response
+    syncStudentToAdmissions(admissionNumber).catch((syncErr) => {
+      console.error(`Admissions photo sync error for ${admissionNumber}:`, syncErr.message);
+    });
 
     res.json({
       success: true,

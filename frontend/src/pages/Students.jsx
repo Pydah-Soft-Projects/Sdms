@@ -3406,7 +3406,7 @@ const Students = () => {
                 className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-white text-xs font-semibold bg-gradient-to-r from-primary to-primary border border-transparent shadow-xs hover:shadow active:scale-95 transition-all duration-300 touch-manipulation min-h-[38px] whitespace-nowrap flex-shrink-0"
               >
                 <Download size={16} />
-                <span>Export CSV</span>
+                <span>Export Excel</span>
               </button>
             )}
           </div>
@@ -6379,6 +6379,36 @@ const Students = () => {
         onClose={() => setShowExportModal(false)}
         filters={memoizedFilters}
         search={debouncedSearch}
+        filterSummary={(() => {
+          const parts = [];
+          if (memoizedFilters.college) {
+            const cMatch = colleges.find(
+              (c) => String(c.id) === String(memoizedFilters.college) || c.name === memoizedFilters.college
+            );
+            parts.push(cMatch?.name || memoizedFilters.college);
+          }
+          if (memoizedFilters.level) parts.push(String(memoizedFilters.level).toUpperCase());
+          if (memoizedFilters.course) {
+            const pMatch = (quickFilterOptions.courses || []).find(
+              (c) => String(c?.id) === String(memoizedFilters.course) || (c?.name || c) === memoizedFilters.course
+            );
+            parts.push(pMatch?.name || (typeof pMatch === 'string' ? pMatch : memoizedFilters.course));
+          }
+          if (memoizedFilters.branch) {
+            const bMatch = (quickFilterOptions.branches || []).find(
+              (b) => String(b?.id) === String(memoizedFilters.branch) || (b?.name || b) === memoizedFilters.branch
+            );
+            parts.push(bMatch?.name || (typeof bMatch === 'string' ? bMatch : memoizedFilters.branch));
+          }
+          if (memoizedFilters.batch) parts.push(`Batch ${memoizedFilters.batch}`);
+          if (memoizedFilters.year) parts.push(`Year ${memoizedFilters.year}`);
+          if (memoizedFilters.semester) parts.push(`Sem ${memoizedFilters.semester}`);
+          if (memoizedFilters.section) parts.push(`Sec ${memoizedFilters.section}`);
+          if (memoizedFilters.stud_type) parts.push(`Quota: ${memoizedFilters.stud_type}`);
+          if (memoizedFilters.student_status) parts.push(String(memoizedFilters.student_status));
+          if (debouncedSearch && debouncedSearch.trim()) parts.push(`Search: "${debouncedSearch.trim()}"`);
+          return parts.length > 0 ? parts.join(' \u00B7 ') : 'All Students';
+        })()}
         forms={forms}
         canViewField={(fieldKey) => (
           fieldKey === 'merit_status' ? showMeritColumn : canViewField(fieldKey)

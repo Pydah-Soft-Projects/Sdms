@@ -3,7 +3,7 @@ import { X, Download, CheckSquare, Square } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   buildExportFieldOptions,
-  buildStudentsCsv,
+  buildStudentsExcelBlob,
   DEFAULT_EXPORT_FIELD_KEYS,
   fetchStudentsForExport
 } from '../../utils/studentExportUtils';
@@ -13,6 +13,7 @@ const StudentExportModal = ({
   onClose,
   filters = {},
   search = '',
+  filterSummary = '',
   forms = [],
   canViewField = () => true,
   totalCount = 0
@@ -70,15 +71,20 @@ const StudentExportModal = ({
         return;
       }
 
-      const csvContent = buildStudentsCsv(exportStudents, selectedFields);
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const blob = await buildStudentsExcelBlob({
+        students: exportStudents,
+        selectedFields,
+        filters,
+        search,
+        filterSummary
+      });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       const hasFilters = Object.keys(filters).length > 0 || (search && search.trim());
       link.href = url;
       link.download = hasFilters
-        ? `students_filtered_${new Date().toISOString().split('T')[0]}.csv`
-        : `students_all_${new Date().toISOString().split('T')[0]}.csv`;
+        ? `students_filtered_${new Date().toISOString().split('T')[0]}.xlsx`
+        : `students_all_${new Date().toISOString().split('T')[0]}.xlsx`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -101,7 +107,7 @@ const StudentExportModal = ({
       <div className="bg-surface rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
         <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-[var(--background)]/50">
           <div>
-            <h2 className="text-lg font-bold text-main">Export Students to CSV</h2>
+            <h2 className="text-lg font-bold text-main">Export Students to Excel</h2>
             <p className="text-sm text-muted-text">
               Select the fields to include, matching the student details view.
               {totalCount > 0 ? ` ${totalCount.toLocaleString()} student${totalCount === 1 ? '' : 's'} match current filters.` : ''}
@@ -192,7 +198,7 @@ const StudentExportModal = ({
             className="flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-lg hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm font-medium"
           >
             <Download size={18} />
-            {downloading ? 'Preparing CSV...' : 'Download CSV'}
+            {downloading ? 'Preparing Excel...' : 'Download Excel'}
           </button>
         </div>
       </div>

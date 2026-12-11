@@ -7301,6 +7301,10 @@ exports.getQuickFilterOptions = async (req, res) => {
       yearWhereClause += ' AND batch = ?';
       yearParams.push(batch);
     }
+    if (req.query.student_status) {
+      yearWhereClause += ' AND student_status = ?';
+      yearParams.push(req.query.student_status);
+    }
     // Note: year and semester are NOT included in the WHERE clause for years/semesters queries
 
     const [yearRows] = await masterPool.query(

@@ -44,10 +44,10 @@ const StudentPromotions = () => {
   const [filters, setFilters] = useState({
     batch: '',
     course: '',
-    level: '',
     branch: '',
     year: '',
-    semester: ''
+    semester: '',
+    section: ''
   });
   const [searchTerm, setSearchTerm] = useState('');
   const [quickFilterOptions, setQuickFilterOptions] = useState({
@@ -55,7 +55,8 @@ const StudentPromotions = () => {
     courses: [],
     branches: [],
     years: [],
-    semesters: []
+    semesters: [],
+    sections: []
   });
   const [coursesWithLevels, setCoursesWithLevels] = useState([]); // Store courses with level info
   const [loadingFilters, setLoadingFilters] = useState(false);
@@ -114,7 +115,7 @@ const StudentPromotions = () => {
   // Fetch filter options with cascading filters
   useEffect(() => {
     fetchQuickFilterOptions(filters);
-  }, [filters.batch, filters.course]);
+  }, [filters.batch, filters.course, filters.branch, filters.year, filters.semester]);
 
   const fetchQuickFilterOptions = async (currentFilters = {}, excludeField = null) => {
     setLoadingFilters(true);
@@ -125,7 +126,10 @@ const StudentPromotions = () => {
       if (currentFilters.batch && excludeField !== 'batch') params.append('batch', currentFilters.batch);
       // Include course only if course is not being changed and branch is not being changed
       if (currentFilters.course && excludeField !== 'course' && excludeField !== 'branch') params.append('course', currentFilters.course);
-      // Don't pass branch, year, semester to get all available options
+      if (currentFilters.branch && excludeField !== 'branch') params.append('branch', currentFilters.branch);
+      if (currentFilters.year && excludeField !== 'year') params.append('year', currentFilters.year);
+      if (currentFilters.semester && excludeField !== 'semester') params.append('semester', currentFilters.semester);
+      params.append('student_status', 'Regular');
 
       const queryString = params.toString();
       const url = `/students/quick-filters${queryString ? `?${queryString}` : ''}`;
@@ -137,7 +141,8 @@ const StudentPromotions = () => {
           courses: currentFilters.course ? prev.courses : (data.courses || []),
           branches: data.branches || [],
           years: data.years || [],
-          semesters: data.semesters || []
+          semesters: data.semesters || [],
+          sections: data.sections || []
         }));
       }
     } catch (error) {
@@ -161,20 +166,23 @@ const StudentPromotions = () => {
 
       // Clear dependent filters when parent filter changes
       if (key === 'batch') {
-        // When batch changes, clear course, branch, year, and semester
+        // When batch changes, clear course, branch, year, semester, and section
         delete newFilters.course;
         delete newFilters.branch;
         delete newFilters.year;
         delete newFilters.semester;
+        delete newFilters.section;
       } else if (key === 'course') {
-        // When course changes, clear branch, year, and semester
+        // When course changes, clear branch, year, semester, and section
         delete newFilters.branch;
         delete newFilters.year;
         delete newFilters.semester;
+        delete newFilters.section;
       } else if (key === 'branch') {
-        // When branch changes, clear year and semester
+        // When branch changes, clear year, semester, and section
         delete newFilters.year;
         delete newFilters.semester;
+        delete newFilters.section;
       } else if (key === 'year') {
         // When year changes, clear semester
         delete newFilters.semester;
@@ -208,7 +216,8 @@ const StudentPromotions = () => {
       course: '',
       branch: '',
       year: '',
-      semester: ''
+      semester: '',
+      section: ''
     });
     setSearchTerm('');
     setCurrentPage(1);
@@ -219,6 +228,8 @@ const StudentPromotions = () => {
 
   // Use React Query to fetch paginated students with filters
   // Only show students with status "Regular" on promotions page
+  // When a section is selected, show all students in that section
+  const effectivePageSize = filters.section ? 'all' : pageSize;
   const hasActiveFilters = Object.values(filters).some(value => value) || searchTerm.trim().length > 0;
   const {
     data: studentsData,
@@ -226,8 +237,8 @@ const StudentPromotions = () => {
     isFetching: isFetchingStudents,
     refetch: refetchStudents
   } = useStudents({
-    page: currentPage,
-    pageSize: pageSize,
+    page: filters.section ? 1 : currentPage,
+    pageSize: effectivePageSize,
     sortBy: 'roll_number',
     sortOrder: 'asc',
     filters: {
@@ -236,6 +247,7 @@ const StudentPromotions = () => {
       branch: filters.branch,
       year: filters.year,
       semester: filters.semester,
+      section: filters.section,
       student_status: 'Regular', // Only show Regular students for promotions
     },
     search: searchTerm.trim(),
@@ -250,7 +262,7 @@ const StudentPromotions = () => {
   // Auto-select ALL students matching filters when filters are first applied
   useEffect(() => {
     if (hasActiveFilters && currentPage === 1 && totalStudents > 0) {
-      const filterKey = `${filters.batch}-${filters.course}-${filters.branch}-${filters.year}-${filters.semester}-${searchTerm}`;
+      const filterKey = `${filters.batch}-${filters.course}-${filters.branch}-${filters.year}-${filters.semester}-${filters.section}-${searchTerm}`;
 
       if (lastAutoSelectRef.current !== filterKey) {
         // Fetch and select all students matching current filters (only Regular status)
@@ -262,6 +274,7 @@ const StudentPromotions = () => {
             if (filters.branch) queryParams.append('filter_branch', filters.branch);
             if (filters.year) queryParams.append('filter_year', filters.year);
             if (filters.semester) queryParams.append('filter_semester', filters.semester);
+            if (filters.section) queryParams.append('filter_section', filters.section);
             if (searchTerm.trim()) queryParams.append('search', searchTerm.trim());
             queryParams.append('filter_student_status', 'Regular'); // Only Regular students
             queryParams.append('limit', 'all');
@@ -286,8 +299,11 @@ const StudentPromotions = () => {
 
         selectAllMatching();
       }
+    } else if (!loadingStudents && !isFetchingStudents && totalStudents === 0) {
+      setSelectedAdmissionNumbers(new Set());
+      lastAutoSelectRef.current = '';
     }
-  }, [hasActiveFilters, filters.batch, filters.course, filters.branch, filters.year, filters.semester, searchTerm, totalStudents, currentPage, students]);
+  }, [hasActiveFilters, filters.batch, filters.course, filters.branch, filters.year, filters.semester, filters.section, searchTerm, totalStudents, currentPage, students, loadingStudents, isFetchingStudents]);
 
   const handlePageChange = (newPage) => {
     if (newPage === currentPage || newPage < 1 || newPage > totalPages) {
@@ -316,6 +332,7 @@ const StudentPromotions = () => {
         if (filters.branch) queryParams.append('filter_branch', filters.branch);
         if (filters.year) queryParams.append('filter_year', filters.year);
         if (filters.semester) queryParams.append('filter_semester', filters.semester);
+        if (filters.section) queryParams.append('filter_section', filters.section);
         if (searchTerm.trim()) queryParams.append('search', searchTerm.trim());
         queryParams.append('filter_student_status', 'Regular'); // Only Regular students
         queryParams.append('limit', 'all'); // Fetch all matching students
@@ -800,6 +817,7 @@ const StudentPromotions = () => {
       if (filters.branch) queryParams.append('filter_branch', filters.branch);
       if (filters.year) queryParams.append('filter_year', filters.year);
       if (filters.semester) queryParams.append('filter_semester', filters.semester);
+      if (filters.section) queryParams.append('filter_section', filters.section);
       if (searchTerm.trim()) queryParams.append('search', searchTerm.trim());
       queryParams.append('filter_student_status', 'Regular'); // Only Regular students
       queryParams.append('limit', 'all');
@@ -955,13 +973,13 @@ const StudentPromotions = () => {
           <h2 className="text-base sm:text-lg font-semibold">Promotion Criteria</h2>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="flex flex-col">
             <label className="text-xs font-semibold text-sub uppercase tracking-wide mb-1">Batch</label>
             <select
-              value={filters.batch}
+              value={filters.batch || ''}
               onChange={(e) => handleFilterChange('batch', e.target.value)}
-              className="px-3 py-2.5 sm:py-2 text-base sm:text-sm border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary touch-manipulation min-h-[44px]"
+              className="w-full px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm touch-manipulation min-h-[44px] sm:min-h-[38px]"
             >
               <option value="">All Batches</option>
               {(quickFilterOptions.batches || []).map((batch) => (
@@ -987,35 +1005,12 @@ const StudentPromotions = () => {
                 });
               }}
               disabled={!filters.batch}
-              className="px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm disabled:bg-background disabled:cursor-not-allowed"
+              className="w-full px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm disabled:bg-background disabled:cursor-not-allowed min-h-[44px] sm:min-h-[38px]"
             >
               <option value="">All Programs</option>
-              {(quickFilterOptions.courses || [])
-                .filter(course => {
-                  // Filter by level if level is selected
-                  if (filters.level) {
-                    const courseInfo = coursesWithLevels.find(c => c.name === course);
-                    return courseInfo?.level === filters.level;
-                  }
-                  return true;
-                })
-                .map((course) => (
-                  <option key={course.id || course} value={course.id || course}>{course.name || course}</option>
-                ))}
-            </select>
-          </div>
-
-          <div className="flex flex-col">
-            <label className="text-xs font-semibold text-sub uppercase tracking-wide mb-1">Level</label>
-            <select
-              value={filters.level || ''}
-              onChange={(e) => handleFilterChange('level', e.target.value)}
-              className="px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
-            >
-              <option value="">All Levels</option>
-              <option value="diploma">Diploma</option>
-              <option value="ug">UG</option>
-              <option value="pg">PG</option>
+              {(quickFilterOptions.courses || []).map((course) => (
+                <option key={course.id || course} value={course.id || course}>{course.name || course}</option>
+              ))}
             </select>
           </div>
 
@@ -1036,7 +1031,7 @@ const StudentPromotions = () => {
                 });
               }}
               disabled={!filters.course}
-              className="px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm disabled:bg-background disabled:cursor-not-allowed"
+              className="w-full px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm disabled:bg-background disabled:cursor-not-allowed min-h-[44px] sm:min-h-[38px]"
             >
               <option value="">All Branches</option>
               {(quickFilterOptions.branches || []).map((branch) => (
@@ -1050,9 +1045,9 @@ const StudentPromotions = () => {
               Current Year
             </label>
             <select
-              value={filters.year}
+              value={filters.year || ''}
               onChange={(e) => handleFilterChange('year', e.target.value)}
-              className="px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+              className="w-full px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm min-h-[44px] sm:min-h-[38px]"
             >
               <option value="">All Years</option>
               {(quickFilterOptions.years || []).map((year) => (
@@ -1068,14 +1063,32 @@ const StudentPromotions = () => {
               Current Semester
             </label>
             <select
-              value={filters.semester}
+              value={filters.semester || ''}
               onChange={(e) => handleFilterChange('semester', e.target.value)}
-              className="px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
+              className="w-full px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm min-h-[44px] sm:min-h-[38px]"
             >
               <option value="">All Semesters</option>
               {(quickFilterOptions.semesters || []).map((semester) => (
                 <option key={semester} value={semester}>
                   Semester {semester}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col">
+            <label className="text-xs font-semibold text-sub uppercase tracking-wide mb-1">
+              Section
+            </label>
+            <select
+              value={filters.section || ''}
+              onChange={(e) => handleFilterChange('section', e.target.value)}
+              className="w-full px-3 py-2 border border-border-strong rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm min-h-[44px] sm:min-h-[38px]"
+            >
+              <option value="">All Sections</option>
+              {(quickFilterOptions.sections || []).map((section) => (
+                <option key={section.id || section} value={section.id || section}>
+                  {section.name || section}
                 </option>
               ))}
             </select>
@@ -1220,7 +1233,9 @@ const StudentPromotions = () => {
             Total: {totalStudents.toLocaleString()} student{totalStudents === 1 ? '' : 's'}
             {totalStudents > 0 && (
               <span className="ml-2 text-muted-text">
-                (Showing {((currentPage - 1) * pageSize + 1).toLocaleString()}-{Math.min(currentPage * pageSize, totalStudents).toLocaleString()})
+                {effectivePageSize === 'all'
+                  ? `(Showing all ${totalStudents.toLocaleString()})`
+                  : `(Showing ${((currentPage - 1) * pageSize + 1).toLocaleString()}-${Math.min(currentPage * pageSize, totalStudents).toLocaleString()})`}
               </span>
             )}
           </div>
@@ -1271,6 +1286,9 @@ const StudentPromotions = () => {
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-sub uppercase tracking-wide">
                       Semester
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-sub uppercase tracking-wide">
+                      Section
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-sub uppercase tracking-wide">
                       Accommodation
@@ -1325,6 +1343,9 @@ const StudentPromotions = () => {
                           {student.current_semester || '-'}
                         </td>
                         <td className="px-4 py-3 text-sub">
+                          {student.section || '-'}
+                        </td>
+                        <td className="px-4 py-3 text-sub">
                           {student.accommodation === 'Hostel' ? (
                             <span className="inline-flex items-center px-2 py-1 rounded bg-[var(--primary-light)] text-secondary text-xs font-medium">
                               Hostel
@@ -1347,7 +1368,7 @@ const StudentPromotions = () => {
             </div>
 
             {/* Pagination Controls */}
-            {totalStudents > 0 && (
+            {totalStudents > 0 && effectivePageSize !== 'all' && (
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 px-4 py-4 border-t border-border mt-4">
                 <div className="text-sm text-sub">
                   {totalStudents === 0

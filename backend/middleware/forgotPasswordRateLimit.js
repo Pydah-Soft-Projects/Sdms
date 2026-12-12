@@ -7,6 +7,10 @@ const attemptsByContact = new Map();
 let requestsSinceCleanup = 0;
 
 const normalizeContact = (body = {}) => {
+  const pin = String(body.pinNumber || body.pin_no || body.pin || '').trim();
+  if (pin) {
+    return `pin:${pin.toLowerCase()}`;
+  }
   const contact = String(body.email || body.mobileNumber || body.phone || '').trim();
   if (!contact) return '';
   return contact.includes('@')

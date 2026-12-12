@@ -5,8 +5,12 @@ import useAuthStore from '../store/authStore';
 import toast from 'react-hot-toast';
 import api, { CRM_BACKEND_URL, CRM_FRONTEND_URL } from '../config/api';
 
-const normalizeForgotContact = (contact) => {
+const normalizeForgotContact = (contact, userType = 'student') => {
   const trimmedContact = contact.trim();
+  if (!trimmedContact) return '';
+  if (userType === 'student') {
+    return `pin:${trimmedContact.toLowerCase()}`;
+  }
   return trimmedContact.includes('@')
     ? trimmedContact.toLowerCase()
     : trimmedContact.replace(/\D/g, '');
@@ -91,10 +95,10 @@ const Login = () => {
   const [forgotLimitContact, setForgotLimitContact] = useState('');
   const [userTypeReset, setUserTypeReset] = useState('student');
 
-  const updateForgotPasswordLimit = (data, contact) => {
+  const updateForgotPasswordLimit = (data, contact, targetUserType = 'student') => {
     if (Number.isInteger(data?.attemptsRemaining)) {
       setForgotAttemptsRemaining(data.attemptsRemaining);
-      setForgotLimitContact(normalizeForgotContact(contact));
+      setForgotLimitContact(normalizeForgotContact(contact, targetUserType));
     }
     if (Number.isFinite(data?.retryAfterMs) && data.retryAfterMs > 0) {
       setForgotLockedUntil(Date.now() + data.retryAfterMs);
@@ -109,9 +113,9 @@ const Login = () => {
     if (!contact) return;
     if (forgotLockedUntil && Date.now() < forgotLockedUntil) return;
 
+    const targetUserType = isStudentLogin ? 'student' : userTypeReset;
     setForgotLoading(true);
     try {
-      const targetUserType = isStudentLogin ? 'student' : userTypeReset;
       const endpoint = targetUserType === 'staff' ? '/auth/rbac/forgot-password' : '/students/forgot-password';
 
       const payload =
@@ -119,10 +123,10 @@ const Login = () => {
           ? contact.includes('@')
             ? { email: contact }
             : { mobileNumber: contact }
-          : { mobileNumber: contact };
+          : { pinNumber: contact };
 
       const response = await api.post(endpoint, payload);
-      updateForgotPasswordLimit(response.data, contact);
+      updateForgotPasswordLimit(response.data, contact, targetUserType);
       if (response.data.success) {
         const remainingMessage = Number.isInteger(response.data.attemptsRemaining)
           ? ` You have ${response.data.attemptsRemaining} attempts left today.`
@@ -144,7 +148,7 @@ const Login = () => {
       }
     } catch (error) {
       const responseData = error.response?.data;
-      updateForgotPasswordLimit(responseData, contact);
+      updateForgotPasswordLimit(responseData, contact, targetUserType);
       const remainingMessage = Number.isInteger(responseData?.attemptsRemaining)
         && !responseData.message?.includes('attempts left')
         ? ` You have ${responseData.attemptsRemaining} attempts left today.`
@@ -155,8 +159,9 @@ const Login = () => {
     }
   };
 
+  const activeForgotUserType = isStudentLogin ? 'student' : userTypeReset;
   const hasCurrentForgotPasswordLimit = Boolean(
-    forgotLimitContact && forgotLimitContact === normalizeForgotContact(forgotContact)
+    forgotLimitContact && forgotLimitContact === normalizeForgotContact(forgotContact, activeForgotUserType)
   );
 
   useEffect(() => {
@@ -705,30 +710,8 @@ const Login = () => {
             </button>
             <h3 className="text-xl font-bold text-main mb-2">Reset Password</h3>
             <p className="text-sm text-muted-text mb-4">
-              {(!isStudentLogin && userTypeReset === 'staff')
-                ? "Enter your registered email or mobile number. We'll send a new password to your email (and SMS if available)."
-                : "Enter your registered mobile number. We'll send you a new password via SMS."}
+              Enter your PIN number. We'll send a new password to your registered mobile number via SMS.
             </p>
-
-            {!isStudentLogin && (
-              <div className="flex gap-4 mb-4">
-                {['student', 'staff'].map(type => (
-                  <label key={type} className="flex items-center cursor-pointer">
-                    <input
-                      type="radio"
-                      name="userTypeReset"
-                      checked={userTypeReset === type}
-                      onChange={() => {
-                        setUserTypeReset(type);
-                        setForgotContact('');
-                      }}
-                      className="mr-2"
-                    />
-                    <span className="text-sm font-medium text-sub capitalize">{type === 'staff' ? 'Staff / Admin' : type}</span>
-                  </label>
-                ))}
-              </div>
-            )}
 
             <form onSubmit={handleForgotSubmit}>
               {hasCurrentForgotPasswordLimit && Number.isInteger(forgotAttemptsRemaining) && (
@@ -748,18 +731,14 @@ const Login = () => {
               )}
               <div className="mb-4">
                 <label className="block text-sm font-medium text-sub mb-1">
-                  {(!isStudentLogin && userTypeReset === 'staff') ? 'Email or Mobile Number' : 'Mobile Number'}
+                  PIN Number
                 </label>
                 <input
-                  type={(!isStudentLogin && userTypeReset === 'staff') ? 'text' : 'tel'}
+                  type="text"
                   value={forgotContact}
                   onChange={(e) => setForgotContact(e.target.value)}
                   className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:outline-none"
-                  placeholder={
-                    (!isStudentLogin && userTypeReset === 'staff')
-                      ? 'Enter email or mobile number'
-                      : 'Enter mobile number'
-                  }
+                  placeholder="Enter your PIN number"
                   required
                 />
               </div>

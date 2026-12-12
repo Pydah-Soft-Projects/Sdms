@@ -138,117 +138,6 @@ function isPositiveCertValue(val) {
   return isDocSubmitted(val);
 }
 
-const DEFAULT_CERT_CONFIG = {
-  diploma: [
-    { id: '10th_tc', name: '10th TC (Transfer Certificate)', required: true },
-    { id: '10th_study', name: '10th Study Certificate', required: true },
-    { id: '10th_cert', name: '10th Certificate', required: true }
-  ],
-  ug: [
-    { id: 'inter_diploma_study', name: '10th/Inter/ Diploma Study Certificate', required: true },
-    { id: 'inter_diploma_tc', name: 'Inter/Diploma TC (Transfer Certificate)', required: true },
-    { id: 'inter_diploma_cert', name: 'Inter/Diploma certificate', required: true },
-    { id: '10th_original', name: '10 Original Certificate', required: true }
-  ],
-  pg: [
-    { id: 'ug_study', name: 'UG Study Certificate', required: false },
-    { id: 'ug_tc', name: 'UG TC (Transfer Certificate)', required: true },
-    { id: 'ug_cert', name: 'UG (Certificate)', required: true },
-    { id: 'ug_cmm', name: 'UG CMM (Consolidated Marks Memo)', required: true },
-    { id: '10th_original', name: '10 original Certificate', required: true },
-    { id: 'inter_diploma_original', name: 'Inter/Diploma Original Certificate', required: true }
-  ]
-};
-
-let cachedCertConfig = null;
-let cachedCertConfigAt = 0;
-
-/**
- * Load level-wise certificate configuration from SDMS settings table (cached 60s).
- */
-async function getLevelCertificates(courseType) {
-  const now = Date.now();
-  if (!cachedCertConfig || now - cachedCertConfigAt > 60000) {
-    try {
-      const [rows] = await masterPool.query('SELECT value FROM settings WHERE `key` = ? LIMIT 1', ['certificate_config']);
-      if (rows.length > 0 && rows[0].value) {
-        const parsed = parseJson(rows[0].value);
-        if (parsed && typeof parsed === 'object') {
-          cachedCertConfig = parsed;
-          cachedCertConfigAt = now;
-        }
-      }
-    } catch (e) {
-      // Fallback to default config
-    }
-  }
-  const cfg = cachedCertConfig || DEFAULT_CERT_CONFIG;
-  const levelKey = String(courseType || 'UG').trim().toLowerCase();
-  const list = Array.isArray(cfg[levelKey]) ? cfg[levelKey] : (DEFAULT_CERT_CONFIG[levelKey] || DEFAULT_CERT_CONFIG.ug);
-  const allowedCertIds = new Set(list.map(item => item.id).filter(Boolean));
-  const requiredCertIds = list.filter(item => item.required !== false && item.id).map(item => item.id);
-  return { allowedCertIds, requiredCertIds };
-}
-
-async function getLevelCertificateIds(courseType) {
-  const { allowedCertIds } = await getLevelCertificates(courseType);
-  return allowedCertIds;
-}
-
-/**
- * Priority rank for certificate values:
- * 3 = Original / OD / PC / Original Returned (permanent)
- * 2 = Memo / Temporary
- * 1 = Generic Yes / received / verified / submitted
- * 0 = No / pending / unverified / empty
- */
-function getCertPriorityRank(val) {
-  if (!isDocSubmitted(val)) return 0;
-  let str = '';
-  if (typeof val === 'object' && val !== null) {
-    str = String(val.option || val.value || val.status || '');
-  } else {
-    str = String(val);
-  }
-  const lower = str.split(/[\u0001\x01]/)[0].trim().toLowerCase();
-  if (lower.includes('original') || lower === 'od' || lower === 'pc') return 3;
-  if (lower.includes('memo') || lower.includes('temporary')) return 2;
-  return 1;
-}
-
-function pickHigherPriorityCert(valA, valB) {
-  const rankA = getCertPriorityRank(valA);
-  const rankB = getCertPriorityRank(valB);
-  if (rankA === 0 && rankB === 0) return valA ?? valB ?? 'No';
-  return rankA >= rankB ? valA : valB;
-}
-
-/**
- * Merge only level-configured certificate keys into an Admissions certificate_checklist,
- * always giving priority to Verified / Original > Memo > received > pending.
- */
-function mergeLevelChecklist(chk, allowedCertIds, fallbackDocsMap, sdmsJson = {}) {
-  const sdmsChk = sdmsJson?.registrationFormData?.certificate_checklist || {};
-  for (const key of allowedCertIds) {
-    const incomingVal = sdmsChk[key] ?? sdmsJson[key] ?? fallbackDocsMap[key];
-    if (incomingVal === undefined) continue;
-    const existingVal = chk[key];
-    const existingRank = getCertPriorityRank(existingVal);
-    const incomingRank = getCertPriorityRank(incomingVal);
-
-    if (existingVal && typeof existingVal === 'object') {
-      if (incomingRank >= 1) {
-        existingVal.status = 'received';
-        if (incomingRank > existingRank) {
-          existingVal.option = String(incomingVal);
-        }
-      }
-    } else if (incomingRank > existingRank || (existingRank === 0 && incomingVal)) {
-      chk[key] = incomingRank >= 1 ? (typeof incomingVal === 'string' && incomingVal.toLowerCase() === 'yes' ? 'received' : incomingVal) : 'pending';
-    }
-  }
-}
-
 function isDocSubmitted(val) {
   if (val === null || val === undefined) return false;
   if (typeof val === 'boolean') return val;
@@ -370,9 +259,8 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
     const motherPhoto = getValue(student.mother_photo, json, ['mother_photo']);
     const remarks = getValue(student.remarks, json, ['Remarks', 'remarks']);
 
-    // Resolve course type (Diploma, UG, PG) and level-wise certificate IDs from SDMS settings
+    // Resolve course type (Diploma, UG, PG)
     const courseType = resolveCourseType(course);
-    const allowedCertIds = await getLevelCertificateIds(courseType);
 
     // Resolve Certificates & Documents
     const rawCertStatus = String(student.certificates_status || json.certificates_status || '').trim().toLowerCase();
@@ -617,23 +505,31 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             }
             const chk = leadData._joiningRegistrationExtras.certificate_checklist;
 
-            // Update ONLY level-configured certificate keys, preserving higher-priority values (Original > Memo > received > pending)
-            mergeLevelChecklist(chk, allowedCertIds, {
-              '10th_study': finalDocStudy,
-              'inter_diploma_tc': finalDocTc,
-              '10th_tc': hasTc ? 'received' : (chk['10th_tc'] || 'pending'),
-              '10th_original': finalDocSsc,
-              'custom_1771671980118': finalDocSsc,
-              'custom_1771672088118': finalDocSsc,
-              'custom_1771672142110': finalDocSsc,
-              'inter_diploma_cert': finalDocInter,
-              'custom_1771672108925': finalDocInter,
-              'inter_diploma_study': finalDocStudy,
-              'ug_study': finalDocStudy,
-              'ug_tc': finalDocTc,
-              'ug_pc': finalDocUgPgCmm,
-              'ug_cmm': finalDocUgPgCmm,
-            }, json);
+            // Helper to preserve positive/submitted values (Yes/Verified priority)
+            const updateChecklistKey = (key, docVal) => {
+              if (isPositiveCertValue(docVal)) {
+                chk[key] = docVal;
+              } else if (!isPositiveCertValue(chk[key])) {
+                chk[key] = docVal || 'pending';
+              }
+            };
+
+            updateChecklistKey('10th_study', finalDocStudy);
+            updateChecklistKey('inter_diploma_tc', finalDocTc);
+            updateChecklistKey('10th_tc', hasTc ? 'received' : (chk['10th_tc'] || 'pending'));
+            updateChecklistKey('10th_original', finalDocSsc);
+            updateChecklistKey('custom_1771671980118', finalDocSsc);
+            updateChecklistKey('custom_1771672088118', finalDocSsc);
+            updateChecklistKey('custom_1771672142110', finalDocSsc);
+            updateChecklistKey('inter_diploma_cert', finalDocInter);
+            updateChecklistKey('custom_1771672108925', finalDocInter);
+            if (chk['inter_diploma_study'] && typeof chk['inter_diploma_study'] === 'object') {
+              if (finalDocStudy === 'received') {
+                chk['inter_diploma_study'].status = 'received';
+              }
+            } else {
+              updateChecklistKey('inter_diploma_study', finalDocStudy);
+            }
 
             setIfVal('lead_data', JSON.stringify(leadData));
           }
@@ -842,22 +738,20 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
               leadData._joiningRegistrationExtras.certificate_checklist = {};
             }
             const chk = leadData._joiningRegistrationExtras.certificate_checklist;
-            mergeLevelChecklist(chk, allowedCertIds, {
-              '10th_study': joinDocStudy,
-              'inter_diploma_tc': joinDocTc,
-              '10th_tc': hasTc ? 'received' : (chk['10th_tc'] || 'pending'),
-              '10th_original': joinDocSsc,
-              'custom_1771671980118': joinDocSsc,
-              'custom_1771672088118': joinDocSsc,
-              'custom_1771672142110': joinDocSsc,
-              'inter_diploma_cert': joinDocInter,
-              'custom_1771672108925': joinDocInter,
-              'inter_diploma_study': joinDocStudy,
-              'ug_study': joinDocStudy,
-              'ug_tc': joinDocTc,
-              'ug_pc': joinDocUgPgCmm,
-              'ug_cmm': joinDocUgPgCmm,
-            }, json);
+            chk['10th_study'] = joinDocStudy;
+            chk['inter_diploma_tc'] = joinDocTc;
+            chk['10th_tc'] = hasTc ? 'received' : (chk['10th_tc'] || 'pending');
+            chk['10th_original'] = joinDocSsc;
+            chk['custom_1771671980118'] = joinDocSsc;
+            chk['custom_1771672088118'] = joinDocSsc;
+            chk['custom_1771672142110'] = joinDocSsc;
+            chk['inter_diploma_cert'] = joinDocInter;
+            chk['custom_1771672108925'] = joinDocInter;
+            if (chk['inter_diploma_study'] && typeof chk['inter_diploma_study'] === 'object') {
+              chk['inter_diploma_study'].status = joinDocStudy;
+            } else {
+              chk['inter_diploma_study'] = joinDocStudy;
+            }
 
             setJoinVal('lead_data', JSON.stringify(leadData));
           }
@@ -1008,11 +902,6 @@ async function syncAdmissionsToStudent(admissionNumber) {
     const extras = ld._joiningRegistrationExtras || {};
     const chk = extras.certificate_checklist || {};
 
-    // Resolve student's level-wise certificate IDs from SDMS settings
-    const studentCourse = getValue(student.course, sData, ['Course', 'course']);
-    const courseType = resolveCourseType(studentCourse);
-    const { allowedCertIds, requiredCertIds } = await getLevelCertificates(courseType);
-
     const normalizeChecklistVal = (val) => {
       if (!val) return 'No';
       if (typeof val === 'boolean') return val ? 'Yes' : 'No';
@@ -1035,50 +924,58 @@ async function syncAdmissionsToStudent(admissionNumber) {
 
     const certUpdates = {};
 
-    // 3. Process ONLY level-configured certificate checklist keys from Admissions
+    // 3. Process certificate checklist
     for (const [k, v] of Object.entries(chk)) {
-      if (allowedCertIds.has(k)) {
-        const norm = normalizeChecklistVal(v);
-        certUpdates[k] = certUpdates[k] ? pickHigherPriorityCert(certUpdates[k], norm) : norm;
-      }
+      certUpdates[k] = normalizeChecklistVal(v);
     }
 
-    // Map admissions table document columns ONLY for keys configured in this student's level
-    const applyDocColIfAllowed = (colVal, keys) => {
-      if (colVal !== 'received') return;
-      for (const k of keys) {
-        if (allowedCertIds.has(k)) {
-          certUpdates[k] = pickHigherPriorityCert(certUpdates[k], 'Yes');
-        }
-      }
-    };
-    applyDocColIfAllowed(adm.document_transfer_certificate, ['10th_tc', 'inter_diploma_tc', 'ug_tc']);
-    applyDocColIfAllowed(adm.document_study_certificate, ['10th_study', 'inter_diploma_study', 'ug_study']);
-    applyDocColIfAllowed(adm.document_ssc, ['10th_original', '10th_cert', 'ssc_certificate', 'custom_1771671980118', 'custom_1771672088118', 'custom_1771672142110']);
-    applyDocColIfAllowed(adm.document_inter, ['inter_diploma_cert', 'inter_diploma_original', 'inter_diploma_study', 'custom_1771672108925']);
-    applyDocColIfAllowed(adm.document_ug_pg_cmm, ['ug_cmm']);
-
-    // Priority to Verified / Original > Memo > Yes > No (never downgrade SDMS Original/Verified to Memo/Yes/pending)
-    const existingChk = sData.registrationFormData?.certificate_checklist || {};
-    for (const k of allowedCertIds) {
-      const sdmsVal = existingChk[k] ?? sData[k];
-      if (sdmsVal !== undefined && sdmsVal !== null) {
-        const normSdms = normalizeChecklistVal(sdmsVal);
-        certUpdates[k] = certUpdates[k] ? pickHigherPriorityCert(normSdms, certUpdates[k]) : normSdms;
-      }
+    // Map admissions table document columns
+    if (adm.document_transfer_certificate === 'received') {
+      certUpdates['10th_tc'] = certUpdates['10th_tc'] && certUpdates['10th_tc'] !== 'No' ? certUpdates['10th_tc'] : 'Yes';
+      certUpdates['inter_diploma_tc'] = certUpdates['inter_diploma_tc'] && certUpdates['inter_diploma_tc'] !== 'No' ? certUpdates['inter_diploma_tc'] : 'Yes';
+      certUpdates['ug_tc'] = certUpdates['ug_tc'] && certUpdates['ug_tc'] !== 'No' ? certUpdates['ug_tc'] : 'Yes';
+    }
+    if (adm.document_study_certificate === 'received') {
+      certUpdates['10th_study'] = certUpdates['10th_study'] && certUpdates['10th_study'] !== 'No' ? certUpdates['10th_study'] : 'Yes';
+      certUpdates['inter_diploma_study'] = certUpdates['inter_diploma_study'] && certUpdates['inter_diploma_study'] !== 'No' ? certUpdates['inter_diploma_study'] : 'Yes';
+      certUpdates['ug_study'] = certUpdates['ug_study'] && certUpdates['ug_study'] !== 'No' ? certUpdates['ug_study'] : 'Yes';
+    }
+    if (adm.document_ssc === 'received') {
+      certUpdates['10th_original'] = certUpdates['10th_original'] && certUpdates['10th_original'] !== 'No' ? certUpdates['10th_original'] : 'Yes';
+      certUpdates['10th_cert'] = certUpdates['10th_cert'] && certUpdates['10th_cert'] !== 'No' ? certUpdates['10th_cert'] : 'Yes';
+      certUpdates['ssc_certificate'] = certUpdates['ssc_certificate'] && certUpdates['ssc_certificate'] !== 'No' ? certUpdates['ssc_certificate'] : 'Yes';
+    }
+    if (adm.document_inter === 'received') {
+      certUpdates['inter_diploma_cert'] = certUpdates['inter_diploma_cert'] && certUpdates['inter_diploma_cert'] !== 'No' ? certUpdates['inter_diploma_cert'] : 'Yes';
+      certUpdates['inter_diploma_original'] = certUpdates['inter_diploma_original'] && certUpdates['inter_diploma_original'] !== 'No' ? certUpdates['inter_diploma_original'] : 'Yes';
+    }
+    if (adm.document_ug_pg_cmm === 'received') {
+      certUpdates['ug_cmm'] = certUpdates['ug_cmm'] && certUpdates['ug_cmm'] !== 'No' ? certUpdates['ug_cmm'] : 'Yes';
     }
 
-    // Resolve final certificate status: Verified only if explicitly Verified on either side OR all required level certs are submitted
-    const isAdmVerified = isPositiveCertStatus(extras.certificates_status);
+    // Resolve final certificate status - PRIORITY TO VERIFIED ON BOTH SIDES
+    const isAdmVerified = isPositiveCertStatus(extras.certificates_status) || 
+                          isPositiveCertStatus(adm.status) || 
+                          (adm.document_transfer_certificate === 'received' && adm.document_study_certificate === 'received');
     const isSdmsVerified = isPositiveCertStatus(student.certificates_status) || isPositiveCertStatus(sData.certificates_status);
-    const allRequiredSubmitted = requiredCertIds.length > 0 && requiredCertIds.every(id => getCertPriorityRank(certUpdates[id]) >= 1);
-    const finalCertStatus = (isSdmsVerified || isAdmVerified || allRequiredSubmitted)
-      ? 'Verified'
-      : (extras.certificates_status || student.certificates_status || 'Not Verified');
+    const finalCertStatus = (isSdmsVerified || isAdmVerified) ? 'Verified' : (extras.certificates_status || student.certificates_status || 'Not Verified');
 
     certUpdates['certificates_status'] = finalCertStatus;
     certUpdates['certificates_verified'] = finalCertStatus === 'Verified';
-    certUpdates['certification_status'] = finalCertStatus === 'Verified' ? 'Yes' : (extras.certification_status || 'Unverified');
+    certUpdates['certification_status'] = (isSdmsVerified || isAdmVerified) ? 'Yes' : (extras.certification_status || 'Unverified');
+
+    // Priority to positive/submitted certificate values (Yes/Memo/Original ALWAYS takes priority over No/pending)
+    for (const [k, v] of Object.entries(sData)) {
+      if (isPositiveCertValue(v) && !isPositiveCertValue(certUpdates[k])) {
+        certUpdates[k] = v;
+      }
+    }
+    const existingChk = sData.registrationFormData?.certificate_checklist || {};
+    for (const [k, v] of Object.entries(existingChk)) {
+      if (isPositiveCertValue(v) && !isPositiveCertValue(certUpdates[k])) {
+        certUpdates[k] = v;
+      }
+    }
 
     // Resolve photos from Admissions DB (columns first, then lead_data JSON)
     const admStudentPhoto = getValue(adm.student_photo, ld, ['student_photo']) || ld?.studentInfo?.photo || null;

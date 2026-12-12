@@ -2,8 +2,9 @@ import api from '../config/api';
 
 const HARDCODED_FORM_KEYS = new Set([
   'batch', 'college', 'course', 'branch', 'current_year', 'current_semester',
-  'student_name', 'father_name', 'gender', 'dob', 'student_mobile',
+  'student_name', 'father_name', 'mother_name', 'gender', 'dob', 'student_mobile',
   'parent_mobile1', 'parent_mobile2', 'parent_mobile_1', 'parent_mobile_2',
+  'preferred_parent_mobile',
   'adhar_no', 'aadhar_no', 'aadhaar_no', 'caste', 'stud_type', 'studtype',
   'student_address', 'city_village', 'mandal_name', 'district',
   'previous_college', 'certificates_status', 'remarks', 'pin_no',
@@ -11,46 +12,62 @@ const HARDCODED_FORM_KEYS = new Set([
   'registration_status', 'student_photo', 'apaar_id', 'apaar',
   'admission_number', 'admission_no', 'created_at', 'updated_at', 'id',
   'is_student_mobile_verified', 'is_parent_mobile_verified',
-  'student_data', 'section', 'roll_number'
+  'student_data', 'section', 'roll_number',
+  'attendance', 'transport', 'hostel'
 ]);
 
 export const CORE_EXPORT_FIELDS = [
-  { key: 'admission_number', label: 'Admission Number', group: 'Admission', altKeys: ['Admission Number', 'admission_no'] },
-  { key: 'pin_no', label: 'PIN Number', group: 'Admission', altKeys: ['PIN Number', 'Roll Number'] },
-  { key: 'roll_number', label: 'Roll Number', group: 'Admission' },
-  { key: 'admission_date', label: 'Admission Date', group: 'Admission', altKeys: ['Admission Date'] },
-  { key: 'student_name', label: 'Student Name', group: 'Personal', altKeys: ['Student Name', 'Name'] },
-  { key: 'father_name', label: 'Father Name', group: 'Personal', altKeys: ['Father Name'] },
-  { key: 'gender', label: 'Gender', group: 'Personal', altKeys: ['M/F', 'Gender'] },
-  { key: 'dob', label: 'Date of Birth', group: 'Personal', altKeys: ['DOB (Date of Birth - DD-MM-YYYY)', 'DOB'] },
-  { key: 'caste', label: 'Caste', group: 'Personal', altKeys: ['Caste'] },
-  { key: 'adhar_no', label: 'Aadhar Number', group: 'Personal', altKeys: ['ADHAR No', 'Aadhar Number'] },
-  { key: 'apaar_id', label: 'APAAR ID', group: 'Personal', altKeys: ['APAAR ID', 'apaar'] },
-  { key: 'student_mobile', label: 'Student Mobile', group: 'Contact', altKeys: ['Student Mobile Number', 'Mobile Number'] },
-  { key: 'parent_mobile1', label: 'Parent Mobile 1', group: 'Contact', altKeys: ['Parent Mobile Number 1'] },
-  { key: 'parent_mobile2', label: 'Parent Mobile 2', group: 'Contact', altKeys: ['Parent Mobile Number 2'] },
-  { key: 'student_address', label: 'Address', group: 'Address', altKeys: ['Student Address (D.No, Str name, Village, Mandal, Dist)'] },
-  { key: 'city_village', label: 'City/Village', group: 'Address', altKeys: ['City/Village'] },
-  { key: 'mandal_name', label: 'Mandal', group: 'Address', altKeys: ['Mandal Name'] },
-  { key: 'district', label: 'District', group: 'Address', altKeys: ['District'] },
+  // Student Identity
+  { key: 'student_name', label: 'Student Name', group: 'Student Identity', altKeys: ['Student Name', 'Name'] },
+  { key: 'admission_number', label: 'Admission No', group: 'Student Identity', altKeys: ['Admission Number', 'Admission No', 'admission_no'] },
+  { key: 'roll_number', label: 'Temporary Roll No', group: 'Student Identity', altKeys: ['Temporary Roll Number', 'temporary_roll_number', 'Temp Roll No', 'temp_roll_no', 'Roll Number'] },
+  { key: 'pin_no', label: 'PIN Number', group: 'Student Identity', altKeys: ['PIN Number', 'Roll Number'] },
+  { key: 'dob', label: 'Date of Birth', group: 'Student Identity', altKeys: ['DOB (Date of Birth - DD-MM-YYYY)', 'DOB'] },
+  { key: 'student_mobile', label: 'Mobile Number', group: 'Student Identity', altKeys: ['Student Mobile Number', 'Student Mobile', 'Mobile Number'] },
+  { key: 'adhar_no', label: 'Aadhaar No', group: 'Student Identity', altKeys: ['ADHAR No', 'Aadhar Number', 'Aadhaar No', 'aadhar_no', 'aadhaar_no'] },
+  { key: 'apaar_id', label: 'APAAR ID', group: 'Student Identity', altKeys: ['APAAR ID', 'apaar'] },
+  { key: 'gender', label: 'Gender', group: 'Student Identity', altKeys: ['M/F', 'Gender'] },
+
+  // Quick Status
+  { key: 'attendance', label: 'Attendance', group: 'Quick Status', permissionKey: 'student_status', altKeys: ['Attendance', 'attendance_percentage'] },
+  { key: 'transport', label: 'Transport', group: 'Quick Status', permissionKey: 'student_status', altKeys: ['Transport'] },
+  { key: 'hostel', label: 'Hostel', group: 'Quick Status', permissionKey: 'student_status', altKeys: ['Hostel'] },
+
+  // Parent / Guardian
+  { key: 'father_name', label: 'Father Name', group: 'Parent / Guardian', altKeys: ['Father Name'] },
+  { key: 'parent_mobile1', label: 'Father Mobile', group: 'Parent / Guardian', altKeys: ['Parent Mobile Number 1', 'Parent Mobile 1'] },
+  { key: 'mother_name', label: 'Mother Name', group: 'Parent / Guardian', altKeys: ['Mother Name', 'mothername', 'motherName'] },
+  { key: 'parent_mobile2', label: 'Mother Mobile', group: 'Parent / Guardian', altKeys: ['Parent Mobile Number 2', 'Parent Mobile 2'] },
+  { key: 'preferred_parent_mobile', label: 'Preferred Mobile', group: 'Parent / Guardian', permissionKey: 'parent_mobile1', altKeys: ['Preferred Mobile', 'preferred_mobile'] },
+
+  // Address & Demographics
+  { key: 'student_address', label: 'Address', group: 'Address & Demographics', altKeys: ['Student Address (D.No, Str name, Village, Mandal, Dist)'] },
+  { key: 'city_village', label: 'City / Village', group: 'Address & Demographics', altKeys: ['City/Village'] },
+  { key: 'mandal_name', label: 'Mandal', group: 'Address & Demographics', altKeys: ['Mandal Name'] },
+  { key: 'district', label: 'District', group: 'Address & Demographics', altKeys: ['District'] },
+  { key: 'caste', label: 'Category / Caste', group: 'Address & Demographics', altKeys: ['Caste', 'category_name', 'caste_name'] },
+
+  // Admission & Summary
+  { key: 'stud_type', label: 'Quota', group: 'Admission & Summary', altKeys: ['StudType', 'Student Type', 'Quota'] },
+  { key: 'admission_date', label: 'Admission Date', group: 'Admission & Summary', altKeys: ['Admission Date'] },
+  { key: 'previous_college', label: 'Previous College', group: 'Admission & Summary', altKeys: ['Previous College'] },
+  { key: 'section', label: 'Section', group: 'Admission & Summary', altKeys: ['Section'] },
+
+  // Academic
   { key: 'college', label: 'College', group: 'Academic', altKeys: ['College'] },
   { key: 'batch', label: 'Batch', group: 'Academic', altKeys: ['Batch'] },
   { key: 'course', label: 'Program', group: 'Academic', altKeys: ['Course', 'Course Name', 'Program', 'Program Name'] },
   { key: 'branch', label: 'Branch', group: 'Academic', altKeys: ['Branch', 'Branch Name'] },
-  { key: 'section', label: 'Section', group: 'Academic', altKeys: ['Section'] },
   { key: 'current_year', label: 'Current Year', group: 'Academic', altKeys: ['Current Academic Year', 'Year'] },
   { key: 'current_semester', label: 'Current Semester', group: 'Academic', altKeys: ['Current Semester', 'Semester'] },
-  { key: 'stud_type', label: 'Student Type', group: 'Academic', altKeys: ['StudType', 'Student Type'] },
+
+  // Status
   { key: 'student_status', label: 'Student Status', group: 'Status', altKeys: ['Student Status', 'Status'] },
   { key: 'scholar_status', label: 'Scholar Status', group: 'Status', altKeys: ['Scholar Status', 'Scholarship Status'] },
   { key: 'merit_status', label: 'Merit Status', group: 'Status', altKeys: ['Merit Status'] },
   { key: 'fee_status', label: 'Fee Status', group: 'Status', altKeys: ['Fee Status'] },
   { key: 'registration_status', label: 'Registration Status', group: 'Status', altKeys: ['Registration Status'] },
-  { key: 'certificates_status', label: 'Certificates Status', group: 'Status', altKeys: ['Certificates Status'] },
-  { key: 'previous_college', label: 'Previous College', group: 'Academic', altKeys: ['Previous College'] },
-  { key: 'remarks', label: 'Remarks', group: 'Other', altKeys: ['Remarks'] },
-  { key: 'created_at', label: 'Created At', group: 'Other' },
-  { key: 'updated_at', label: 'Updated At', group: 'Other' }
+  { key: 'certificates_status', label: 'Certificates Status', group: 'Status', altKeys: ['Certificates Status'] }
 ];
 
 export const DEFAULT_EXPORT_FIELD_KEYS = [
@@ -120,7 +137,75 @@ const escapeCsvCell = (value) => {
   return str;
 };
 
+const getFirstNonEmpty = (student, data, keys) => {
+  for (const key of keys) {
+    if (!isEmptyValue(student?.[key])) return student[key];
+    if (!isEmptyValue(data?.[key])) return data[key];
+  }
+  return '';
+};
+
+const isFacilityPlaceholder = (val, extraPlaceholders = []) => {
+  if (isEmptyValue(val)) return true;
+  const str = String(val).trim().toLowerCase();
+  return [
+    '', 'not assigned', 'not_assigned', 'unassigned', 'none', 'n/a', '-', 'null', 'undefined',
+    ...extraPlaceholders
+  ].includes(str);
+};
+
 export const getStudentFieldValue = (student, field) => {
+  const data = parseStudentData(student);
+
+  if (field.key === 'attendance') {
+    const att = getFirstNonEmpty(student, data, ['attendance', 'attendance_percentage', 'Attendance']);
+    return att || 'N/A';
+  }
+
+  if (field.key === 'transport') {
+    const hasRoute = !isFacilityPlaceholder(
+      getFirstNonEmpty(student, data, ['transport_route', 'bus_route', 'route_name', 'routeName', 'Route Name', 'Route']),
+      ['route assigned', 'college transport route']
+    );
+    const hasBus = !isFacilityPlaceholder(
+      getFirstNonEmpty(student, data, ['bus_number', 'bus_no', 'busNo', 'Bus Number', 'Bus No']),
+      ['bus assigned', 'bus 1']
+    );
+    const hasStop = !isFacilityPlaceholder(
+      getFirstNonEmpty(student, data, ['bus_stop', 'pickup_point', 'stop_name', 'stage_name', 'Pickup Stop', 'Stop']),
+      ['stop assigned', 'pickup stop', 'main stage']
+    );
+    return student?.accommodation === 'Transport' || hasRoute || hasBus || hasStop
+      ? 'Allocated'
+      : 'Not Allocated';
+  }
+
+  if (field.key === 'hostel') {
+    const hasHostelName = !isFacilityPlaceholder(
+      getFirstNonEmpty(student, data, ['hostel_name', 'hostel_code', 'hostelCode', 'hostel', 'Hostel Name', 'Hostel Block']),
+      ['hostel block', 'college hostel block']
+    );
+    const hasRoom = !isFacilityPlaceholder(
+      getFirstNonEmpty(student, data, ['room_number', 'room_no', 'roomNo', 'roomNumber', 'Room Number', 'Room No']),
+      ['room allocated']
+    );
+    return student?.accommodation === 'Hostel' || (hasHostelName && hasRoom)
+      ? 'Allocated'
+      : 'Not Allocated';
+  }
+
+  if (field.key === 'preferred_parent_mobile') {
+    const pref = String(
+      getFirstNonEmpty(student, data, ['preferred_parent_mobile', 'Preferred Mobile', 'preferred_mobile']) || 'father'
+    ).trim().toLowerCase();
+    const isMother = pref === 'mother';
+    const prefLabel = isMother ? 'Mother Number' : 'Father Number';
+    const prefNumber = isMother
+      ? getFirstNonEmpty(student, data, ['parent_mobile2', 'Parent Mobile Number 2', 'Parent Mobile 2'])
+      : getFirstNonEmpty(student, data, ['parent_mobile1', 'Parent Mobile Number 1', 'Parent Mobile 1']);
+    return prefNumber ? `${prefLabel} (${prefNumber})` : prefLabel;
+  }
+
   const keys = [field.key, field.label, ...(field.altKeys || [])].filter(Boolean);
 
   for (const key of keys) {
@@ -135,7 +220,6 @@ export const getStudentFieldValue = (student, field) => {
     }
   }
 
-  const data = parseStudentData(student);
   for (const key of keys) {
     if (!isEmptyValue(data[key])) {
       if (field.key === 'merit_status') {
@@ -156,7 +240,7 @@ export const buildExportFieldOptions = (forms = [], canViewField = () => true) =
   const fields = [];
 
   CORE_EXPORT_FIELDS.forEach((field) => {
-    if (!canViewField(field.key)) return;
+    if (!canViewField(field.permissionKey || field.key)) return;
     if (seen.has(field.key)) return;
     seen.add(field.key);
     fields.push(field);
@@ -351,6 +435,10 @@ const CENTER_ALIGNED_FIELD_KEYS = new Set([
   'student_mobile',
   'parent_mobile1',
   'parent_mobile2',
+  'preferred_parent_mobile',
+  'attendance',
+  'transport',
+  'hostel',
   'adhar_no',
   'apaar_id',
   'batch',
@@ -703,4 +791,43 @@ export const fetchSelectedStudentsForExport = async ({
   return selectedAdmissionNumbers
     .map((admNo) => byAdmission.get(String(admNo)))
     .filter(Boolean);
+};
+
+export const enrichStudentsAttendance = async (students = []) => {
+  if (!Array.isArray(students) || students.length === 0 || students.length > 100) {
+    return students;
+  }
+
+  const enriched = [...students];
+  const BATCH_SIZE = 10;
+
+  for (let i = 0; i < enriched.length; i += BATCH_SIZE) {
+    const chunk = enriched.slice(i, i + BATCH_SIZE);
+    const results = await Promise.all(
+      chunk.map((student) => {
+        if (!student?.id) return Promise.resolve(null);
+        return api
+          .get(`/attendance/student/${student.id}/history`)
+          .then((res) => res.data?.data || null)
+          .catch(() => null);
+      })
+    );
+
+    results.forEach((data, idx) => {
+      if (!data) return;
+      const totals = data?.semester?.totals || data?.monthly?.totals || data?.weekly?.totals;
+      const present = totals?.present || 0;
+      const absent = totals?.absent || 0;
+      const markedDays = present + absent;
+      const formatted = (!totals || markedDays === 0)
+        ? 'N/A'
+        : `${Math.round((present / markedDays) * 100)}%`;
+      enriched[i + idx] = {
+        ...enriched[i + idx],
+        attendance: formatted
+      };
+    });
+  }
+
+  return enriched;
 };

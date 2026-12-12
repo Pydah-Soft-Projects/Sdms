@@ -5,6 +5,7 @@ import {
   buildExportFieldOptions,
   buildStudentsExcelBlob,
   DEFAULT_EXPORT_FIELD_KEYS,
+  enrichStudentsAttendance,
   fetchSelectedStudentsForExport,
   fetchStudentsForExport
 } from '../../utils/studentExportUtils';
@@ -80,8 +81,13 @@ const StudentExportModal = ({
         return;
       }
 
+      const needsAttendance = selectedFields.some((field) => field.key === 'attendance');
+      const preparedStudents = needsAttendance
+        ? await enrichStudentsAttendance(exportStudents)
+        : exportStudents;
+
       const blob = await buildStudentsExcelBlob({
-        students: exportStudents,
+        students: preparedStudents,
         selectedFields,
         filters,
         search,

@@ -6379,6 +6379,8 @@ const Students = () => {
         onClose={() => setShowExportModal(false)}
         filters={memoizedFilters}
         search={debouncedSearch}
+        selectedAdmissionNumbers={Array.from(selectedAdmissionNumbers)}
+        selectedStudents={students.filter((s) => selectedAdmissionNumbers.has(s.admission_number))}
         filterSummary={(() => {
           const parts = [];
           if (memoizedFilters.college) {

@@ -5,6 +5,7 @@ import {
   buildExportFieldOptions,
   buildStudentsExcelBlob,
   DEFAULT_EXPORT_FIELD_KEYS,
+  fetchSelectedStudentsForExport,
   fetchStudentsForExport
 } from '../../utils/studentExportUtils';
 
@@ -14,6 +15,8 @@ const StudentExportModal = ({
   filters = {},
   search = '',
   filterSummary = '',
+  selectedAdmissionNumbers = [],
+  selectedStudents = [],
   forms = [],
   canViewField = () => true,
   totalCount = 0
@@ -65,7 +68,13 @@ const StudentExportModal = ({
 
     setDownloading(true);
     try {
-      const exportStudents = await fetchStudentsForExport({ filters, search });
+      const hasRowSelection = selectedAdmissionNumbers.length > 0;
+      const exportStudents = hasRowSelection
+        ? await fetchSelectedStudentsForExport({
+            selectedAdmissionNumbers,
+            selectedStudents
+          })
+        : await fetchStudentsForExport({ filters, search });
       if (!exportStudents.length) {
         toast.error('No data to export');
         return;
@@ -82,9 +91,11 @@ const StudentExportModal = ({
       const link = document.createElement('a');
       const hasFilters = Object.keys(filters).length > 0 || (search && search.trim());
       link.href = url;
-      link.download = hasFilters
-        ? `students_filtered_${new Date().toISOString().split('T')[0]}.xlsx`
-        : `students_all_${new Date().toISOString().split('T')[0]}.xlsx`;
+      link.download = hasRowSelection
+        ? `students_selected_${new Date().toISOString().split('T')[0]}.xlsx`
+        : hasFilters
+          ? `students_filtered_${new Date().toISOString().split('T')[0]}.xlsx`
+          : `students_all_${new Date().toISOString().split('T')[0]}.xlsx`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -110,7 +121,11 @@ const StudentExportModal = ({
             <h2 className="text-lg font-bold text-main">Export Students to Excel</h2>
             <p className="text-sm text-muted-text">
               Select the fields to include, matching the student details view.
-              {totalCount > 0 ? ` ${totalCount.toLocaleString()} student${totalCount === 1 ? '' : 's'} match current filters.` : ''}
+              {selectedAdmissionNumbers.length > 0
+                ? ` ${selectedAdmissionNumbers.length} selected student${selectedAdmissionNumbers.length === 1 ? '' : 's'} will be exported.`
+                : totalCount > 0
+                  ? ` ${totalCount.toLocaleString()} student${totalCount === 1 ? '' : 's'} match current filters.`
+                  : ''}
             </p>
           </div>
           <button

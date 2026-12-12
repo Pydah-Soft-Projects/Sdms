@@ -640,13 +640,67 @@ const appendFilterParams = (queryParams, filters = {}) => {
 };
 
 export const fetchStudentsForExport = async ({ filters = {}, search = '' } = {}) => {
-  const queryParams = new URLSearchParams();
-  appendFilterParams(queryParams, filters);
-  if (search && search.trim()) {
-    queryParams.append('search', search.trim());
-  }
-  queryParams.append('limit', 'all');
+  const CHUNK_SIZE = 500;
+  const allStudents = [];
+  let offset = 0;
 
-  const response = await api.get(`/students?${queryParams.toString()}`);
-  return response.data?.data || [];
+  while (true) {
+    const queryParams = new URLSearchParams();
+    appendFilterParams(queryParams, filters);
+    if (search && search.trim()) {
+      queryParams.append('search', search.trim());
+    }
+    queryParams.append('limit', String(CHUNK_SIZE));
+    queryParams.append('offset', String(offset));
+
+    const response = await api.get(`/students?${queryParams.toString()}`, {
+      timeout: 120000
+    });
+    const batch = response.data?.data || [];
+    allStudents.push(...batch);
+
+    const total = Number(response.data?.pagination?.total);
+    if (batch.length < CHUNK_SIZE || (Number.isFinite(total) && total > 0 && allStudents.length >= total)) {
+      break;
+    }
+    offset += CHUNK_SIZE;
+  }
+
+  return allStudents;
+};
+
+export const fetchSelectedStudentsForExport = async ({
+  selectedAdmissionNumbers = [],
+  selectedStudents = []
+} = {}) => {
+  const byAdmission = new Map();
+  selectedStudents.forEach((student) => {
+    if (student?.admission_number) {
+      byAdmission.set(String(student.admission_number), student);
+    }
+  });
+
+  const missingIds = selectedAdmissionNumbers.filter(
+    (admNo) => admNo && !byAdmission.has(String(admNo))
+  );
+
+  if (missingIds.length > 0) {
+    const results = await Promise.all(
+      missingIds.map((admNo) =>
+        api
+          .get(`/students/${encodeURIComponent(admNo)}`)
+          .then((res) => res.data?.data || res.data?.student || null)
+          .catch(() => null)
+      )
+    );
+    results.forEach((student) => {
+      if (student?.admission_number) {
+        byAdmission.set(String(student.admission_number), student);
+      }
+    });
+  }
+
+  return selectedAdmissionNumbers
+    .map((admNo) => byAdmission.get(String(admNo)))
+    .filter(Boolean);
 };

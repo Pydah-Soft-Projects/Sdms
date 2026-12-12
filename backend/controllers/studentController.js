@@ -8688,76 +8688,72 @@ exports.bulkResendPasswords = async (req, res) => {
 // Forgot Password
 exports.forgotPassword = async (req, res) => {
   try {
-    const { mobileNumber } = req.body;
+    const rawPin = String(req.body.pinNumber || req.body.pin_no || req.body.pin || '').trim();
 
-    if (!mobileNumber) {
+    if (!rawPin) {
       return res.status(400).json(includeForgotPasswordLimit(req, {
         success: false,
-        message: 'Mobile number is required'
+        message: 'PIN number is required'
       }));
     }
 
-    // Sanitize mobile number (keep only digits)
-    const cleanMobile = mobileNumber.replace(/\D/g, '');
-
-    if (cleanMobile.length < 10) {
-      return res.status(400).json(includeForgotPasswordLimit(req, {
-        success: false,
-        message: 'Invalid mobile number'
-      }));
-    }
-
-    // Find students with this mobile number
-    // We check both student_mobile and parent_mobile1 just in case, but usually student_mobile
+    // Find student by PIN number
     const [students] = await masterPool.query(
-      `SELECT admission_number, student_name FROM students 
-       WHERE REGEXP_REPLACE(student_mobile, '[^0-9]', '') LIKE ?`,
-      [`%${cleanMobile}%`]
+      `SELECT id, admission_number, admission_no, pin_no, student_name, student_mobile
+       FROM students
+       WHERE LOWER(TRIM(pin_no)) = LOWER(?)
+       LIMIT 1`,
+      [rawPin]
     );
 
     if (students.length === 0) {
       return res.status(404).json(includeForgotPasswordLimit(req, {
         success: false,
-        message: 'No student found with this mobile number'
+        message: 'No student found with this PIN number'
       }));
     }
 
-    const { generateCredentialsByAdmissionNumber } = require('../utils/studentCredentials');
-    const results = [];
+    const student = students[0];
+    const cleanMobile = String(student.student_mobile || '').replace(/\D/g, '');
 
-    // Generate and send new password for each matching student
-    for (const student of students) {
-      try {
-        // isPasswordReset = true
-        const result = await generateCredentialsByAdmissionNumber(student.admission_number, true);
-        results.push({
-          admission_number: student.admission_number,
-          success: result.success,
-          error: result.error
-        });
-      } catch (error) {
-        results.push({
-          admission_number: student.admission_number,
-          success: false,
-          error: error.message
-        });
-      }
+    if (cleanMobile.length < 10) {
+      return res.status(400).json(includeForgotPasswordLimit(req, {
+        success: false,
+        message: 'No registered mobile number found for this PIN number. Please contact admin.'
+      }));
     }
 
-    const setCookie = results.some(r => r.success);
+    const { generateStudentCredentials } = require('../utils/studentCredentials');
 
-    if (!setCookie) {
+    // isPasswordReset = true: generates new 6-digit password and sends via SMS to student_mobile
+    const result = await generateStudentCredentials(
+      student.id,
+      student.admission_number,
+      student.pin_no,
+      student.student_name,
+      student.student_mobile,
+      true,
+      student.admission_no
+    );
+
+    if (!result.success) {
       return res.status(500).json(includeForgotPasswordLimit(req, {
         success: false,
-        message: 'Failed to reset password for found students',
-        results
+        message: result.error || 'Failed to reset password'
       }));
     }
+
+    const maskedMobile = `${'*'.repeat(Math.max(0, cleanMobile.length - 4))}${cleanMobile.slice(-4)}`;
 
     res.json(includeForgotPasswordLimit(req, {
       success: true,
-      message: 'New password has been sent to your mobile number',
-      data: results
+      message: `New password has been sent via SMS to your registered mobile number (${maskedMobile})`,
+      data: [{
+        admission_number: student.admission_number,
+        pin_no: student.pin_no,
+        maskedMobile,
+        success: true
+      }]
     }));
 
   } catch (error) {

@@ -457,6 +457,10 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             if (apaarId) {
               leadData.apaar_id = apaarId;
               leadData.studentInfo = { ...(leadData.studentInfo || {}), apaarId, apaar_id: apaarId };
+              leadData._joiningRegistrationExtras = {
+                ...(leadData._joiningRegistrationExtras && typeof leadData._joiningRegistrationExtras === 'object' ? leadData._joiningRegistrationExtras : {}),
+                apaar_id: apaarId
+              };
             }
             if (fatherAadhaar) {
               leadData.parents = leadData.parents || {};
@@ -717,6 +721,10 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             if (apaarId) {
               leadData.apaar_id = apaarId;
               leadData.studentInfo = { ...(leadData.studentInfo || {}), apaarId, apaar_id: apaarId };
+              leadData._joiningRegistrationExtras = {
+                ...(leadData._joiningRegistrationExtras && typeof leadData._joiningRegistrationExtras === 'object' ? leadData._joiningRegistrationExtras : {}),
+                apaar_id: apaarId
+              };
             }
             if (fatherAadhaar) {
               leadData.parents = leadData.parents || {};

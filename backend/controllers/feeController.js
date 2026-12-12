@@ -4,6 +4,31 @@ const FeeStructure = require('../MongoDb-Models/FeeStructure'); // Added FeeStru
 const Transaction = require('../MongoDb-Models/Transaction');
 const mongoose = require('mongoose');
 const { masterPool } = require('../config/database'); // Import MySQL pool
+const { buildStructureFromDbRow } = require('../utils/courseAcademicStructure');
+
+const escapeRegex = (val) => String(val).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const parseStudentYearNumber = (rawYear, academicYear, batch) => {
+  if (rawYear !== undefined && rawYear !== null && rawYear !== '') {
+    if (typeof rawYear === 'number' && !Number.isNaN(rawYear) && rawYear > 0) {
+      return rawYear;
+    }
+    const match = String(rawYear).match(/\d+/);
+    if (match) {
+      const parsed = Number(match[0]);
+      if (parsed > 0) return parsed;
+    }
+  }
+  if (academicYear && batch) {
+    const ayMatch = String(academicYear).match(/(\d{4})/);
+    const batchMatch = String(batch).match(/(\d{4})/);
+    if (ayMatch && batchMatch) {
+      const derived = Number(ayMatch[1]) - Number(batchMatch[1]) + 1;
+      if (derived >= 1 && derived <= 10) return derived;
+    }
+  }
+  return null;
+};
 
 // Helper to format currency
 const formatCurrency = (amount) => {
@@ -209,30 +234,46 @@ exports.getStudentsWithFees = async (req, res) => {
 };
 
 // Get Detailed Fee Info for a Single Student
-// UPDATED: Now fetches student details from SQL and FeeStructure from MongoDB
+// UPDATED: Fetches student, branch/course duration, and active session from SQL + FeeStructure/StudentFee/Transaction from MongoDB
 exports.getStudentFeeDetails = async (req, res) => {
   try {
     const { studentId } = req.params;
+    const rawLookup = String(studentId || '').trim();
 
-    // 1. Fetch Student Details from SQL
-    // We need course, branch, batch (admission_year), student_data (for college)
-    // Note: custom_fields column might not exist, so we use student_data
+    // 1. Fetch Student Details + Course/Branch Duration from SQL
     const [students] = await masterPool.query(
       `SELECT 
-         s.id, s.admission_number, s.student_name, s.course, s.branch, s.batch, s.current_year, s.current_semester,
+         s.id, s.admission_number, s.pin_no, s.student_name, s.college, s.course, s.branch, s.batch,
+         s.current_year, s.current_semester, s.stud_type,
          COALESCE(s.college_id, colleges.id) as resolved_college_id,
          COALESCE(s.course_id, courses.id) as resolved_course_id,
+         COALESCE(s.branch_id, course_branches.id) as resolved_branch_id,
          colleges.code as college_code,
          colleges.name as college_name,
          courses.code as course_code,
          courses.name as course_name,
+         courses.total_years,
+         courses.semesters_per_year,
+         courses.year_semester_config,
+         course_branches.name as branch_name,
+         course_branches.code as branch_code,
+         course_branches.total_years as branch_total_years,
+         course_branches.semesters_per_year as branch_semesters_per_year,
+         course_branches.year_semester_config as branch_year_semester_config,
          s.student_data
        FROM students s 
        LEFT JOIN colleges ON (s.college_id = colleges.id OR s.college COLLATE utf8mb4_unicode_ci = colleges.name COLLATE utf8mb4_unicode_ci)
        LEFT JOIN courses ON (s.course_id = courses.id OR (s.course COLLATE utf8mb4_unicode_ci = courses.name COLLATE utf8mb4_unicode_ci AND (courses.college_id = colleges.id OR courses.college_id IS NULL)))
-       LEFT JOIN course_branches ON s.branch_id = course_branches.id
-       WHERE s.admission_number = ? OR s.id = ?`,
-      [studentId, isNaN(studentId) ? 0 : Number(studentId)]
+       LEFT JOIN course_branches ON (
+         s.branch_id = course_branches.id
+         OR (
+           s.branch COLLATE utf8mb4_unicode_ci = course_branches.name COLLATE utf8mb4_unicode_ci
+           AND (course_branches.course_id = COALESCE(s.course_id, courses.id) OR course_branches.course_id IS NULL)
+         )
+       )
+       WHERE s.admission_number = ? OR s.pin_no = ? OR s.id = ?
+       LIMIT 1`,
+      [rawLookup, rawLookup, /^\d+$/.test(rawLookup) ? Number(rawLookup) : 0]
     );
 
     if (!students || students.length === 0) {
@@ -240,44 +281,80 @@ exports.getStudentFeeDetails = async (req, res) => {
     }
 
     const student = students[0];
+    const primaryAdmissionNo = student.admission_number || rawLookup;
 
-    // Try to determine college from student_data
-    let collegeName = 'Pydah Group'; // Default fallback
+    // Resolve authoritative course/branch duration & active year
+    const academicStructure = buildStructureFromDbRow(student);
+    const totalYears = academicStructure.totalYears;
+    const rawCurrentYear = Number(student.current_year) || 1;
+    const activeYear = Math.min(Math.max(1, rawCurrentYear), totalYears);
 
-    // Check key fields directly if columns exist (not in schema but just in case) or look into student_data
+    // Parse student_data for fallback college / category / batch metadata
+    let collegeName = student.college_name || student.college || 'Pydah Group';
+    let studentDataObj = {};
     if (student.student_data) {
       try {
-        const sd = typeof student.student_data === 'string' ? JSON.parse(student.student_data) : student.student_data;
-        if (sd.college) collegeName = sd.college;
-        else if (sd.College) collegeName = sd.College;
+        studentDataObj = typeof student.student_data === 'string'
+          ? JSON.parse(student.student_data)
+          : (student.student_data || {});
+        if (studentDataObj.college) collegeName = studentDataObj.college;
+        else if (studentDataObj.College) collegeName = studentDataObj.College;
       } catch (e) {
         console.error('Error parsing student_data:', e);
       }
     }
 
-    // 2. Fetch Applicable Fee Structures
-    // We look for structures matching the student's Course, Branch, Batch and Student Year
-    // If 'semester' is defined in fee structure, we only apply if it matches current semester OR we presume all past semesters of current year are due?
-    // Usually, we want ALL fees applicable to the student for their current year + past yeaars?
-    // Or just the current year's fees?
-    // "Fetch the fees correctly" -> implies current total liability.
-
-    // Let's fetch ALL applicable fee structures for this batch, course, branch up to the current year.
-    // --- JIT CLUB FEE SYNC ---
+    // Resolve active session label (academic year) from semesters/academic_years or batch+current_year
+    let activeSession = null;
     try {
-      // A. Get approved memberships for this student
-      // We know admission_number (studentId), but club_members uses internal ID.
-      // We actually fetched 'student' record from SQL above, which has 'id'? No, we selected specific columns.
-      // Let's fetch internal ID if we didn't get it.
-      // The previous query was: SELECT s.student_name ... FROM students ...
-      // Let's rely on a separate query to be safe or modify the top one. 
-      // For minimal impact, separate lightweight query:
-      const [sRow] = await masterPool.query('SELECT id FROM students WHERE admission_number = ?', [studentId]);
+      const [semRows] = await masterPool.query(
+        `SELECT ay.year_label
+         FROM semesters sem
+         LEFT JOIN academic_years ay ON sem.academic_year_id = ay.id
+         WHERE sem.course_id = ?
+           AND sem.year_of_study = ?
+           AND (sem.batch = ? OR sem.batch IS NULL)
+         ORDER BY sem.batch DESC, sem.semester_number DESC
+         LIMIT 1`,
+        [student.resolved_course_id || 0, activeYear, student.batch || '']
+      );
+      if (semRows && semRows.length > 0 && semRows[0].year_label) {
+        activeSession = semRows[0].year_label;
+      }
+    } catch (_) {}
 
-      if (sRow.length > 0) {
-        const internalStudentId = sRow[0].id;
+    if (!activeSession && student.batch) {
+      const batchMatch = String(student.batch).match(/(\d{4})/);
+      if (batchMatch) {
+        const startYr = Number(batchMatch[1]) + activeYear - 1;
+        activeSession = `${startYr}-${startYr + 1}`;
+      }
+    }
 
-        // B. Fetch Approved or Pending Clubs with Fee > 0
+    // Collect all known student identifiers (admission_number, pin_no, roll_number, internal id)
+    const studentIdSet = new Set(
+      [rawLookup, student.admission_number, student.pin_no, String(student.id)]
+        .map((v) => (v !== undefined && v !== null ? String(v).trim() : ''))
+        .filter(Boolean)
+    );
+    try {
+      const [rollRows] = await masterPool.query(
+        'SELECT roll_number FROM student_roll_numbers WHERE student_id = ? LIMIT 1',
+        [student.id]
+      );
+      if (rollRows && rollRows.length > 0 && rollRows[0].roll_number) {
+        studentIdSet.add(String(rollRows[0].roll_number).trim());
+      }
+    } catch (_) {}
+
+    const studentIdRegexes = Array.from(studentIdSet).map(
+      (idVal) => new RegExp(`^${escapeRegex(idVal)}$`, 'i')
+    );
+
+    // 2. --- JIT CLUB FEE SYNC ---
+    try {
+      const internalStudentId = student.id;
+      if (internalStudentId) {
         const [approvedClubs] = await masterPool.query(`
                 SELECT c.name, c.membership_fee 
                 FROM club_members cm
@@ -286,10 +363,8 @@ exports.getStudentFeeDetails = async (req, res) => {
             `, [internalStudentId]);
 
         if (approvedClubs.length > 0) {
-          // C. Find "Club Fee" Head
           let feeHead = await FeeHead.findOne({ name: 'Club Fee' });
           if (!feeHead) {
-            // Auto-create if missing (Self-healing)
             feeHead = await FeeHead.create({
               name: 'Club Fee',
               code: 'CF',
@@ -303,12 +378,11 @@ exports.getStudentFeeDetails = async (req, res) => {
             await feeHead.save();
           }
 
-          // D. Sync Check
           for (const club of approvedClubs) {
             const expectedRemarks = club.name;
 
             const existingFee = await StudentFee.findOne({
-              studentId: studentId, // Admission Number
+              studentId: { $in: studentIdRegexes },
               feeHead: feeHead._id,
               remarks: { $in: [expectedRemarks, `Club Fee: ${club.name}`] }
             });
@@ -318,176 +392,240 @@ exports.getStudentFeeDetails = async (req, res) => {
               await existingFee.save();
             } else if (!existingFee) {
               await StudentFee.create({
-                studentId: studentId,
+                studentId: primaryAdmissionNo,
                 studentName: student.student_name || 'Student',
                 feeHead: feeHead._id,
                 college: collegeName || 'NA',
                 course: student.course || 'NA',
                 branch: student.branch || 'NA',
-                academicYear: '2024-2025', // Should ideally come from somewhere constant
-                studentYear: student.current_year || 1,
+                academicYear: activeSession || '2024-2025',
+                studentYear: activeYear,
                 semester: student.current_semester || 1,
                 amount: Number(club.membership_fee),
                 remarks: expectedRemarks
               });
-              console.log(`[JIT SYNC] Created Club Fee for ${studentId}: ${club.name}`);
+              console.log(`[JIT SYNC] Created Club Fee for ${primaryAdmissionNo}: ${club.name}`);
             }
           }
         }
       }
     } catch (jitError) {
       console.error('[JIT Error] Failed to sync club fees:', jitError);
-      // Continue execution - do not fail the whole request
     }
 
-    const query = {
-        course: student.course,
-        branch: student.branch,
-        batch: student.batch,
-        studentYear: { $lte: student.current_year } // Fees for current and past years
+    // 3. Fetch Applicable Fee Structures (case-insensitive across course/branch/batch variants for years 1..activeYear)
+    const courseVariants = Array.from(
+      new Set([student.course, student.course_name, student.course_code].map((v) => String(v || '').trim()).filter(Boolean))
+    );
+    const branchVariants = Array.from(
+      new Set([student.branch, student.branch_name, student.branch_code].map((v) => String(v || '').trim()).filter(Boolean))
+    );
+    const batchRaw = String(student.batch || '').trim();
+    const batchMatch = batchRaw.match(/(\d{4})/);
+    const batchRegexes = [];
+    if (batchRaw) {
+      batchRegexes.push(new RegExp(`^${escapeRegex(batchRaw)}$`, 'i'));
+    }
+    if (batchMatch) {
+      const startYear = batchMatch[1];
+      batchRegexes.push(new RegExp(`^${escapeRegex(startYear)}(?:\\s*-\\s*\\d{2,4})?$`, 'i'));
+    }
+
+    let feeStructures = [];
+    if (courseVariants.length > 0 && branchVariants.length > 0 && batchRegexes.length > 0) {
+      const structureQuery = {
+        course: { $in: courseVariants.map((c) => new RegExp(`^${escapeRegex(c)}$`, 'i')) },
+        branch: { $in: branchVariants.map((b) => new RegExp(`^${escapeRegex(b)}$`, 'i')) },
+        batch: { $in: batchRegexes },
+        studentYear: { $lte: activeYear }
       };
 
-      // If college is available in student table, add it.
-      // query.college = collegeName; // Uncomment if strictly filtering by college
+      const rawStructures = await FeeStructure.find(structureQuery).populate('feeHead').lean();
 
-      const feeStructures = await FeeStructure.find(query).populate('feeHead');
+      // Prefer matching college and student category (stud_type) when multiple structures exist
+      const collegeCandidates = new Set(
+        [collegeName, student.college, student.college_name, student.college_code]
+          .map((v) => String(v || '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+      const hasCollegeMatch = rawStructures.some((fs) =>
+        collegeCandidates.has(String(fs.college || '').trim().toLowerCase())
+      );
+      const collegeFiltered = hasCollegeMatch
+        ? rawStructures.filter((fs) => collegeCandidates.has(String(fs.college || '').trim().toLowerCase()))
+        : rawStructures;
 
-      // 3. Fetch Transactions
-      // 3. Fetch Transactions
-      // Use regex to be case-insensitive with studentId
-      const transactions = await Transaction.find({
-        studentId: { $regex: new RegExp(`^${studentId}$`, 'i') }
-      }).sort({ paymentDate: -1 }).populate('feeHead');
+      const studentCategory = String(
+        student.stud_type || studentDataObj.stud_type || studentDataObj.category || ''
+      ).trim().toLowerCase();
 
-      // 4. Calculate Totals
-      // 4. Calculate Totals
-      let totalFee = 0;
-      const feesList = [];
-
-      // Fetch individual fees first to check for overrides (exclude inactive / cancelled fees)
-      // Use regex for case-insensitive match
-      const individualFees = await StudentFee.find({
-        studentId: { $regex: new RegExp(`^${studentId}$`, 'i') },
-        status: { $nin: ['inactive', 'cancelled'] }
-      }).populate('feeHead');
-
-      // Create a set of keys for existing individual fees to avoid duplicates
-      // Key format: feeHeadId-studentYear-semester
-      const individualFeeKeys = new Set();
-      individualFees.forEach(f => {
-        if (f.feeHead && f.feeHead._id) {
-          // Normalize semester: treat null/undefined as '0' or 'none'
-          const sem = f.semester ? f.semester.toString() : '0';
-          const key = `${f.feeHead._id.toString()}-${f.studentYear}-${sem}`;
-          individualFeeKeys.add(key);
-        }
-      });
-
-      // Add Fee Structures ONLY if not overridden by an individual fee
-      feeStructures.forEach(fs => {
-        if (fs.feeHead && fs.feeHead._id) {
-          const sem = fs.semester ? fs.semester.toString() : '0';
-          const key = `${fs.feeHead._id.toString()}-${fs.studentYear}-${sem}`;
-
-          // Check if this specific fee structure is already "covered" by an individual fee
-          if (!individualFeeKeys.has(key)) {
-            totalFee += fs.amount;
-            feesList.push({
-              _id: fs._id,
-              feeHead: fs.feeHead,
-              amount: fs.amount,
-              studentYear: fs.studentYear,
-              semester: fs.semester,
-              remarks: fs.description || 'Fee Structure',
-              isStructure: true
-            });
-          }
-        }
-      });
-
-      // Add Individual Fees
-      individualFees.forEach(f => {
-        totalFee += f.amount;
-        feesList.push(f);
-      });
-
-      let totalPaid = 0;
-      transactions.forEach(t => {
-        if (t.status && t.status !== 'active') return;
-        // Ensure amount is a number
-        const amount = Number(t.amount) || 0;
-        // Inverted Logic: DEBIT is used for Payments made by student
-        if (t.transactionType === 'DEBIT') {
-          totalPaid += amount;
-        } else if (t.transactionType === 'CREDIT') {
-          totalPaid -= amount;
-        }
-      });
-
-      const dueAmount = totalFee - totalPaid;
-
-      res.json({
-        success: true,
-        studentId,
-        studentDetails: {
-          name: student.student_name,
-          course: student.course,
-          branch: student.branch,
-          batch: student.batch,
-          currentYear: student.current_year,
-          currentSemester: student.current_semester,
-          collegeCode: student.college_code || student.resolved_college_id,
-          courseCode: student.course_code || student.resolved_course_id,
-          collegeName: student.college_name || collegeName,
-        },
-        summary: {
-          totalFee,
-          totalPaid,
-          dueAmount
-        },
-        fees: feesList, // Now contains both Structure fees and Individual fees
-        transactions
-      });
-
-    } catch (error) {
-      console.error('Error fetching student fee details:', error);
-      res.status(500).json({ success: false, message: 'Failed to fetch student fee details' });
+      if (studentCategory) {
+        const yearsWithCategoryMatch = new Set(
+          collegeFiltered
+            .filter((fs) => String(fs.category || '').trim().toLowerCase() === studentCategory)
+            .map((fs) => Number(fs.studentYear))
+        );
+        feeStructures = collegeFiltered.filter((fs) => {
+          const yr = Number(fs.studentYear);
+          if (!yearsWithCategoryMatch.has(yr)) return true;
+          return String(fs.category || '').trim().toLowerCase() === studentCategory;
+        });
+      } else {
+        feeStructures = collegeFiltered;
+      }
     }
-  };
 
-  // Update Student Fees (Manual Add/Edit)
-  exports.updateStudentFees = async (req, res) => {
-    try {
-      const { studentId } = req.params;
-      const { feeHeadId, amount, academicYear, studentYear, semester, remarks } = req.body;
+    // 4. Fetch Transactions across all student identifiers
+    const rawTransactions = await Transaction.find({
+      studentId: { $in: studentIdRegexes }
+    }).sort({ paymentDate: -1 }).populate('feeHead').lean();
 
-      // Validation...
+    const transactions = rawTransactions.map((t) => {
+      const normalizedYear = parseStudentYearNumber(t.studentYear, t.academicYear, student.batch);
+      return {
+        ...t,
+        studentYear: normalizedYear ? String(normalizedYear) : t.studentYear
+      };
+    });
 
-      const feeHead = await FeeHead.findById(feeHeadId);
-      if (!feeHead) return res.status(404).json({ success: false, message: 'Fee Head not found' });
+    // 5. Fetch Individual Fees & Merge with FeeStructures
+    let totalFee = 0;
+    const feesList = [];
 
-      // We need college/course/etc for the student. Assuming it's passed or we fetch it.
-      const { college, course, branch, studentName } = req.body;
+    const rawIndividualFees = await StudentFee.find({
+      studentId: { $in: studentIdRegexes },
+      status: { $nin: ['inactive', 'cancelled'] }
+    }).populate('feeHead').lean();
 
-      const newFee = new StudentFee({
-        studentId,
-        studentName,
-        feeHead: feeHeadId,
-        college,
-        course,
-        branch,
-        academicYear,
-        studentYear,
-        semester,
-        amount,
-        remarks
-      });
+    const individualFees = rawIndividualFees.map((f) => {
+      const normalizedYear = parseStudentYearNumber(f.studentYear, f.academicYear, student.batch) || activeYear;
+      return {
+        ...f,
+        studentYear: normalizedYear
+      };
+    });
 
-      await newFee.save();
-      res.json({ success: true, message: 'Fee added successfully', fee: newFee });
+    // Key format: feeHeadId-studentYear-semester
+    const individualFeeKeys = new Set();
+    individualFees.forEach((f) => {
+      if (f.feeHead && f.feeHead._id) {
+        const sem = f.semester ? f.semester.toString() : '0';
+        const key = `${f.feeHead._id.toString()}-${f.studentYear}-${sem}`;
+        individualFeeKeys.add(key);
+      }
+    });
 
-    } catch (error) {
-      console.error('Error updating student fees:', error);
-      res.status(500).json({ success: false, message: 'Failed to update student fees' });
-    }
-  };
+    // Deduplicate FeeStructures by feeHead-studentYear-semester in case multiple categories matched
+    const seenStructureKeys = new Set();
+    feeStructures.forEach((fs) => {
+      if (fs.feeHead && fs.feeHead._id) {
+        const yr = parseStudentYearNumber(fs.studentYear, fs.academicYear, student.batch) || fs.studentYear;
+        const sem = fs.semester ? fs.semester.toString() : '0';
+        const key = `${fs.feeHead._id.toString()}-${yr}-${sem}`;
+
+        if (!individualFeeKeys.has(key) && !seenStructureKeys.has(key)) {
+          seenStructureKeys.add(key);
+          totalFee += Number(fs.amount) || 0;
+          feesList.push({
+            _id: fs._id,
+            feeHead: fs.feeHead,
+            amount: fs.amount,
+            studentYear: yr,
+            semester: fs.semester,
+            remarks: fs.description || 'Fee Structure',
+            isStructure: true
+          });
+        }
+      }
+    });
+
+    individualFees.forEach((f) => {
+      totalFee += Number(f.amount) || 0;
+      feesList.push(f);
+    });
+
+    let totalPaid = 0;
+    transactions.forEach((t) => {
+      if (t.status && t.status !== 'active') return;
+      const amount = Number(t.amount) || 0;
+      if (t.transactionType === 'DEBIT') {
+        totalPaid += amount;
+      } else if (t.transactionType === 'CREDIT') {
+        totalPaid -= amount;
+      }
+    });
+
+    const dueAmount = totalFee - totalPaid;
+
+    res.json({
+      success: true,
+      studentId: primaryAdmissionNo,
+      studentDetails: {
+        name: student.student_name,
+        admissionNumber: primaryAdmissionNo,
+        pinNo: student.pin_no || null,
+        course: student.course,
+        branch: student.branch || student.branch_name,
+        branchCode: student.branch_code || null,
+        batch: student.batch,
+        currentYear: activeYear,
+        currentSemester: student.current_semester || 1,
+        totalYears,
+        courseDuration: totalYears,
+        semestersPerYear: academicStructure.semestersPerYear,
+        activeSession,
+        collegeCode: student.college_code || student.resolved_college_id,
+        courseCode: student.course_code || student.resolved_course_id,
+        collegeName: student.college_name || collegeName,
+      },
+      summary: {
+        totalFee,
+        totalPaid,
+        dueAmount
+      },
+      fees: feesList,
+      transactions
+    });
+
+  } catch (error) {
+    console.error('Error fetching student fee details:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch student fee details' });
+  }
+};
+
+// Update Student Fees (Manual Add/Edit)
+exports.updateStudentFees = async (req, res) => {
+  try {
+    const { studentId } = req.params;
+    const { feeHeadId, amount, academicYear, studentYear, semester, remarks } = req.body;
+
+    // Validation...
+
+    const feeHead = await FeeHead.findById(feeHeadId);
+    if (!feeHead) return res.status(404).json({ success: false, message: 'Fee Head not found' });
+
+    // We need college/course/etc for the student. Assuming it's passed or we fetch it.
+    const { college, course, branch, studentName } = req.body;
+
+    const newFee = new StudentFee({
+      studentId,
+      studentName,
+      feeHead: feeHeadId,
+      college,
+      course,
+      branch,
+      academicYear,
+      studentYear,
+      semester,
+      amount,
+      remarks
+    });
+
+    await newFee.save();
+    res.json({ success: true, message: 'Fee added successfully', fee: newFee });
+
+  } catch (error) {
+    console.error('Error updating student fees:', error);
+    res.status(500).json({ success: false, message: 'Failed to update student fees' });
+  }
+};

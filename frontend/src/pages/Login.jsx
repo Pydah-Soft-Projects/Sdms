@@ -5,8 +5,11 @@ import useAuthStore from '../store/authStore';
 import toast from 'react-hot-toast';
 import api, { CRM_BACKEND_URL, CRM_FRONTEND_URL } from '../config/api';
 
-const normalizeForgotContact = (contact) => {
+const normalizeForgotContact = (contact, isPin = false) => {
   const trimmedContact = contact.trim();
+  if (isPin) {
+    return trimmedContact ? `pin:${trimmedContact.toLowerCase()}` : '';
+  }
   return trimmedContact.includes('@')
     ? trimmedContact.toLowerCase()
     : trimmedContact.replace(/\D/g, '');
@@ -176,11 +179,12 @@ const Login = () => {
   const [forgotLockedUntil, setForgotLockedUntil] = useState(null);
   const [forgotLimitContact, setForgotLimitContact] = useState('');
   const [userTypeReset, setUserTypeReset] = useState('student');
+  const [verifiedForgotStudent, setVerifiedForgotStudent] = useState(null);
 
-  const updateForgotPasswordLimit = (data, contact) => {
+  const updateForgotPasswordLimit = (data, contact, isPin = false) => {
     if (Number.isInteger(data?.attemptsRemaining)) {
       setForgotAttemptsRemaining(data.attemptsRemaining);
-      setForgotLimitContact(normalizeForgotContact(contact));
+      setForgotLimitContact(normalizeForgotContact(contact, isPin));
     }
     if (Number.isFinite(data?.retryAfterMs) && data.retryAfterMs > 0) {
       setForgotLockedUntil(Date.now() + data.retryAfterMs);
@@ -195,20 +199,43 @@ const Login = () => {
     if (!contact) return;
     if (forgotLockedUntil && Date.now() < forgotLockedUntil) return;
 
+    const targetUserType = isStudentLogin ? 'student' : userTypeReset;
+    const isPinReset = targetUserType === 'student';
+
+    // Step 1 for students: verify PIN & show Full Name + PIN before sending password SMS
+    if (isPinReset && !verifiedForgotStudent) {
+      setForgotLoading(true);
+      try {
+        const lookupRes = await api.post('/students/forgot-password/lookup', {
+          pinNumber: contact
+        });
+        if (lookupRes.data?.success && lookupRes.data?.data) {
+          setVerifiedForgotStudent(lookupRes.data.data);
+        } else {
+          toast.error(lookupRes.data?.message || 'Student not found with this PIN number.');
+        }
+      } catch (error) {
+        toast.error(error.response?.data?.message || 'Could not find a student with this PIN number.');
+      } finally {
+        setForgotLoading(false);
+      }
+      return;
+    }
+
     setForgotLoading(true);
     try {
-      const targetUserType = isStudentLogin ? 'student' : userTypeReset;
       const endpoint = targetUserType === 'staff' ? '/auth/rbac/forgot-password' : '/students/forgot-password';
+      const targetPin = verifiedForgotStudent?.pinNumber || contact;
 
       const payload =
         targetUserType === 'staff'
           ? contact.includes('@')
             ? { email: contact }
             : { mobileNumber: contact }
-          : { mobileNumber: contact };
+          : { pinNumber: targetPin };
 
       const response = await api.post(endpoint, payload);
-      updateForgotPasswordLimit(response.data, contact);
+      updateForgotPasswordLimit(response.data, targetPin, isPinReset);
       if (response.data.success) {
         const remainingMessage = Number.isInteger(response.data.attemptsRemaining)
           ? ` You have ${response.data.attemptsRemaining} attempts left today.`
@@ -221,6 +248,7 @@ const Login = () => {
         toast.success(`${response.data.message}${remainingMessage}${lockoutMessage}`);
         setShowForgotModal(false);
         setForgotContact('');
+        setVerifiedForgotStudent(null);
       } else {
         const remainingMessage = Number.isInteger(response.data.attemptsRemaining)
           && !response.data.message?.includes('attempts left')
@@ -230,7 +258,8 @@ const Login = () => {
       }
     } catch (error) {
       const responseData = error.response?.data;
-      updateForgotPasswordLimit(responseData, contact);
+      const targetPin = verifiedForgotStudent?.pinNumber || contact;
+      updateForgotPasswordLimit(responseData, targetPin, isPinReset);
       const remainingMessage = Number.isInteger(responseData?.attemptsRemaining)
         && !responseData.message?.includes('attempts left')
         ? ` You have ${responseData.attemptsRemaining} attempts left today.`
@@ -241,8 +270,9 @@ const Login = () => {
     }
   };
 
+  const isStudentPinReset = isStudentLogin || userTypeReset === 'student';
   const hasCurrentForgotPasswordLimit = Boolean(
-    forgotLimitContact && forgotLimitContact === normalizeForgotContact(forgotContact)
+    forgotLimitContact && forgotLimitContact === normalizeForgotContact(forgotContact, isStudentPinReset)
   );
 
   useEffect(() => {
@@ -1094,7 +1124,10 @@ const Login = () => {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-surface rounded-xl shadow-xl max-w-sm w-full p-6 relative animate-in fade-in zoom-in duration-200">
             <button
-              onClick={() => setShowForgotModal(false)}
+              onClick={() => {
+                setShowForgotModal(false);
+                setVerifiedForgotStudent(null);
+              }}
               className="absolute top-4 right-4 text-muted-text hover:text-sub text-xl font-bold"
             >
               &times;
@@ -1103,7 +1136,9 @@ const Login = () => {
             <p className="text-sm text-muted-text mb-4">
               {(!isStudentLogin && userTypeReset === 'staff')
                 ? "Enter your registered email or mobile number. We'll send a new password to your email (and SMS if available)."
-                : "Enter your registered mobile number. We'll send you a new password via SMS."}
+                : verifiedForgotStudent
+                ? "Confirm your student details below, then send the new password via SMS."
+                : "Enter your PIN number to verify your account details before sending a new password via SMS."}
             </p>
 
             {!isStudentLogin && (
@@ -1117,6 +1152,7 @@ const Login = () => {
                       onChange={() => {
                         setUserTypeReset(type);
                         setForgotContact('');
+                        setVerifiedForgotStudent(null);
                       }}
                       className="mr-2"
                     />
@@ -1142,23 +1178,59 @@ const Login = () => {
                   )}
                 </p>
               )}
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-sub mb-1">
-                  {(!isStudentLogin && userTypeReset === 'staff') ? 'Email or Mobile Number' : 'Mobile Number'}
-                </label>
-                <input
-                  type={(!isStudentLogin && userTypeReset === 'staff') ? 'text' : 'tel'}
-                  value={forgotContact}
-                  onChange={(e) => setForgotContact(e.target.value)}
-                  className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:outline-none"
-                  placeholder={
-                    (!isStudentLogin && userTypeReset === 'staff')
-                      ? 'Enter email or mobile number'
-                      : 'Enter mobile number'
-                  }
-                  required
-                />
-              </div>
+
+              {isStudentPinReset && verifiedForgotStudent ? (
+                <div className="mb-4 p-4 rounded-xl border border-border bg-background space-y-2 text-sm">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-text">Full Name:</span>
+                    <span className="font-bold text-main text-right">{verifiedForgotStudent.studentName}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-text">PIN Number:</span>
+                    <span className="font-bold text-main">{verifiedForgotStudent.pinNumber}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-text">Registered Mobile:</span>
+                    <span className="font-semibold text-main">{verifiedForgotStudent.maskedMobile}</span>
+                  </div>
+                  <div className="pt-2 border-t border-border text-right">
+                    <button
+                      type="button"
+                      onClick={() => setVerifiedForgotStudent(null)}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Change PIN Number
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mb-4">
+                  <label className="block text-sm font-medium text-sub mb-1">
+                    {(!isStudentLogin && userTypeReset === 'staff') ? 'Email or Mobile Number' : 'PIN Number'}
+                  </label>
+                  <input
+                    type="text"
+                    value={forgotContact}
+                    onChange={(e) => {
+                      setForgotContact(e.target.value);
+                      if (verifiedForgotStudent) setVerifiedForgotStudent(null);
+                    }}
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:outline-none"
+                    placeholder={
+                      (!isStudentLogin && userTypeReset === 'staff')
+                        ? 'Enter email or mobile number'
+                        : 'Enter your PIN number (e.g. 24A91A0501)'
+                    }
+                    required
+                  />
+                  {isStudentPinReset && (
+                    <p className="mt-1.5 text-xs text-muted-text">
+                      Your full name and PIN will be shown for confirmation before sending the SMS.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={forgotLoading || (
@@ -1170,7 +1242,9 @@ const Login = () => {
                 className="w-full bg-primary text-white py-2 rounded-lg font-medium hover:bg-primary-dark disabled:opacity-50 flex justify-center items-center gap-2"
               >
                 {forgotLoading && <Loader2 className="animate-spin" size={16} />}
-                {forgotLoading ? 'Sending...' : 'Send New Password'}
+                {forgotLoading
+                  ? (isStudentPinReset && !verifiedForgotStudent ? 'Verifying...' : 'Sending...')
+                  : (isStudentPinReset && !verifiedForgotStudent ? 'Verify PIN' : 'Send New Password')}
               </button>
             </form>
           </div>

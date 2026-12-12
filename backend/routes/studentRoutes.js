@@ -23,6 +23,7 @@ const documentUpload = multer({
 
 // Public student login
 router.post('/login', studentController.login);
+router.post('/forgot-password/lookup', studentController.forgotPasswordLookup); // Public PIN lookup before password reset
 router.post('/forgot-password', forgotPasswordRateLimit, studentController.forgotPassword); // Public forgot password
 
 // Protected Change Password Route (Student)

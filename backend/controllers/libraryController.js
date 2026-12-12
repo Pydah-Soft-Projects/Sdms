@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Book = require('../models/Book');
 const { getLibraryConnection } = require('../config/mongoConfig');
+const { masterPool } = require('../config/database');
 
 /**
  * Check if Library connection is established and healthy
@@ -328,6 +329,381 @@ exports.getShelves = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to retrieve shelves',
+      error: error.message
+    });
+  }
+};
+
+const escapeRegex = (val) => String(val).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const BORROWER_QUERY_FIELDS = [
+  'admission_number',
+  'admissionNumber',
+  'admission_no',
+  'admissionNo',
+  'pin_no',
+  'pinNo',
+  'pin',
+  'roll_number',
+  'rollNumber',
+  'roll_no',
+  'student_id',
+  'studentId',
+  'borrower_id',
+  'borrowerId',
+  'member_id',
+  'memberId',
+  'user_id',
+  'userId',
+  'reg_no',
+  'regNo',
+  'issued_to',
+  'issuedTo',
+  'student.admission_number',
+  'student.admissionNumber',
+  'student.pin_no',
+  'student.pinNo',
+  'student.id',
+  'borrower.admission_number',
+  'borrower.pin_no',
+  'borrower.id',
+  'member.admission_number',
+  'member.pin_no',
+  'member.id'
+];
+
+const COPIES_BORROWER_FIELDS = [
+  'copies_detail.admission_number',
+  'copies_detail.admissionNumber',
+  'copies_detail.pin_no',
+  'copies_detail.pinNo',
+  'copies_detail.student_id',
+  'copies_detail.studentId',
+  'copies_detail.borrower_id',
+  'copies_detail.borrowerId',
+  'copies_detail.issued_to',
+  'copies_detail.issuedTo'
+];
+
+/**
+ * Resolve all known identifiers (id, admission_number, pin_no, roll_number) for the authenticated student.
+ * Students and parents are strictly scoped to their own identity from JWT.
+ */
+const resolveStudentLibraryIdentifiers = async (req) => {
+  const user = req.user || {};
+  const role = String(user.role || '').toLowerCase();
+  const isStudentOrParent = role === 'student' || role === 'parent';
+
+  const rawSeeds = new Set();
+  const addSeed = (val) => {
+    if (val === undefined || val === null) return;
+    const str = String(val).trim();
+    if (str) rawSeeds.add(str);
+  };
+
+  if (isStudentOrParent) {
+    addSeed(user.studentId);
+    addSeed(user.id);
+    addSeed(user.admissionNumber);
+    addSeed(user.admission_number);
+    addSeed(user.pinNo);
+    addSeed(user.pin_no);
+    addSeed(user.rollNumber);
+    addSeed(user.roll_number);
+  } else {
+    addSeed(req.query?.student_id);
+    addSeed(req.query?.studentId);
+    addSeed(req.query?.admission_number);
+    addSeed(req.query?.admissionNumber);
+    addSeed(req.query?.pin_no);
+    addSeed(req.query?.pinNo);
+    addSeed(req.query?.roll_number);
+  }
+
+  const seedList = Array.from(rawSeeds);
+  if (seedList.length === 0) {
+    return { rawIdentifiers: [], matchValues: [] };
+  }
+
+  const numericId = seedList.find((v) => /^\d+$/.test(v));
+  const stringId = seedList.find((v) => !/^\d+$/.test(v));
+
+  try {
+    const [rows] = await masterPool.query(
+      `SELECT id, admission_number, pin_no
+       FROM students
+       WHERE id = ? OR admission_number = ? OR pin_no = ?
+       LIMIT 1`,
+      [numericId ? Number(numericId) : -1, stringId || seedList[0], stringId || seedList[0]]
+    );
+
+    if (rows && rows.length > 0) {
+      const s = rows[0];
+      addSeed(s.id);
+      addSeed(s.admission_number);
+      addSeed(s.pin_no);
+
+      try {
+        const [rollRows] = await masterPool.query(
+          'SELECT roll_number FROM student_roll_numbers WHERE student_id = ? LIMIT 1',
+          [s.id]
+        );
+        if (rollRows && rollRows.length > 0) {
+          addSeed(rollRows[0].roll_number);
+        }
+      } catch (_) {}
+    }
+  } catch (err) {
+    console.warn('⚠️ [Library] Student identifier lookup warning:', err.message);
+  }
+
+  const matchValues = [];
+  for (const val of rawSeeds) {
+    matchValues.push(val);
+    if (/^\d+$/.test(val)) {
+      matchValues.push(Number(val));
+    } else {
+      matchValues.push(new RegExp(`^${escapeRegex(val)}$`, 'i'));
+    }
+  }
+
+  return { rawIdentifiers: Array.from(rawSeeds), matchValues };
+};
+
+const extractHistoryStatus = (doc) => {
+  if (doc.returned_at || doc.returnedAt || doc.return_date || doc.returnDate || doc.returned_on) {
+    return 'Returned';
+  }
+  const rawStatus = String(doc.status || doc.transaction_status || doc.state || '').trim();
+  if (rawStatus) {
+    const lower = rawStatus.toLowerCase();
+    if (lower.includes('return')) return 'Returned';
+    if (lower.includes('overdue')) return 'Overdue';
+    if (lower.includes('issue') || lower.includes('borrow') || lower.includes('active') || lower.includes('taken')) {
+      return 'Issued';
+    }
+    return rawStatus;
+  }
+  const due = doc.due_date || doc.dueDate || doc.expected_return_date;
+  if (due && new Date(due).getTime() < Date.now()) {
+    return 'Overdue';
+  }
+  return 'Issued';
+};
+
+/**
+ * GET /api/library/my-history
+ * List books taken/borrowed by the authenticated student only
+ */
+exports.getStudentBookHistory = async (req, res) => {
+  try {
+    const resolved = await resolveStudentLibraryIdentifiers(req);
+    const matchValues = resolved?.matchValues || [];
+    const rawIdentifiers = resolved?.rawIdentifiers || [];
+
+    if (matchValues.length === 0) {
+      return res.json({
+        success: true,
+        isConnected: true,
+        data: { history: [] }
+      });
+    }
+
+    const conn = await ensureLibraryConnection();
+    if (!conn || !conn.db) {
+      return res.json({
+        success: true,
+        isConnected: false,
+        message: 'Library database connection is not configured in .env (LIBRARY_MONGO_URI)',
+        data: { history: [] }
+      });
+    }
+
+    const collections = await conn.db.listCollections().toArray();
+    const candidateCollections = collections
+      .map((c) => c.name)
+      .filter((name) => name && name !== 'books' && /transact|issue|borrow|circulat|history|lend|student_book/i.test(name));
+
+    const borrowerOr = BORROWER_QUERY_FIELDS.map((field) => ({
+      [field]: { $in: matchValues }
+    }));
+
+    const rawRecords = [];
+
+    for (const colName of candidateCollections) {
+      try {
+        const docs = await conn.db
+          .collection(colName)
+          .find({ $or: borrowerOr })
+          .limit(200)
+          .toArray();
+        docs.forEach((d) => rawRecords.push({ ...d, _sourceCollection: colName }));
+      } catch (colErr) {
+        console.warn(`⚠️ [Library] Failed querying collection ${colName}:`, colErr.message);
+      }
+    }
+
+    // Also inspect books / copies_detail in case issued student identifiers are embedded directly on copies
+    const BookModel = Book.getBookModel();
+    if (BookModel) {
+      try {
+        const copyOr = [
+          ...BORROWER_QUERY_FIELDS.map((field) => ({ [field]: { $in: matchValues } })),
+          ...COPIES_BORROWER_FIELDS.map((field) => ({ [field]: { $in: matchValues } }))
+        ];
+        const matchingBooks = await BookModel.find({ $or: copyOr }).limit(100).lean();
+        const idSetLower = new Set(rawIdentifiers.map((v) => v.toLowerCase()));
+
+        for (const bk of matchingBooks) {
+          if (Array.isArray(bk.copies_detail) && bk.copies_detail.length > 0) {
+            const matchedCopies = bk.copies_detail.filter((c) => {
+              const vals = [
+                c.admission_number, c.admissionNumber, c.pin_no, c.pinNo,
+                c.student_id, c.studentId, c.borrower_id, c.borrowerId,
+                c.issued_to, c.issuedTo
+              ];
+              return vals.some((v) => v !== undefined && v !== null && idSetLower.has(String(v).trim().toLowerCase()));
+            });
+            if (matchedCopies.length > 0) {
+              matchedCopies.forEach((copy) => {
+                rawRecords.push({
+                  ...bk,
+                  ...copy,
+                  book_id: bk._id,
+                  title: bk.title,
+                  author: bk.author,
+                  category: bk.category,
+                  shelf: bk.shelf,
+                  publisher: bk.publisher,
+                  edition: bk.edition,
+                  accession: copy.accession || bk.accession,
+                  barcode: copy.barcode || bk.barcode,
+                  _id: `${bk._id}_${copy.copy_number || copy.serial_no || copy.accession || 'copy'}`
+                });
+              });
+              continue;
+            }
+          }
+
+          rawRecords.push(bk);
+        }
+      } catch (bkErr) {
+        console.warn('⚠️ [Library] Embedded copy borrower lookup warning:', bkErr.message);
+      }
+    }
+
+    // Enrich missing book metadata from the books collection when transactions reference book_id/accession/barcode
+    const bookLookupIds = [];
+    const bookLookupAccessions = [];
+    const bookLookupBarcodes = [];
+
+    for (const rec of rawRecords) {
+      if (!rec.title) {
+        const refId = rec.book_id || rec.bookId || (rec.book && typeof rec.book === 'object' ? rec.book._id : rec.book);
+        if (refId && mongoose.Types.ObjectId.isValid(refId)) {
+          bookLookupIds.push(new mongoose.Types.ObjectId(refId));
+        }
+        if (rec.accession) bookLookupAccessions.push(String(rec.accession));
+        if (rec.barcode) bookLookupBarcodes.push(String(rec.barcode));
+      }
+    }
+
+    const bookById = new Map();
+    const bookByAccession = new Map();
+    const bookByBarcode = new Map();
+
+    if (BookModel && (bookLookupIds.length || bookLookupAccessions.length || bookLookupBarcodes.length)) {
+      const lookupOr = [];
+      if (bookLookupIds.length) lookupOr.push({ _id: { $in: bookLookupIds } });
+      if (bookLookupAccessions.length) lookupOr.push({ accession: { $in: bookLookupAccessions } });
+      if (bookLookupBarcodes.length) lookupOr.push({ barcode: { $in: bookLookupBarcodes } });
+
+      try {
+        const refBooks = await BookModel.find({ $or: lookupOr }).lean();
+        for (const b of refBooks) {
+          bookById.set(String(b._id), b);
+          if (b.accession) bookByAccession.set(String(b.accession), b);
+          if (b.barcode) bookByBarcode.set(String(b.barcode), b);
+        }
+      } catch (_) {}
+    }
+
+    const history = rawRecords
+      .map((rec) => {
+        const nestedBook = rec.book && typeof rec.book === 'object' ? rec.book : null;
+        const refId = rec.book_id || rec.bookId || nestedBook?._id || (typeof rec.book === 'string' ? rec.book : null);
+        const linkedBook =
+          (refId && bookById.get(String(refId))) ||
+          (rec.accession && bookByAccession.get(String(rec.accession))) ||
+          (rec.barcode && bookByBarcode.get(String(rec.barcode))) ||
+          nestedBook ||
+          {};
+
+        const title = rec.title || rec.book_title || rec.bookTitle || linkedBook.title || 'Library Book';
+        const author = rec.author || rec.book_author || rec.bookAuthor || linkedBook.author || 'Central Library';
+        const issuedAt =
+          rec.issued_at ||
+          rec.issuedAt ||
+          rec.issue_date ||
+          rec.issueDate ||
+          rec.borrowed_at ||
+          rec.borrowedAt ||
+          rec.borrow_date ||
+          rec.borrowDate ||
+          rec.taken_at ||
+          rec.takenAt ||
+          rec.created_at ||
+          rec.createdAt ||
+          null;
+        const dueDate =
+          rec.due_date ||
+          rec.dueDate ||
+          rec.expected_return_date ||
+          rec.expectedReturnDate ||
+          null;
+        const returnedAt =
+          rec.returned_at ||
+          rec.returnedAt ||
+          rec.return_date ||
+          rec.returnDate ||
+          rec.returned_on ||
+          null;
+
+        return {
+          _id: String(rec._id || rec.id || `${title}_${issuedAt || ''}`),
+          id: String(rec.id || rec._id || `${title}_${issuedAt || ''}`),
+          title,
+          author,
+          category: rec.category || linkedBook.category || 'General',
+          shelf: rec.shelf || linkedBook.shelf || '',
+          accession: rec.accession || linkedBook.accession || '',
+          barcode: rec.barcode || linkedBook.barcode || '',
+          isbn: rec.isbn || linkedBook.isbn || '',
+          publisher: rec.publisher || linkedBook.publisher || '',
+          edition: rec.edition || linkedBook.edition || '',
+          status: extractHistoryStatus(rec),
+          issuedAt,
+          dueDate,
+          returnedAt,
+          fine: rec.fine ?? rec.fine_amount ?? 0
+        };
+      })
+      .sort((a, b) => {
+        const timeA = a.issuedAt ? new Date(a.issuedAt).getTime() : 0;
+        const timeB = b.issuedAt ? new Date(b.issuedAt).getTime() : 0;
+        return timeB - timeA;
+      });
+
+    return res.json({
+      success: true,
+      isConnected: true,
+      data: { history }
+    });
+  } catch (error) {
+    console.error('Error fetching student book history:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve student books history',
       error: error.message
     });
   }

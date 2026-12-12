@@ -8676,53 +8676,155 @@ exports.bulkResendPasswords = async (req, res) => {
   }
 };
 
+// Lookup Student by PIN for Forgot Password confirmation step
+exports.forgotPasswordLookup = async (req, res) => {
+  try {
+    const { pinNumber, pinNo, admissionNumber } = req.body || {};
+    const rawPin = String(pinNumber || pinNo || admissionNumber || '').trim();
+
+    if (!rawPin) {
+      return res.status(400).json({
+        success: false,
+        message: 'PIN number is required'
+      });
+    }
+
+    const [pinRows] = await masterPool.query(
+      `SELECT id, admission_number, admission_no, pin_no, student_name, student_mobile
+       FROM students
+       WHERE LOWER(TRIM(pin_no)) = LOWER(?)
+          OR LOWER(TRIM(admission_number)) = LOWER(?)
+          OR LOWER(TRIM(admission_no)) = LOWER(?)
+       LIMIT 1`,
+      [rawPin, rawPin, rawPin]
+    );
+
+    if (pinRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'No student found with this PIN number'
+      });
+    }
+
+    const matchedStudent = pinRows[0];
+    const cleanRegMobile = String(matchedStudent.student_mobile || '').replace(/\D/g, '');
+    if (cleanRegMobile.length < 10) {
+      return res.status(400).json({
+        success: false,
+        message: 'No registered mobile number found for this PIN number. Please contact the administrator.'
+      });
+    }
+
+    const maskedMobile = `${'*'.repeat(Math.max(4, cleanRegMobile.length - 4))}${cleanRegMobile.slice(-4)}`;
+
+    return res.json({
+      success: true,
+      data: {
+        studentName: matchedStudent.student_name || 'Student',
+        pinNumber: matchedStudent.pin_no || matchedStudent.admission_number || rawPin,
+        admissionNumber: matchedStudent.admission_number,
+        maskedMobile
+      }
+    });
+  } catch (error) {
+    console.error('Forgot password lookup error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Server error while looking up student details'
+    });
+  }
+};
+
 // Forgot Password
 exports.forgotPassword = async (req, res) => {
   try {
-    const { mobileNumber } = req.body;
+    const { pinNumber, pinNo, admissionNumber, mobileNumber } = req.body;
+    const rawPin = String(pinNumber || pinNo || admissionNumber || '').trim();
 
-    if (!mobileNumber) {
+    let students = [];
+
+    if (rawPin) {
+      const [pinRows] = await masterPool.query(
+        `SELECT id, admission_number, admission_no, pin_no, student_name, student_mobile
+         FROM students
+         WHERE LOWER(TRIM(pin_no)) = LOWER(?)
+            OR LOWER(TRIM(admission_number)) = LOWER(?)
+            OR LOWER(TRIM(admission_no)) = LOWER(?)
+         LIMIT 1`,
+        [rawPin, rawPin, rawPin]
+      );
+
+      if (pinRows.length === 0) {
+        return res.status(404).json(includeForgotPasswordLimit(req, {
+          success: false,
+          message: 'No student found with this PIN number'
+        }));
+      }
+
+      const matchedStudent = pinRows[0];
+      const cleanRegMobile = String(matchedStudent.student_mobile || '').replace(/\D/g, '');
+      if (cleanRegMobile.length < 10) {
+        return res.status(400).json(includeForgotPasswordLimit(req, {
+          success: false,
+          message: 'No registered mobile number found for this PIN number. Please contact the administrator.'
+        }));
+      }
+
+      students = [matchedStudent];
+    } else if (mobileNumber) {
+      // Backwards compatibility if mobileNumber is provided
+      const cleanMobile = String(mobileNumber).replace(/\D/g, '');
+      if (cleanMobile.length < 10) {
+        return res.status(400).json(includeForgotPasswordLimit(req, {
+          success: false,
+          message: 'Invalid mobile number'
+        }));
+      }
+
+      const [mobileRows] = await masterPool.query(
+        `SELECT id, admission_number, admission_no, pin_no, student_name, student_mobile FROM students 
+         WHERE REGEXP_REPLACE(student_mobile, '[^0-9]', '') LIKE ?`,
+        [`%${cleanMobile}%`]
+      );
+
+      if (mobileRows.length === 0) {
+        return res.status(404).json(includeForgotPasswordLimit(req, {
+          success: false,
+          message: 'No student found with this mobile number'
+        }));
+      }
+      students = mobileRows;
+    } else {
       return res.status(400).json(includeForgotPasswordLimit(req, {
         success: false,
-        message: 'Mobile number is required'
+        message: 'PIN number is required'
       }));
     }
 
-    // Sanitize mobile number (keep only digits)
-    const cleanMobile = mobileNumber.replace(/\D/g, '');
-
-    if (cleanMobile.length < 10) {
-      return res.status(400).json(includeForgotPasswordLimit(req, {
-        success: false,
-        message: 'Invalid mobile number'
-      }));
-    }
-
-    // Find students with this mobile number
-    // We check both student_mobile and parent_mobile1 just in case, but usually student_mobile
-    const [students] = await masterPool.query(
-      `SELECT admission_number, student_name FROM students 
-       WHERE REGEXP_REPLACE(student_mobile, '[^0-9]', '') LIKE ?`,
-      [`%${cleanMobile}%`]
-    );
-
-    if (students.length === 0) {
-      return res.status(404).json(includeForgotPasswordLimit(req, {
-        success: false,
-        message: 'No student found with this mobile number'
-      }));
-    }
-
-    const { generateCredentialsByAdmissionNumber } = require('../utils/studentCredentials');
+    const { generateStudentCredentials } = require('../utils/studentCredentials');
     const results = [];
 
-    // Generate and send new password for each matching student
+    // Generate and send new password via SMS to registered mobile number
     for (const student of students) {
       try {
         // isPasswordReset = true
-        const result = await generateCredentialsByAdmissionNumber(student.admission_number, true);
+        const result = await generateStudentCredentials(
+          student.id,
+          student.admission_number || student.admission_no || student.pin_no,
+          student.pin_no,
+          student.student_name,
+          student.student_mobile,
+          true,
+          student.admission_no
+        );
+        const digits = String(student.student_mobile || '').replace(/\D/g, '');
+        const maskedMobile = digits.length >= 4
+          ? `${'*'.repeat(Math.max(4, digits.length - 4))}${digits.slice(-4)}`
+          : '';
         results.push({
           admission_number: student.admission_number,
+          pin_no: student.pin_no || student.admission_number,
+          masked_mobile: maskedMobile,
           success: result.success,
           error: result.error
         });
@@ -8745,9 +8847,13 @@ exports.forgotPassword = async (req, res) => {
       }));
     }
 
+    const primaryMasked = results.find(r => r.masked_mobile)?.masked_mobile;
     res.json(includeForgotPasswordLimit(req, {
       success: true,
-      message: 'New password has been sent to your mobile number',
+      message: primaryMasked
+        ? `New password has been sent via SMS to your registered mobile number (${primaryMasked})`
+        : 'New password has been sent via SMS to your registered mobile number',
+      maskedMobile: primaryMasked || null,
       data: results
     }));
 

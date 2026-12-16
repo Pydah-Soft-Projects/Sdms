@@ -89,11 +89,17 @@ const Login = () => {
   // Forgot Password State
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [forgotContact, setForgotContact] = useState('');
+  const [forgotPreview, setForgotPreview] = useState(null);
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotAttemptsRemaining, setForgotAttemptsRemaining] = useState(null);
   const [forgotLockedUntil, setForgotLockedUntil] = useState(null);
   const [forgotLimitContact, setForgotLimitContact] = useState('');
-  const [userTypeReset, setUserTypeReset] = useState('student');
+
+  const closeForgotModal = () => {
+    setShowForgotModal(false);
+    setForgotPreview(null);
+    setForgotContact('');
+  };
 
   const updateForgotPasswordLimit = (data, contact, targetUserType = 'student') => {
     if (Number.isInteger(data?.attemptsRemaining)) {
@@ -109,24 +115,38 @@ const Login = () => {
 
   const handleForgotSubmit = async (e) => {
     e.preventDefault();
-    const contact = forgotContact.trim();
+    const contact = (forgotPreview?.pinNumber || forgotContact).trim();
     if (!contact) return;
+
+    // Step 1: Lookup student details by PIN number before sending OTP/password
+    if (!forgotPreview) {
+      setForgotLoading(true);
+      try {
+        const response = await api.post('/students/forgot-password/lookup', {
+          pinNumber: contact
+        });
+        if (response.data.success && response.data.data) {
+          setForgotPreview(response.data.data);
+        } else {
+          toast.error(response.data.message || 'No student found with this PIN number');
+        }
+      } catch (error) {
+        toast.error(error.response?.data?.message || 'No student found with this PIN number');
+      } finally {
+        setForgotLoading(false);
+      }
+      return;
+    }
+
+    // Step 2: Send new password / OTP via SMS to registered mobile number
     if (forgotLockedUntil && Date.now() < forgotLockedUntil) return;
 
-    const targetUserType = isStudentLogin ? 'student' : userTypeReset;
     setForgotLoading(true);
     try {
-      const endpoint = targetUserType === 'staff' ? '/auth/rbac/forgot-password' : '/students/forgot-password';
-
-      const payload =
-        targetUserType === 'staff'
-          ? contact.includes('@')
-            ? { email: contact }
-            : { mobileNumber: contact }
-          : { pinNumber: contact };
-
-      const response = await api.post(endpoint, payload);
-      updateForgotPasswordLimit(response.data, contact, targetUserType);
+      const response = await api.post('/students/forgot-password', {
+        pinNumber: contact
+      });
+      updateForgotPasswordLimit(response.data, contact, 'student');
       if (response.data.success) {
         const remainingMessage = Number.isInteger(response.data.attemptsRemaining)
           ? ` You have ${response.data.attemptsRemaining} attempts left today.`
@@ -137,31 +157,29 @@ const Login = () => {
             : ' Please try again after one hour.'
           : '';
         toast.success(`${response.data.message}${remainingMessage}${lockoutMessage}`);
-        setShowForgotModal(false);
-        setForgotContact('');
+        closeForgotModal();
       } else {
         const remainingMessage = Number.isInteger(response.data.attemptsRemaining)
           && !response.data.message?.includes('attempts left')
           ? ` You have ${response.data.attemptsRemaining} attempts left today.`
           : '';
-        toast.error(`${response.data.message || 'Failed to send password'}${remainingMessage}`);
+        toast.error(`${response.data.message || 'Failed to send OTP'}${remainingMessage}`);
       }
     } catch (error) {
       const responseData = error.response?.data;
-      updateForgotPasswordLimit(responseData, contact, targetUserType);
+      updateForgotPasswordLimit(responseData, contact, 'student');
       const remainingMessage = Number.isInteger(responseData?.attemptsRemaining)
         && !responseData.message?.includes('attempts left')
         ? ` You have ${responseData.attemptsRemaining} attempts left today.`
         : '';
-      toast.error(`${responseData?.message || 'Failed to send password. Try again.'}${remainingMessage}`);
+      toast.error(`${responseData?.message || 'Failed to send OTP. Try again.'}${remainingMessage}`);
     } finally {
       setForgotLoading(false);
     }
   };
 
-  const activeForgotUserType = isStudentLogin ? 'student' : userTypeReset;
   const hasCurrentForgotPasswordLimit = Boolean(
-    forgotLimitContact && forgotLimitContact === normalizeForgotContact(forgotContact, activeForgotUserType)
+    forgotLimitContact && forgotLimitContact === normalizeForgotContact(forgotContact, 'student')
   );
 
   useEffect(() => {
@@ -490,7 +508,7 @@ const Login = () => {
           {/* Form Content Wrapper - Stays above the overlapping illustration - Z-40 */}
           <div className="relative z-40 w-full max-w-sm mx-auto">
             <div className="text-center lg:text-left mb-10">
-              
+
               <h1 className="text-3xl font-black text-main mb-2 tracking-tight">
                 Welcome Back
               </h1>
@@ -509,11 +527,10 @@ const Login = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => switchTab(tab.id)}
-                  className={`flex-1 py-2.5 text-xs font-black rounded-lg transition-all ${
-                    activeTab === tab.id
+                  className={`flex-1 py-2.5 text-xs font-black rounded-lg transition-all ${activeTab === tab.id
                       ? 'bg-surface text-primary shadow-sm'
                       : 'text-muted-text hover:text-main'
-                  }`}
+                    }`}
                 >
                   {tab.label}
                 </button>
@@ -613,86 +630,86 @@ const Login = () => {
                 </p>
               </div>
             ) : (
-            <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="space-y-5">
-                <div className="group">
-                  <label className="block text-sm font-bold text-sub mb-2 group-focus-within:text-primary transition-colors">
-                    Username / Admission No
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <Users size={18} className="text-muted-text group-focus-within:text-primary transition-colors" />
+              <form onSubmit={handleSubmit} className="space-y-6">
+                <div className="space-y-5">
+                  <div className="group">
+                    <label className="block text-sm font-bold text-sub mb-2 group-focus-within:text-primary transition-colors">
+                      Username / Admission No
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                        <Users size={18} className="text-muted-text group-focus-within:text-primary transition-colors" />
+                      </div>
+                      <input
+                        type="text"
+                        name="username"
+                        required
+                        placeholder="Enter your id"
+                        className="block w-full pl-11 pr-4 py-3 bg-background border border-border rounded-xl text-main placeholder:text-muted-text focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-medium"
+                        value={formData.username}
+                        onChange={handleChange}
+                      />
                     </div>
-                    <input
-                      type="text"
-                      name="username"
-                      required
-                      placeholder="Enter your id"
-                      className="block w-full pl-11 pr-4 py-3 bg-background border border-border rounded-xl text-main placeholder:text-muted-text focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-medium"
-                      value={formData.username}
-                      onChange={handleChange}
-                    />
+                  </div>
+
+                  <div className="group">
+                    <label className="block text-sm font-bold text-sub mb-2 group-focus-within:text-primary transition-colors">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                        <LogIn size={18} className="text-muted-text group-focus-within:text-primary transition-colors" />
+                      </div>
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        name="password"
+                        required
+                        placeholder="••••••••"
+                        className="block w-full pl-11 pr-12 py-3 bg-background border border-border rounded-xl text-main placeholder:text-muted-text focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-medium"
+                        value={formData.password}
+                        onChange={handleChange}
+                      />
+                      <button
+                        type="button"
+                        className="absolute inset-y-0 right-0 pr-4 flex items-center"
+                        onClick={() => setShowPassword(!showPassword)}
+                      >
+                        {showPassword ? <EyeOff size={18} className="text-muted-text" /> : <Eye size={18} className="text-muted-text" />}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                <div className="group">
-                  <label className="block text-sm font-bold text-sub mb-2 group-focus-within:text-primary transition-colors">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <LogIn size={18} className="text-muted-text group-focus-within:text-primary transition-colors" />
-                    </div>
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      name="password"
-                      required
-                      placeholder="••••••••"
-                      className="block w-full pl-11 pr-12 py-3 bg-background border border-border rounded-xl text-main placeholder:text-muted-text focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-medium"
-                      value={formData.password}
-                      onChange={handleChange}
-                    />
-                    <button
-                      type="button"
-                      className="absolute inset-y-0 right-0 pr-4 flex items-center"
-                      onClick={() => setShowPassword(!showPassword)}
-                    >
-                      {showPassword ? <EyeOff size={18} className="text-muted-text" /> : <Eye size={18} className="text-muted-text" />}
-                    </button>
-                  </div>
+                <div className="pt-2">
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full h-12 bg-primary text-white rounded-xl font-black text-base hover:bg-primary-dark hover:scale-[1.02] active:scale-[0.98] transition-all shadow-lg flex items-center justify-center gap-3 disabled:opacity-70 group"
+                  >
+                    {loading ? (
+                      <Loader2 className="animate-spin" size={20} />
+                    ) : (
+                      <>
+                        <span>Sign In</span>
+                        <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
+                      </>
+                    )}
+                  </button>
                 </div>
-              </div>
 
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full h-12 bg-primary text-white rounded-xl font-black text-base hover:bg-primary-dark hover:scale-[1.02] active:scale-[0.98] transition-all shadow-lg flex items-center justify-center gap-3 disabled:opacity-70 group"
-                >
-                  {loading ? (
-                    <Loader2 className="animate-spin" size={20} />
-                  ) : (
-                    <>
-                      <span>Sign In</span>
-                      <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="flex flex-col items-center gap-4 mt-8">
-                <button
-                  type="button"
-                  onClick={() => setShowForgotModal(true)}
-                  className="text-sm font-bold text-sub hover:text-primary transition-colors"
-                >
-                  Forgot Password?
-                </button>
-                <p className="text-[10px] text-muted-text font-bold uppercase tracking-widest">
-                  © {new Date().getFullYear()} Student Management System
-                </p>
-              </div>
-            </form>
+                <div className="flex flex-col items-center gap-4 mt-8">
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotModal(true)}
+                    className="text-sm font-bold text-sub hover:text-primary transition-colors"
+                  >
+                    Forgot Password?
+                  </button>
+                  <p className="text-[10px] text-muted-text font-bold uppercase tracking-widest">
+                    © {new Date().getFullYear()} Student Management System
+                  </p>
+                </div>
+              </form>
             )}
           </div>
         </div>
@@ -703,14 +720,16 @@ const Login = () => {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-surface rounded-xl shadow-xl max-w-sm w-full p-6 relative animate-in fade-in zoom-in duration-200">
             <button
-              onClick={() => setShowForgotModal(false)}
+              onClick={closeForgotModal}
               className="absolute top-4 right-4 text-muted-text hover:text-sub text-xl font-bold"
             >
               &times;
             </button>
             <h3 className="text-xl font-bold text-main mb-2">Reset Password</h3>
             <p className="text-sm text-muted-text mb-4">
-              Enter your PIN number. We'll send a new password to your registered mobile number via SMS.
+              {forgotPreview
+                ? 'Confirm your details below, then click Send OTP to receive your new password via SMS.'
+                : 'Enter your PIN number to verify your account details.'}
             </p>
 
             <form onSubmit={handleForgotSubmit}>
@@ -729,32 +748,73 @@ const Login = () => {
                   )}
                 </p>
               )}
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-sub mb-1">
-                  PIN Number
-                </label>
-                <input
-                  type="text"
-                  value={forgotContact}
-                  onChange={(e) => setForgotContact(e.target.value)}
-                  className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:outline-none"
-                  placeholder="Enter your PIN number"
-                  required
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={forgotLoading || (
-                  hasCurrentForgotPasswordLimit && (
-                    Boolean(forgotLockedUntil && currentTime.getTime() < forgotLockedUntil)
-                    || forgotAttemptsRemaining === 0
-                  )
-                )}
-                className="w-full bg-primary text-white py-2 rounded-lg font-medium hover:bg-primary-dark disabled:opacity-50 flex justify-center items-center gap-2"
-              >
-                {forgotLoading && <Loader2 className="animate-spin" size={16} />}
-                {forgotLoading ? 'Sending...' : 'Send New Password'}
-              </button>
+
+              {!forgotPreview ? (
+                <>
+                  <div className="mb-4">
+                    <label className="block text-sm font-medium text-sub mb-1">
+                      PIN Number
+                    </label>
+                    <input
+                      type="text"
+                      value={forgotContact}
+                      onChange={(e) => setForgotContact(e.target.value)}
+                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:outline-none"
+                      placeholder="Enter your PIN number"
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={forgotLoading}
+                    className="w-full bg-primary text-white py-2 rounded-lg font-medium hover:bg-primary-dark disabled:opacity-50 flex justify-center items-center gap-2"
+                  >
+                    {forgotLoading && <Loader2 className="animate-spin" size={16} />}
+                    {forgotLoading ? 'Checking...' : 'Continue'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="mb-4 rounded-xl border border-border bg-background/60 p-3.5 space-y-2 text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-text">Name</span>
+                      <span className="font-semibold text-main text-right">{forgotPreview.studentName}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-text">PIN Number</span>
+                      <span className="font-semibold text-main font-mono">{forgotPreview.pinNumber}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-text">Phone Number</span>
+                      <span className="font-semibold text-main font-mono">{forgotPreview.maskedMobile}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setForgotPreview(null)}
+                      disabled={forgotLoading}
+                      className="w-1/3 border border-border text-sub py-2 rounded-lg font-medium hover:bg-background disabled:opacity-50"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={forgotLoading || (
+                        hasCurrentForgotPasswordLimit && (
+                          Boolean(forgotLockedUntil && currentTime.getTime() < forgotLockedUntil)
+                          || forgotAttemptsRemaining === 0
+                        )
+                      )}
+                      className="w-2/3 bg-primary text-white py-2 rounded-lg font-medium hover:bg-primary-dark disabled:opacity-50 flex justify-center items-center gap-2"
+                    >
+                      {forgotLoading && <Loader2 className="animate-spin" size={16} />}
+                      {forgotLoading ? 'Sending...' : 'Send OTP'}
+                    </button>
+                  </div>
+                </>
+              )}
             </form>
           </div>
         </div>

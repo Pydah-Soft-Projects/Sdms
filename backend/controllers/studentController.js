@@ -8670,44 +8670,87 @@ exports.bulkResendPasswords = async (req, res) => {
   }
 };
 
-// Forgot Password
+const extractForgotPasswordPin = (body = {}) =>
+  String(body.pinNumber || body.pin_no || body.pin || '').trim();
+
+const maskMobileNumber = (cleanMobile) =>
+  `${'x'.repeat(Math.max(0, cleanMobile.length - 4))}${cleanMobile.slice(-4)}`;
+
+const findStudentForForgotPassword = async (rawPin) => {
+  if (!rawPin) {
+    return { status: 400, message: 'PIN number is required' };
+  }
+
+  const [students] = await masterPool.query(
+    `SELECT id, admission_number, admission_no, pin_no, student_name, student_mobile
+     FROM students
+     WHERE LOWER(TRIM(pin_no)) = LOWER(?)
+     LIMIT 1`,
+    [rawPin]
+  );
+
+  if (students.length === 0) {
+    return { status: 404, message: 'No student found with this PIN number' };
+  }
+
+  const student = students[0];
+  const cleanMobile = String(student.student_mobile || '').replace(/\D/g, '');
+
+  if (cleanMobile.length < 10) {
+    return {
+      status: 400,
+      message: 'No registered mobile number found for this PIN number. Please contact admin.'
+    };
+  }
+
+  return { student, cleanMobile, maskedMobile: maskMobileNumber(cleanMobile) };
+};
+
+// Forgot Password - Step 1: Lookup student details by PIN number
+exports.lookupForgotPassword = async (req, res) => {
+  try {
+    const rawPin = extractForgotPasswordPin(req.body);
+    const lookup = await findStudentForForgotPassword(rawPin);
+
+    if (!lookup.student) {
+      return res.status(lookup.status).json({
+        success: false,
+        message: lookup.message
+      });
+    }
+
+    const { student, maskedMobile } = lookup;
+    return res.json({
+      success: true,
+      data: {
+        studentName: student.student_name || 'Student',
+        pinNumber: student.pin_no || rawPin,
+        maskedMobile
+      }
+    });
+  } catch (error) {
+    console.error('Forgot password lookup error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Server error while looking up PIN number'
+    });
+  }
+};
+
+// Forgot Password - Step 2: Send new password / OTP via SMS
 exports.forgotPassword = async (req, res) => {
   try {
-    const rawPin = String(req.body.pinNumber || req.body.pin_no || req.body.pin || '').trim();
+    const rawPin = extractForgotPasswordPin(req.body);
+    const lookup = await findStudentForForgotPassword(rawPin);
 
-    if (!rawPin) {
-      return res.status(400).json(includeForgotPasswordLimit(req, {
+    if (!lookup.student) {
+      return res.status(lookup.status).json(includeForgotPasswordLimit(req, {
         success: false,
-        message: 'PIN number is required'
+        message: lookup.message
       }));
     }
 
-    // Find student by PIN number
-    const [students] = await masterPool.query(
-      `SELECT id, admission_number, admission_no, pin_no, student_name, student_mobile
-       FROM students
-       WHERE LOWER(TRIM(pin_no)) = LOWER(?)
-       LIMIT 1`,
-      [rawPin]
-    );
-
-    if (students.length === 0) {
-      return res.status(404).json(includeForgotPasswordLimit(req, {
-        success: false,
-        message: 'No student found with this PIN number'
-      }));
-    }
-
-    const student = students[0];
-    const cleanMobile = String(student.student_mobile || '').replace(/\D/g, '');
-
-    if (cleanMobile.length < 10) {
-      return res.status(400).json(includeForgotPasswordLimit(req, {
-        success: false,
-        message: 'No registered mobile number found for this PIN number. Please contact admin.'
-      }));
-    }
-
+    const { student, maskedMobile } = lookup;
     const { generateStudentCredentials } = require('../utils/studentCredentials');
 
     // isPasswordReset = true: generates new 6-digit password and sends via SMS to student_mobile
@@ -8727,8 +8770,6 @@ exports.forgotPassword = async (req, res) => {
         message: result.error || 'Failed to reset password'
       }));
     }
-
-    const maskedMobile = `${'*'.repeat(Math.max(0, cleanMobile.length - 4))}${cleanMobile.slice(-4)}`;
 
     res.json(includeForgotPasswordLimit(req, {
       success: true,

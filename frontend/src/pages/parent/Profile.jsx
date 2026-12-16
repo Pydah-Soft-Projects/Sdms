@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import api, { getStaticFileUrlDirect } from '../../config/api';
-import { User } from 'lucide-react';
+import { User, LogOut } from 'lucide-react';
 import { SkeletonBox } from '../../components/SkeletonLoader';
 import useAuthStore from '../../store/authStore';
 import { toast } from 'react-hot-toast';
 import ProfileDetailsView from '../../components/parent/ProfileDetailsView';
 import { buildParentDisplayData } from '../../utils/parentProfileHelpers';
+import LogoutConfirmModal from '../../components/LogoutConfirmModal';
 
 const ParentProfile = () => {
   const { user } = useAuthStore();
   const [display, setDisplay] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -88,6 +90,24 @@ const ParentProfile = () => {
       <div className="w-full px-0 sm:px-0">
         <ProfileDetailsView data={display} />
       </div>
+
+      {/* Bottom Sign Out Button */}
+      <div className="pt-2 pb-6 flex justify-center">
+        <button
+          type="button"
+          onClick={() => setShowLogoutModal(true)}
+          className="w-full sm:max-w-md flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-danger hover:bg-danger text-white font-extrabold text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-danger/80 hover:shadow-xl hover:-translate-y-0.5 active:scale-95 transition-all cursor-pointer group"
+        >
+          <LogOut size={18} className="transition-transform group-hover:-translate-x-0.5" />
+          <span>Sign Out</span>
+        </button>
+      </div>
+
+      {/* Logout Confirmation Modal */}
+      <LogoutConfirmModal
+        isOpen={showLogoutModal}
+        onClose={() => setShowLogoutModal(false)}
+      />
     </div>
   );
 };

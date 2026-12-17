@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
 // Disable buffering so queries fail-fast immediately instead of hanging for 10 seconds when offline/disconnected
 mongoose.set('bufferCommands', false);
@@ -92,18 +93,31 @@ const getLibraryConnection = () => {
     return libraryConnection;
   }
 
-  const uri = process.env.LIBRARY_MONGO_URI ||
-              process.env.LIBRARY_MONGODB_URI ||
-              process.env.MONGO_LIBRARY_URI ||
-              process.env.LIBRARY_DB_URI ||
-              process.env.LIBRARY_URL;
+  let uri = process.env.LIBRARY_MONGO_URI ||
+            process.env.LIBRARY_MONGODB_URI ||
+            process.env.MONGO_LIBRARY_URI ||
+            process.env.LIBRARY_DB_URI ||
+            process.env.LIBRARY_URL;
+
+  if (!uri) {
+    require('dotenv').config({ path: path.resolve(__dirname, '../.env'), override: false });
+    uri = process.env.LIBRARY_MONGO_URI ||
+          process.env.LIBRARY_MONGODB_URI ||
+          process.env.MONGO_LIBRARY_URI ||
+          process.env.LIBRARY_DB_URI ||
+          process.env.LIBRARY_URL;
+  }
 
   if (!uri) {
     return null;
   }
 
   try {
-    libraryConnection = mongoose.createConnection(uri, MONGO_CLIENT_OPTIONS);
+    libraryConnection = mongoose.createConnection(uri, {
+      ...MONGO_CLIENT_OPTIONS,
+      serverSelectionTimeoutMS: 10000,
+      connectTimeoutMS: 10000
+    });
 
     libraryConnection.on('connected', () => {
       console.log(`✅ Library MongoDB Connected`);

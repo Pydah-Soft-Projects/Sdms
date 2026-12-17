@@ -3863,6 +3863,13 @@ exports.getAllStudents = async (req, res) => {
         accommodation = 'Transport';
       }
 
+      const resolvedPermitEndingDate = (student.permit_ending_date && String(student.permit_ending_date).trim().length > 0)
+        ? student.permit_ending_date
+        : (parsedData?.permit_ending_date || parsedData?.['Permit Ending Date'] || null);
+      const resolvedPermitRemarks = (student.permit_remarks && String(student.permit_remarks).trim().length > 0)
+        ? student.permit_remarks
+        : (parsedData?.permit_remarks || parsedData?.['Permit Remarks'] || null);
+
       return {
         ...student,
         current_year: stage.year,
@@ -3872,6 +3879,8 @@ exports.getAllStudents = async (req, res) => {
         student_data: parsedData,
         section: student.section && String(student.section).trim() ? String(student.section).trim() : null,
         fee_status: resolvedFeeStatus,
+        permit_ending_date: resolvedPermitEndingDate,
+        permit_remarks: resolvedPermitRemarks,
         registration_status: resolvedRegistrationStatus,
         scholar_status: normalizedScholarStatus,
         merit_status: (() => {
@@ -3989,6 +3998,12 @@ exports.getStudentByAdmission = async (req, res) => {
       fee_status: (students[0].fee_status && String(students[0].fee_status).trim().length > 0)
         ? students[0].fee_status
         : (parsedData?.fee_status || parsedData?.['Fee Status'] || null),
+      permit_ending_date: (students[0].permit_ending_date && String(students[0].permit_ending_date).trim().length > 0)
+        ? students[0].permit_ending_date
+        : (parsedData?.permit_ending_date || parsedData?.['Permit Ending Date'] || null),
+      permit_remarks: (students[0].permit_remarks && String(students[0].permit_remarks).trim().length > 0)
+        ? students[0].permit_remarks
+        : (parsedData?.permit_remarks || parsedData?.['Permit Remarks'] || null),
       registration_status: students[0].registration_status_computed ||
         ((students[0].registration_status && String(students[0].registration_status).trim().length > 0)
           ? students[0].registration_status
@@ -3997,7 +4012,14 @@ exports.getStudentByAdmission = async (req, res) => {
     };
 
     // Derive fee status from student_fees for the student's current year and semester
-    // This ensures the portal reflects the latest payments even if the top-level column isn't updated
+    // BUT respect explicitly set special statuses ('permitted', 'no due') so they are not overwritten
+    const normalizedExistingFee = String(student.fee_status || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '_');
+    const protectedFeeStatuses = new Set(['permitted', 'no_due', 'nodue']);
+
+    if (!protectedFeeStatuses.has(normalizedExistingFee)) {
     try {
       const studentId = students[0].id;
       const currentYear = stage.year;
@@ -4044,6 +4066,32 @@ exports.getStudentByAdmission = async (req, res) => {
     } catch (deriveError) {
       console.error('Failed to derive fee status from student_fees:', deriveError);
       // Keep existing fee_status fallback if derivation fails
+    }
+    }
+
+    // Fallback to latest UPDATE_FEE_STATUS audit log if permit details are not in columns or student_data
+    if (String(student.fee_status || '').trim().toLowerCase() === 'permitted' && (!student.permit_ending_date || !student.permit_remarks)) {
+      try {
+        const [permitLogs] = await masterPool.query(
+          `SELECT details FROM audit_logs
+           WHERE action_type = 'UPDATE_FEE_STATUS' AND entity_id = ?
+           ORDER BY id DESC LIMIT 1`,
+          [students[0].admission_number]
+        );
+        if (permitLogs.length > 0 && permitLogs[0].details) {
+          const d = typeof permitLogs[0].details === 'string'
+            ? JSON.parse(permitLogs[0].details)
+            : permitLogs[0].details;
+          if (!student.permit_ending_date && d?.permit_ending_date) {
+            student.permit_ending_date = d.permit_ending_date;
+          }
+          if (!student.permit_remarks && d?.permit_remarks) {
+            student.permit_remarks = d.permit_remarks;
+          }
+        }
+      } catch (_auditErr) {
+        // Non-fatal fallback
+      }
     }
 
     // Fetch today's attendance (IST)
@@ -8311,17 +8359,52 @@ exports.updateFeeStatus = async (req, res) => {
 
       // If permit ending date has passed, automatically set registration_status to 'pending'
       // Only needed if we haven't already set it to pending above
-      if (isFeeCleared && fee_status === 'permitted' && permit_ending_date && hasRegStatusColumn) {
-        const permitDate = new Date(permit_ending_date);
-        const todayStr = getISTDateString();
-        const todayDate = new Date(todayStr);
+      const isPermitExpired =
+        isFeeCleared &&
+        fee_status === 'permitted' &&
+        permit_ending_date &&
+        new Date(permit_ending_date) < new Date(getISTDateString());
 
-        if (permitDate < todayDate) {
+      if (isPermitExpired && hasRegStatusColumn) {
+        await masterPool.query(
+          'UPDATE students SET registration_status = ? WHERE admission_number = ?',
+          ['pending', admissionNumber]
+        );
+      }
+
+      // Keep student_data JSON in sync so readers of student_data never see stale fee_status
+      try {
+        const [jsonRows] = await masterPool.query(
+          'SELECT student_data FROM students WHERE admission_number = ? LIMIT 1',
+          [admissionNumber]
+        );
+        if (jsonRows.length > 0 && jsonRows[0]?.student_data) {
+          let parsedJson = {};
+          try { parsedJson = JSON.parse(jsonRows[0].student_data || '{}'); } catch (_e) { parsedJson = {}; }
+          parsedJson.fee_status = fee_status;
+          parsedJson['Fee Status'] = fee_status;
+          if (fee_status === 'permitted') {
+            parsedJson.permit_ending_date = permit_ending_date || null;
+            parsedJson['Permit Ending Date'] = permit_ending_date || null;
+            parsedJson.permit_remarks = permit_remarks || null;
+            parsedJson['Permit Remarks'] = permit_remarks || null;
+          } else {
+            delete parsedJson.permit_ending_date;
+            delete parsedJson['Permit Ending Date'];
+            delete parsedJson.permit_remarks;
+            delete parsedJson['Permit Remarks'];
+          }
+          if (!isFeeCleared || isPermitExpired) {
+            parsedJson.registration_status = 'pending';
+            parsedJson['Registration Status'] = 'pending';
+          }
           await masterPool.query(
-            'UPDATE students SET registration_status = ? WHERE admission_number = ?',
-            ['pending', admissionNumber]
+            'UPDATE students SET student_data = ? WHERE admission_number = ?',
+            [JSON.stringify(parsedJson), admissionNumber]
           );
         }
+      } catch (syncJsonErr) {
+        console.warn('Non-fatal: failed to sync fee_status into student_data JSON:', syncJsonErr.message);
       }
     } else {
       // Fallback: update JSON field inside student_data

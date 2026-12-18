@@ -61,7 +61,12 @@ const parseStudentData = (student) => {
     const raw = student.student_data || '';
     const studentVerMatch = raw.match(/"is_student_mobile_verified"\s*:\s*(true|false)/);
     const parentVerMatch = raw.match(/"is_parent_mobile_verified"\s*:\s*(true|false)/);
-    return {
+    const baseStagesReadyWithoutFee = verifSatisfied && promotionSatisfied;
+  const portalUnlockedWithoutFee = Boolean(
+    baseStagesReadyWithoutFee && certTemporarySatisfied && scholarTempEligible
+  );
+
+  return {
       is_student_mobile_verified: studentVerMatch ? studentVerMatch[1] === 'true' : false,
       is_parent_mobile_verified: parentVerMatch ? parentVerMatch[1] === 'true' : false
     };
@@ -140,6 +145,11 @@ const computeRegistrationStages = (student, studentData, scholarStatus, scholarF
     overallStatus = 'Temporary';
   }
 
+  const baseStagesReadyWithoutFee = verifSatisfied && promotionSatisfied;
+  const portalUnlockedWithoutFee = Boolean(
+    baseStagesReadyWithoutFee && certTemporarySatisfied && scholarTempEligible
+  );
+
   return {
     verification: {
       completed: isVerificationComplete,
@@ -182,6 +192,7 @@ const computeRegistrationStages = (student, studentData, scholarStatus, scholarF
         : (isScholarshipOptional ? 'optional' : 'pending')
     },
     overallStatus,
+    portalUnlockedWithoutFee,
     scholarshipSatisfiedForOverall,
     scholarshipAssignedForReport: isScholarshipComplete
   };
@@ -339,7 +350,12 @@ const enrichRegistrationAbstractRows = (sqlRows, groupAggregates, stageConfig) =
 
     const total = parseInt(row.total || 0, 10);
     const scholarshipAssigned = bucket.scholarship_assigned;
-    return {
+    const baseStagesReadyWithoutFee = verifSatisfied && promotionSatisfied;
+  const portalUnlockedWithoutFee = Boolean(
+    baseStagesReadyWithoutFee && certTemporarySatisfied && scholarTempEligible
+  );
+
+  return {
       ...row,
       overall_completed: bucket.overall_completed,
       overall_temporary: bucket.overall_temporary,
@@ -362,7 +378,12 @@ const loadRegistrationStageConfig = async (pool) => {
     );
     return rows.length ? JSON.parse(rows[0].value || '{}') : {};
   } catch {
-    return {};
+    const baseStagesReadyWithoutFee = verifSatisfied && promotionSatisfied;
+  const portalUnlockedWithoutFee = Boolean(
+    baseStagesReadyWithoutFee && certTemporarySatisfied && scholarTempEligible
+  );
+
+  return {};
   }
 };
 
@@ -414,12 +435,64 @@ const buildRegistrationStatusLabelMap = async (pool, students, stageConfig = nul
   return map;
 };
 
+const isPortalUnlockedWithFeeOnlyPending = (stages) => {
+  if (!stages) return false;
+  if (stages.overallStatus === 'completed' || stages.overallStatus === 'Temporary') {
+    return true;
+  }
+  if (stages.portalUnlockedWithoutFee) {
+    return true;
+  }
+  const verificationOk = Boolean(stages.verification?.completed || stages.verification?.optional);
+  const promotionOk = Boolean(stages.promotion?.completed || stages.promotion?.optional);
+  const certificatesOk = Boolean(
+    stages.certificates?.completed
+    || stages.certificates?.optional
+    || stages.certificates?.status === 'temporary'
+  );
+  const scholarshipOk = Boolean(stages.scholarship?.completed || stages.scholarship?.optional);
+  return verificationOk && promotionOk && certificatesOk && scholarshipOk;
+};
+
+const resolvePortalRegistrationStatus = async (pool, student, parsedData, baseStatus) => {
+  const norm = String(baseStatus || '').trim().toLowerCase();
+  if (norm === 'completed' || norm === 'temporary' || norm === 'regular') {
+    return baseStatus;
+  }
+  if (!student) return baseStatus;
+
+  try {
+    const config = await loadRegistrationStageConfig(pool);
+    const optionalStages = resolveOptionalStagesForStudent(config, student);
+    const scholarshipCtxMap = student.id
+      ? await buildRegistrationScholarshipContextMap(pool, [student], config, resolveOptionalStagesForStudent)
+      : new Map();
+    const scholarshipCtx = (student.id && scholarshipCtxMap.get(student.id)) || { eligible: '', feePaid: null };
+    const stages = computeRegistrationStages(
+      student,
+      parsedData || parseStudentData(student),
+      scholarshipCtx.eligible,
+      scholarshipCtx.feePaid,
+      optionalStages,
+      scholarshipCtx
+    );
+    if (isPortalUnlockedWithFeeOnlyPending(stages)) {
+      return (stages.certificates?.completed || stages.certificates?.optional) ? 'Completed' : 'Temporary';
+    }
+  } catch (err) {
+    console.warn('resolvePortalRegistrationStatus failed:', err.message);
+  }
+  return baseStatus;
+};
+
 module.exports = {
   FEE_COMPLETE_STATUSES,
   formatRegistrationStatusDisplay,
   getStageBadgeDisplay,
   parseStudentData,
   computeRegistrationStages,
+  isPortalUnlockedWithFeeOnlyPending,
+  resolvePortalRegistrationStatus,
   shouldApplyOptionalRegistrationStages,
   resolveOptionalStagesForStudent,
   hasOptionalRegistrationStages,

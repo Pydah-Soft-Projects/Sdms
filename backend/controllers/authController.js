@@ -11,6 +11,7 @@ const { getHRMSConnection } = require('../config/mongoConfig');
 const { getModel: getHRMSUserModel } = require('../models/HRMSUser');
 const { getModel: getHRMSEmployeeModel } = require('../models/HRMSEmployee');
 const { buildStudentRegistrationStatusComputedSql } = require('../services/registrationReportSql');
+const { resolvePortalRegistrationStatus } = require('../services/registrationStages');
 const { checkEmployeeHrmsStatus, isHrmsDeactivated } = require('../services/hrmsSyncService');
 
 const studentRegistrationStatusComputedSql = buildStudentRegistrationStatusComputedSql('s', null);
@@ -306,6 +307,7 @@ exports.unifiedLogin = async (req, res) => {
           COALESCE(s.college_id, col.id) as college_id,
           COALESCE(s.course_id, c.id) as course_id,
           c.level as course_level,
+          s.id, s.certificates_status, s.fee_status, s.scholar_status, s.stud_type,
           s.registration_status, s.student_data
          FROM students s
          LEFT JOIN colleges col ON (s.college_id = col.id OR s.college COLLATE utf8mb4_unicode_ci = col.name COLLATE utf8mb4_unicode_ci)
@@ -339,9 +341,15 @@ exports.unifiedLogin = async (req, res) => {
             : (s.student_data || {});
         } catch (e) { }
 
-        const resolvedStatus = ((s.registration_status && String(s.registration_status).trim().length > 0)
+        const baseResolvedStatus = ((s.registration_status && String(s.registration_status).trim().length > 0)
           ? s.registration_status
           : (parsedData?.registration_status || parsedData?.['Registration Status'] || 'Pending'));
+        const resolvedStatus = await resolvePortalRegistrationStatus(
+          masterPool,
+          { ...s, id: studentCred.student_id },
+          parsedData,
+          baseResolvedStatus
+        );
 
         const user = {
           admission_number: studentCred.admission_number,
@@ -733,10 +741,11 @@ exports.createSSOSession = async (req, res) => {
 
       const studentCred = credentials[0];
       const [studentDetails] = await masterPool.query(
-        `SELECT s.student_name, s.student_mobile, s.current_year, s.current_semester, s.student_photo, 
+        `SELECT s.student_name, s.student_mobile, s.batch, s.current_year, s.current_semester, s.student_photo, 
           s.course, s.branch, s.college,
           cb.id as branch_id, col.id as college_id, c.level as course_level,
           ${studentRegistrationStatusComputedSql} AS registration_status_computed,
+          s.id, s.certificates_status, s.fee_status, s.scholar_status, s.stud_type,
           s.registration_status, s.student_data
          FROM students s
          LEFT JOIN colleges col ON s.college COLLATE utf8mb4_unicode_ci = col.name COLLATE utf8mb4_unicode_ci
@@ -761,10 +770,16 @@ exports.createSSOSession = async (req, res) => {
           : (s.student_data || {});
       } catch (e) { }
 
-      const resolvedStatus = s.registration_status_computed ||
+      const baseResolvedStatus = s.registration_status_computed ||
         ((s.registration_status && String(s.registration_status).trim().length > 0)
           ? s.registration_status
           : (parsedData?.registration_status || parsedData?.['Registration Status'] || 'Pending'));
+      const resolvedStatus = await resolvePortalRegistrationStatus(
+        masterPool,
+        { ...s, id: studentCred.student_id },
+        parsedData,
+        baseResolvedStatus
+      );
 
       const user = {
         admission_number: studentCred.admission_number,
@@ -955,10 +970,11 @@ exports.verifyToken = async (req, res) => {
 
     if (authUser.role === 'student') {
       const [students] = await masterPool.query(
-        `SELECT sc.username, s.admission_number, s.student_name, s.student_mobile, s.current_year, s.current_semester, s.student_photo, 
+        `SELECT sc.username, s.admission_number, s.student_name, s.student_mobile, s.batch, s.current_year, s.current_semester, s.student_photo, 
           s.course, s.branch, s.college,
           cb.id as branch_id, col.id as college_id, c.level as course_level,
           ${studentRegistrationStatusComputedSql} AS registration_status_computed,
+          s.id, s.certificates_status, s.fee_status, s.scholar_status, s.stud_type,
           s.registration_status, s.student_data
          FROM students s LEFT JOIN colleges ON s.college_id = colleges.id LEFT JOIN courses ON s.course_id = courses.id LEFT JOIN course_branches ON s.branch_id = course_branches.id
          LEFT JOIN student_credentials sc ON sc.student_id = s.id
@@ -986,10 +1002,16 @@ exports.verifyToken = async (req, res) => {
           : (studentValid.student_data || {});
       } catch (e) { }
 
-      const resolvedStatus = studentValid.registration_status_computed ||
+      const baseResolvedStatus = studentValid.registration_status_computed ||
         ((studentValid.registration_status && String(studentValid.registration_status).trim().length > 0)
           ? studentValid.registration_status
           : (parsedData?.registration_status || parsedData?.['Registration Status'] || 'Pending'));
+      const resolvedStatus = await resolvePortalRegistrationStatus(
+        masterPool,
+        { ...studentValid, id: authUser.id },
+        parsedData,
+        baseResolvedStatus
+      );
 
       const user = {
         admission_number: studentValid.admission_number,

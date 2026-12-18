@@ -70,7 +70,7 @@ const {
   certificatesVerifiedSql,
   certificatesTemporarySql
 } = require('../services/registrationReportSql');
-const { computeRegistrationStages, parseStudentData, aggregateRegistrationOverallFromStudents, computeRegistrationGroupAggregates, enrichRegistrationAbstractRows, hasOptionalRegistrationStages, buildRegistrationStatusLabelMap, resolveOptionalStagesForStudent } = require('../services/registrationStages');
+const { computeRegistrationStages, parseStudentData, aggregateRegistrationOverallFromStudents, computeRegistrationGroupAggregates, enrichRegistrationAbstractRows, hasOptionalRegistrationStages, buildRegistrationStatusLabelMap, resolveOptionalStagesForStudent, isPortalUnlockedWithFeeOnlyPending } = require('../services/registrationStages');
 const { extractBatchStartYear, formatAcademicYearLabel } = require('../services/studentScholarshipSync');
 const crypto = require('crypto');
 const { checkSameStudentAndParentMobile } = require('../utils/mobileValidation');
@@ -8037,13 +8037,19 @@ exports.getStudentByAdmission = async (req, res) => {
       });
     }
 
+    const portalRegistrationStatus = (
+      computedRegistrationStatus.toLowerCase() === 'pending' && isPortalUnlockedWithFeeOnlyPending(stages)
+    )
+      ? ((stages.certificates?.completed || stages.certificates?.optional) ? 'Completed' : 'Temporary')
+      : computedRegistrationStatus;
+
     const responsePayload = {
       ...student,
       current_year: stage.year,
       current_semester: stage.semester,
       student_data: parsedData,
       fee_status: derivedFeeStatus,
-      registration_status: computedRegistrationStatus,
+      registration_status: portalRegistrationStatus,
       scholar_status: normalizedScholarStatus
     };
 

@@ -7,7 +7,11 @@ const attemptsByContact = new Map();
 let requestsSinceCleanup = 0;
 
 const normalizeContact = (body = {}) => {
+<<<<<<< HEAD
   const pin = String(body.pinNumber || body.pinNo || body.admissionNumber || '').trim();
+=======
+  const pin = String(body.pinNumber || body.pin_no || body.pin || '').trim();
+>>>>>>> f747ac3d77085a12aadd9529c9cc13479b105e52
   if (pin) {
     return `pin:${pin.toLowerCase()}`;
   }

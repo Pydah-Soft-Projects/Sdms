@@ -57,6 +57,21 @@ const bookSchema = new mongoose.Schema(
       type: String,
       default: 'GEN'
     },
+    library_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Library',
+      default: null
+    },
+    library_name: {
+      type: String,
+      default: '',
+      trim: true
+    },
+    library_code: {
+      type: String,
+      default: '',
+      trim: true
+    },
     // Sequential copies with unique serial number and barcode for every copy
     copies_detail: [
       {

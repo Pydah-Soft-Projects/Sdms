@@ -632,7 +632,7 @@ exports.uploadStudentPhoto = async (req, res) => {
     // Create data URL for the image
     const imageDataUrl = `data:${mimeType};base64,${base64Image}`;
 
-    // Update student record with base64 image data
+    // Update student_photo column only (keep base64 out of student_data JSON to avoid OOM)
     const [result] = await masterPool.query(
       'UPDATE students SET student_photo = ? WHERE admission_number = ?',
       [imageDataUrl, admissionNumber]
@@ -655,6 +655,11 @@ exports.uploadStudentPhoto = async (req, res) => {
     fs.unlinkSync(req.file.path);
 
     clearStudentsCache();
+
+    // Sync updated photo to Admissions DB without blocking the upload response
+    syncStudentToAdmissions(admissionNumber).catch((syncErr) => {
+      console.error(`Admissions photo sync error for ${admissionNumber}:`, syncErr.message);
+    });
 
     res.json({
       success: true,
@@ -3858,6 +3863,13 @@ exports.getAllStudents = async (req, res) => {
         accommodation = 'Transport';
       }
 
+      const resolvedPermitEndingDate = (student.permit_ending_date && String(student.permit_ending_date).trim().length > 0)
+        ? student.permit_ending_date
+        : (parsedData?.permit_ending_date || parsedData?.['Permit Ending Date'] || null);
+      const resolvedPermitRemarks = (student.permit_remarks && String(student.permit_remarks).trim().length > 0)
+        ? student.permit_remarks
+        : (parsedData?.permit_remarks || parsedData?.['Permit Remarks'] || null);
+
       return {
         ...student,
         current_year: stage.year,
@@ -3867,6 +3879,8 @@ exports.getAllStudents = async (req, res) => {
         student_data: parsedData,
         section: student.section && String(student.section).trim() ? String(student.section).trim() : null,
         fee_status: resolvedFeeStatus,
+        permit_ending_date: resolvedPermitEndingDate,
+        permit_remarks: resolvedPermitRemarks,
         registration_status: resolvedRegistrationStatus,
         scholar_status: normalizedScholarStatus,
         merit_status: (() => {
@@ -3984,6 +3998,12 @@ exports.getStudentByAdmission = async (req, res) => {
       fee_status: (students[0].fee_status && String(students[0].fee_status).trim().length > 0)
         ? students[0].fee_status
         : (parsedData?.fee_status || parsedData?.['Fee Status'] || null),
+      permit_ending_date: (students[0].permit_ending_date && String(students[0].permit_ending_date).trim().length > 0)
+        ? students[0].permit_ending_date
+        : (parsedData?.permit_ending_date || parsedData?.['Permit Ending Date'] || null),
+      permit_remarks: (students[0].permit_remarks && String(students[0].permit_remarks).trim().length > 0)
+        ? students[0].permit_remarks
+        : (parsedData?.permit_remarks || parsedData?.['Permit Remarks'] || null),
       registration_status: students[0].registration_status_computed ||
         ((students[0].registration_status && String(students[0].registration_status).trim().length > 0)
           ? students[0].registration_status
@@ -3992,7 +4012,14 @@ exports.getStudentByAdmission = async (req, res) => {
     };
 
     // Derive fee status from student_fees for the student's current year and semester
-    // This ensures the portal reflects the latest payments even if the top-level column isn't updated
+    // BUT respect explicitly set special statuses ('permitted', 'no due') so they are not overwritten
+    const normalizedExistingFee = String(student.fee_status || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '_');
+    const protectedFeeStatuses = new Set(['permitted', 'no_due', 'nodue']);
+
+    if (!protectedFeeStatuses.has(normalizedExistingFee)) {
     try {
       const studentId = students[0].id;
       const currentYear = stage.year;
@@ -4039,6 +4066,32 @@ exports.getStudentByAdmission = async (req, res) => {
     } catch (deriveError) {
       console.error('Failed to derive fee status from student_fees:', deriveError);
       // Keep existing fee_status fallback if derivation fails
+    }
+    }
+
+    // Fallback to latest UPDATE_FEE_STATUS audit log if permit details are not in columns or student_data
+    if (String(student.fee_status || '').trim().toLowerCase() === 'permitted' && (!student.permit_ending_date || !student.permit_remarks)) {
+      try {
+        const [permitLogs] = await masterPool.query(
+          `SELECT details FROM audit_logs
+           WHERE action_type = 'UPDATE_FEE_STATUS' AND entity_id = ?
+           ORDER BY id DESC LIMIT 1`,
+          [students[0].admission_number]
+        );
+        if (permitLogs.length > 0 && permitLogs[0].details) {
+          const d = typeof permitLogs[0].details === 'string'
+            ? JSON.parse(permitLogs[0].details)
+            : permitLogs[0].details;
+          if (!student.permit_ending_date && d?.permit_ending_date) {
+            student.permit_ending_date = d.permit_ending_date;
+          }
+          if (!student.permit_remarks && d?.permit_remarks) {
+            student.permit_remarks = d.permit_remarks;
+          }
+        }
+      } catch (_auditErr) {
+        // Non-fatal fallback
+      }
     }
 
     // Fetch today's attendance (IST)
@@ -7279,6 +7332,10 @@ exports.getQuickFilterOptions = async (req, res) => {
       yearWhereClause += ' AND batch = ?';
       yearParams.push(batch);
     }
+    if (req.query.student_status) {
+      yearWhereClause += ' AND student_status = ?';
+      yearParams.push(req.query.student_status);
+    }
     // Note: year and semester are NOT included in the WHERE clause for years/semesters queries
 
     const [yearRows] = await masterPool.query(
@@ -8302,17 +8359,52 @@ exports.updateFeeStatus = async (req, res) => {
 
       // If permit ending date has passed, automatically set registration_status to 'pending'
       // Only needed if we haven't already set it to pending above
-      if (isFeeCleared && fee_status === 'permitted' && permit_ending_date && hasRegStatusColumn) {
-        const permitDate = new Date(permit_ending_date);
-        const todayStr = getISTDateString();
-        const todayDate = new Date(todayStr);
+      const isPermitExpired =
+        isFeeCleared &&
+        fee_status === 'permitted' &&
+        permit_ending_date &&
+        new Date(permit_ending_date) < new Date(getISTDateString());
 
-        if (permitDate < todayDate) {
+      if (isPermitExpired && hasRegStatusColumn) {
+        await masterPool.query(
+          'UPDATE students SET registration_status = ? WHERE admission_number = ?',
+          ['pending', admissionNumber]
+        );
+      }
+
+      // Keep student_data JSON in sync so readers of student_data never see stale fee_status
+      try {
+        const [jsonRows] = await masterPool.query(
+          'SELECT student_data FROM students WHERE admission_number = ? LIMIT 1',
+          [admissionNumber]
+        );
+        if (jsonRows.length > 0 && jsonRows[0]?.student_data) {
+          let parsedJson = {};
+          try { parsedJson = JSON.parse(jsonRows[0].student_data || '{}'); } catch (_e) { parsedJson = {}; }
+          parsedJson.fee_status = fee_status;
+          parsedJson['Fee Status'] = fee_status;
+          if (fee_status === 'permitted') {
+            parsedJson.permit_ending_date = permit_ending_date || null;
+            parsedJson['Permit Ending Date'] = permit_ending_date || null;
+            parsedJson.permit_remarks = permit_remarks || null;
+            parsedJson['Permit Remarks'] = permit_remarks || null;
+          } else {
+            delete parsedJson.permit_ending_date;
+            delete parsedJson['Permit Ending Date'];
+            delete parsedJson.permit_remarks;
+            delete parsedJson['Permit Remarks'];
+          }
+          if (!isFeeCleared || isPermitExpired) {
+            parsedJson.registration_status = 'pending';
+            parsedJson['Registration Status'] = 'pending';
+          }
           await masterPool.query(
-            'UPDATE students SET registration_status = ? WHERE admission_number = ?',
-            ['pending', admissionNumber]
+            'UPDATE students SET student_data = ? WHERE admission_number = ?',
+            [JSON.stringify(parsedJson), admissionNumber]
           );
         }
+      } catch (syncJsonErr) {
+        console.warn('Non-fatal: failed to sync fee_status into student_data JSON:', syncJsonErr.message);
       }
     } else {
       // Fallback: update JSON field inside student_data
@@ -8676,6 +8768,7 @@ exports.bulkResendPasswords = async (req, res) => {
   }
 };
 
+<<<<<<< HEAD
 // Lookup Student by PIN for Forgot Password confirmation step
 exports.forgotPasswordLookup = async (req, res) => {
   try {
@@ -8723,6 +8816,63 @@ exports.forgotPasswordLookup = async (req, res) => {
         studentName: matchedStudent.student_name || 'Student',
         pinNumber: matchedStudent.pin_no || matchedStudent.admission_number || rawPin,
         admissionNumber: matchedStudent.admission_number,
+=======
+const extractForgotPasswordPin = (body = {}) =>
+  String(body.pinNumber || body.pin_no || body.pin || '').trim();
+
+const maskMobileNumber = (cleanMobile) =>
+  `${'x'.repeat(Math.max(0, cleanMobile.length - 4))}${cleanMobile.slice(-4)}`;
+
+const findStudentForForgotPassword = async (rawPin) => {
+  if (!rawPin) {
+    return { status: 400, message: 'PIN number is required' };
+  }
+
+  const [students] = await masterPool.query(
+    `SELECT id, admission_number, admission_no, pin_no, student_name, student_mobile
+     FROM students
+     WHERE LOWER(TRIM(pin_no)) = LOWER(?)
+     LIMIT 1`,
+    [rawPin]
+  );
+
+  if (students.length === 0) {
+    return { status: 404, message: 'No student found with this PIN number' };
+  }
+
+  const student = students[0];
+  const cleanMobile = String(student.student_mobile || '').replace(/\D/g, '');
+
+  if (cleanMobile.length < 10) {
+    return {
+      status: 400,
+      message: 'No registered mobile number found for this PIN number. Please contact admin.'
+    };
+  }
+
+  return { student, cleanMobile, maskedMobile: maskMobileNumber(cleanMobile) };
+};
+
+// Forgot Password - Step 1: Lookup student details by PIN number
+exports.lookupForgotPassword = async (req, res) => {
+  try {
+    const rawPin = extractForgotPasswordPin(req.body);
+    const lookup = await findStudentForForgotPassword(rawPin);
+
+    if (!lookup.student) {
+      return res.status(lookup.status).json({
+        success: false,
+        message: lookup.message
+      });
+    }
+
+    const { student, maskedMobile } = lookup;
+    return res.json({
+      success: true,
+      data: {
+        studentName: student.student_name || 'Student',
+        pinNumber: student.pin_no || rawPin,
+>>>>>>> f747ac3d77085a12aadd9529c9cc13479b105e52
         maskedMobile
       }
     });
@@ -8730,11 +8880,16 @@ exports.forgotPasswordLookup = async (req, res) => {
     console.error('Forgot password lookup error:', error);
     return res.status(500).json({
       success: false,
+<<<<<<< HEAD
       message: 'Server error while looking up student details'
+=======
+      message: 'Server error while looking up PIN number'
+>>>>>>> f747ac3d77085a12aadd9529c9cc13479b105e52
     });
   }
 };
 
+<<<<<<< HEAD
 // Forgot Password
 exports.forgotPassword = async (req, res) => {
   try {
@@ -8840,21 +8995,60 @@ exports.forgotPassword = async (req, res) => {
     const setCookie = results.some(r => r.success);
 
     if (!setCookie) {
+=======
+// Forgot Password - Step 2: Send new password / OTP via SMS
+exports.forgotPassword = async (req, res) => {
+  try {
+    const rawPin = extractForgotPasswordPin(req.body);
+    const lookup = await findStudentForForgotPassword(rawPin);
+
+    if (!lookup.student) {
+      return res.status(lookup.status).json(includeForgotPasswordLimit(req, {
+        success: false,
+        message: lookup.message
+      }));
+    }
+
+    const { student, maskedMobile } = lookup;
+    const { generateStudentCredentials } = require('../utils/studentCredentials');
+
+    // isPasswordReset = true: generates new 6-digit password and sends via SMS to student_mobile
+    const result = await generateStudentCredentials(
+      student.id,
+      student.admission_number,
+      student.pin_no,
+      student.student_name,
+      student.student_mobile,
+      true,
+      student.admission_no
+    );
+
+    if (!result.success) {
+>>>>>>> f747ac3d77085a12aadd9529c9cc13479b105e52
       return res.status(500).json(includeForgotPasswordLimit(req, {
         success: false,
-        message: 'Failed to reset password for found students',
-        results
+        message: result.error || 'Failed to reset password'
       }));
     }
 
     const primaryMasked = results.find(r => r.masked_mobile)?.masked_mobile;
     res.json(includeForgotPasswordLimit(req, {
       success: true,
+<<<<<<< HEAD
       message: primaryMasked
         ? `New password has been sent via SMS to your registered mobile number (${primaryMasked})`
         : 'New password has been sent via SMS to your registered mobile number',
       maskedMobile: primaryMasked || null,
       data: results
+=======
+      message: `New password has been sent via SMS to your registered mobile number (${maskedMobile})`,
+      data: [{
+        admission_number: student.admission_number,
+        pin_no: student.pin_no,
+        maskedMobile,
+        success: true
+      }]
+>>>>>>> f747ac3d77085a12aadd9529c9cc13479b105e52
     }));
 
   } catch (error) {

@@ -57,6 +57,8 @@ const Library = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isConnected, setIsConnected] = useState(true);
+  const [assignedLibrary, setAssignedLibrary] = useState(null);
+  const [hasMappedLibrary, setHasMappedLibrary] = useState(true);
 
   // Filters & Pagination
   const [searchQuery, setSearchQuery] = useState('');
@@ -122,6 +124,8 @@ const Library = () => {
         if (res.data.data?.stats) {
           setStats(res.data.data.stats);
         }
+        setAssignedLibrary(res.data.data?.library || res.data.library || null);
+        setHasMappedLibrary(res.data.data?.hasMappedLibrary !== false && res.data.hasMappedLibrary !== false);
         setIsConnected(res.data.isConnected !== false);
       }
     } catch (err) {
@@ -177,6 +181,16 @@ const Library = () => {
         </div>
       )}
 
+      {isConnected && !hasMappedLibrary && (
+        <div className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-[14px] p-3 mb-3 flex items-start gap-2.5">
+          <AlertCircle size={18} color="#2563EB" className="shrink-0 mt-0.5" />
+          <div>
+            <p className="text-[12.5px] font-bold text-[#1E3A8A]">No Library Assigned to Your College</p>
+            <p className="text-[11px] text-[#1D4ED8] mt-0.5">Your college has not been mapped to a library yet. Please contact the library administrator.</p>
+          </div>
+        </div>
+      )}
+
       {/* 1. HERO BANNER CARD WITH SEARCH BAR */}
       <div className="relative rounded-[20px] overflow-hidden mb-3.5 shadow-[0_4px_10px_rgba(15,23,42,0.18)] bg-[#0F172A]">
         <img
@@ -188,6 +202,13 @@ const Library = () => {
           className="relative z-10 p-4"
           style={{ background: 'linear-gradient(to bottom, rgba(15,23,42,0.72) 0%, rgba(15,23,42,0.58) 100%)' }}
         >
+          {assignedLibrary?.name && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-xs border border-white/25 text-white text-[10.5px] font-bold mb-1.5">
+              <Building size={11} />
+              <span>{assignedLibrary.name}</span>
+              {assignedLibrary.code && <span className="opacity-80">({assignedLibrary.code})</span>}
+            </div>
+          )}
           <h2 className="text-[20px] font-bold text-white leading-tight">Search &amp; Explore</h2>
           <p className="text-[12px] text-white/90 mt-1 mb-3.5 leading-snug">
             Books, Journals, E-Resources<br />and More
@@ -387,12 +408,19 @@ const Library = () => {
             <ArrowLeft size={20} />
           </button>
           <div>
-            <h1 className="text-xl sm:text-2xl font-black text-main tracking-tight flex items-center gap-2.5">
-              <span className="p-2 bg-[var(--primary-light)] text-primary rounded-xl">
-                <LibraryIcon className="w-5 h-5 sm:w-6 sm:h-6" />
-              </span>
-              Library Catalog
-            </h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl sm:text-2xl font-black text-main tracking-tight flex items-center gap-2.5">
+                <span className="p-2 bg-[var(--primary-light)] text-primary rounded-xl">
+                  <LibraryIcon className="w-5 h-5 sm:w-6 sm:h-6" />
+                </span>
+                {assignedLibrary?.name ? assignedLibrary.name : 'Library Catalog'}
+              </h1>
+              {assignedLibrary?.code && (
+                <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-[var(--primary-light)] text-primary border border-primary/20">
+                  {assignedLibrary.code}
+                </span>
+              )}
+            </div>
             <p className="text-xs sm:text-sm text-muted-text font-medium mt-0.5">
               Browse books, check shelf stack locations, and view real-time copy availability.
             </p>
@@ -441,6 +469,20 @@ const Library = () => {
             <h3 className="text-sm font-bold text-warning">Library Database Setup In Progress</h3>
             <p className="text-xs text-warning mt-1 leading-relaxed">
               The MongoDB connection for the Library catalog (<code className="px-1.5 py-0.5 bg-[var(--warning-light)] rounded font-mono text-[11px]">LIBRARY_MONGO_URI</code>) is being configured. Once your administrator connects the database, your complete library collection will load automatically here.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isConnected && !hasMappedLibrary && (
+        <div className="bg-[var(--primary-light)] border border-primary/20 rounded-2xl p-4 sm:p-5 flex items-start gap-3.5">
+          <div className="p-2 bg-surface text-primary rounded-xl shrink-0 mt-0.5">
+            <Building size={20} />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-main">No Library Assigned to Your College</h3>
+            <p className="text-xs text-sub mt-1 leading-relaxed">
+              Your college is not currently mapped to any library. Once a library is assigned to your college in the Library Management System, its catalog will appear here automatically.
             </p>
           </div>
         </div>

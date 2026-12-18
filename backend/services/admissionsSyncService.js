@@ -15,6 +15,36 @@ function parseJson(data) {
 }
 
 /**
+ * Sync student, father, and mother photos into nested JSON structure without overwriting with empty values.
+ */
+function syncPhotosToLeadData(targetObj, studentPhoto, fatherPhoto, motherPhoto) {
+  if (!targetObj || typeof targetObj !== 'object') return;
+  if (studentPhoto) {
+    if (!targetObj.studentInfo || typeof targetObj.studentInfo !== 'object') {
+      targetObj.studentInfo = {};
+    }
+    targetObj.studentInfo.photo = studentPhoto;
+  }
+  if (fatherPhoto || motherPhoto) {
+    if (!targetObj.parents || typeof targetObj.parents !== 'object') {
+      targetObj.parents = {};
+    }
+    if (fatherPhoto) {
+      if (!targetObj.parents.father || typeof targetObj.parents.father !== 'object') {
+        targetObj.parents.father = {};
+      }
+      targetObj.parents.father.photo = fatherPhoto;
+    }
+    if (motherPhoto) {
+      if (!targetObj.parents.mother || typeof targetObj.parents.mother !== 'object') {
+        targetObj.parents.mother = {};
+      }
+      targetObj.parents.mother.photo = motherPhoto;
+    }
+  }
+}
+
+/**
  * Extract clean value prioritizing direct column value, then JSON payload field.
  */
 function getValue(colVal, jsonObj, jsonKeys = []) {
@@ -190,6 +220,10 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
     const gender = getValue(student.gender, json, ['Gender', 'gender']);
     const email = getValue(student.email, json, ['Email', 'email', 'student_email']);
     const fatherName = getValue(student.father_name, json, ['Father Name', 'father_name', 'father']);
+    const motherName = getValue(null, json, ['Mother Name', 'mother_name', 'mother']) || json?.parents?.mother?.name || json?.leadData?.motherName || null;
+    const apaarId = getValue(null, json, ['apaar_id', 'apaarId', 'APAAR_ID', 'apaar']) || json?.studentInfo?.apaarId || json?.studentInfo?.apaar_id || json?.registrationFormData?.apaar_id || json?.leadData?.apaar_id || null;
+    const fatherAadhaar = getValue(null, json, ['father_aadhaar_number', 'fatherAadhaar']) || json?.parents?.father?.aadhaarNumber || null;
+    const motherAadhaar = getValue(null, json, ['mother_aadhaar_number', 'motherAadhaar']) || json?.parents?.mother?.aadhaarNumber || null;
     const studentPhone = getValue(student.student_mobile, json, ['Student Mobile Number', 'student_mobile', 'phone', 'student_phone']);
     const fatherPhone = getValue(student.parent_mobile1, json, ['Parent Mobile Number', 'parent_mobile1', 'father_phone']);
     const motherPhone = getValue(student.parent_mobile2, json, ['Parent Mobile Number 2', 'parent_mobile2', 'mother_phone']);
@@ -349,6 +383,9 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
       setIfVal('student_gender', gender);
       setIfVal('student_date_of_birth', dob);
       setIfVal('father_name', fatherName);
+      setIfVal('mother_name', motherName);
+      setIfVal('father_aadhaar_number', fatherAadhaar);
+      setIfVal('mother_aadhaar_number', motherAadhaar);
       setIfVal('father_phone', fatherPhone);
       setIfVal('mother_phone', motherPhone);
       setIfVal('preferred_mobile_number', preferredPhone);
@@ -412,6 +449,27 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             if (studentPhone) leadData.phone = studentPhone;
             if (aadhaar) leadData.student_aadhaar_number = aadhaar;
             if (fatherName) leadData.fatherName = fatherName;
+            if (motherName) {
+              leadData.motherName = motherName;
+              leadData.parents = leadData.parents || {};
+              leadData.parents.mother = { ...(leadData.parents.mother || {}), name: motherName };
+            }
+            if (apaarId) {
+              leadData.apaar_id = apaarId;
+              leadData.studentInfo = { ...(leadData.studentInfo || {}), apaarId, apaar_id: apaarId };
+              leadData._joiningRegistrationExtras = {
+                ...(leadData._joiningRegistrationExtras && typeof leadData._joiningRegistrationExtras === 'object' ? leadData._joiningRegistrationExtras : {}),
+                apaar_id: apaarId
+              };
+            }
+            if (fatherAadhaar) {
+              leadData.parents = leadData.parents || {};
+              leadData.parents.father = { ...(leadData.parents.father || {}), aadhaarNumber: fatherAadhaar };
+            }
+            if (motherAadhaar) {
+              leadData.parents = leadData.parents || {};
+              leadData.parents.mother = { ...(leadData.parents.mother || {}), aadhaarNumber: motherAadhaar };
+            }
             if (fatherPhone) leadData.fatherPhone = fatherPhone;
             if (motherPhone) leadData.motherPhone = motherPhone;
             if (preferredPhone) leadData.preferred_mobile_number = preferredPhone;
@@ -425,6 +483,8 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             if (district) leadData.district = district;
             if (pincode) leadData.pincode = pincode;
             if (state) leadData.state = state;
+
+            syncPhotosToLeadData(leadData, studentPhoto, fatherPhoto, motherPhoto);
 
             // Sync merit status to lead_data
             leadData.qualification_merit = qualificationMerit;
@@ -589,6 +649,9 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
       setJoinVal('student_gender', gender);
       setJoinVal('student_date_of_birth', dob);
       setJoinVal('father_name', fatherName);
+      setJoinVal('mother_name', motherName);
+      setJoinVal('father_aadhaar_number', fatherAadhaar);
+      setJoinVal('mother_aadhaar_number', motherAadhaar);
       setJoinVal('father_phone', fatherPhone);
       setJoinVal('mother_phone', motherPhone);
       setJoinVal('preferred_mobile_number', preferredPhone);
@@ -650,6 +713,27 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             if (studentPhone) leadData.phone = studentPhone;
             if (aadhaar) leadData.student_aadhaar_number = aadhaar;
             if (fatherName) leadData.fatherName = fatherName;
+            if (motherName) {
+              leadData.motherName = motherName;
+              leadData.parents = leadData.parents || {};
+              leadData.parents.mother = { ...(leadData.parents.mother || {}), name: motherName };
+            }
+            if (apaarId) {
+              leadData.apaar_id = apaarId;
+              leadData.studentInfo = { ...(leadData.studentInfo || {}), apaarId, apaar_id: apaarId };
+              leadData._joiningRegistrationExtras = {
+                ...(leadData._joiningRegistrationExtras && typeof leadData._joiningRegistrationExtras === 'object' ? leadData._joiningRegistrationExtras : {}),
+                apaar_id: apaarId
+              };
+            }
+            if (fatherAadhaar) {
+              leadData.parents = leadData.parents || {};
+              leadData.parents.father = { ...(leadData.parents.father || {}), aadhaarNumber: fatherAadhaar };
+            }
+            if (motherAadhaar) {
+              leadData.parents = leadData.parents || {};
+              leadData.parents.mother = { ...(leadData.parents.mother || {}), aadhaarNumber: motherAadhaar };
+            }
             if (fatherPhone) leadData.fatherPhone = fatherPhone;
             if (motherPhone) leadData.motherPhone = motherPhone;
             if (preferredPhone) leadData.preferred_mobile_number = preferredPhone;
@@ -663,6 +747,8 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             if (district) leadData.district = district;
             if (pincode) leadData.pincode = pincode;
             if (state) leadData.state = state;
+
+            syncPhotosToLeadData(leadData, studentPhoto, fatherPhoto, motherPhoto);
 
             // Sync merit status to lead_data
             leadData.qualification_merit = qualificationMerit;
@@ -943,10 +1029,18 @@ async function syncAdmissionsToStudent(admissionNumber) {
       }
     }
 
+    // Resolve photos from Admissions DB (columns first, then lead_data JSON)
+    const admStudentPhoto = getValue(adm.student_photo, ld, ['student_photo']) || ld?.studentInfo?.photo || null;
+    const admFatherPhoto = getValue(adm.father_photo, ld, ['father_photo']) || ld?.parents?.father?.photo || null;
+    const admMotherPhoto = getValue(adm.mother_photo, ld, ['mother_photo']) || ld?.parents?.mother?.photo || null;
+
     // 4. Merge into student_data (preserve all existing fields)
     const updatedStudentData = {
       ...sData,
       ...certUpdates,
+      ...(admStudentPhoto ? { student_photo: admStudentPhoto } : {}),
+      ...(admFatherPhoto ? { father_photo: admFatherPhoto } : {}),
+      ...(admMotherPhoto ? { mother_photo: admMotherPhoto } : {}),
       registrationFormData: {
         ...(sData.registrationFormData || {}),
         certificate_checklist: {
@@ -955,15 +1049,26 @@ async function syncAdmissionsToStudent(admissionNumber) {
         }
       }
     };
+    syncPhotosToLeadData(updatedStudentData, admStudentPhoto, admFatherPhoto, admMotherPhoto);
 
-    // 5. Update SDMS students table
+    // 5. Update SDMS students table (preserve existing photos when Admissions has none)
     await masterPool.query(
       `UPDATE students 
        SET student_data = ?, 
            certificates_status = COALESCE(?, certificates_status),
+           student_photo = COALESCE(NULLIF(?, ''), student_photo),
+           father_photo = COALESCE(NULLIF(?, ''), father_photo),
+           mother_photo = COALESCE(NULLIF(?, ''), mother_photo),
            updated_at = CURRENT_TIMESTAMP 
        WHERE id = ?`,
-      [JSON.stringify(updatedStudentData), finalCertStatus, student.id]
+      [
+        JSON.stringify(updatedStudentData),
+        finalCertStatus,
+        admStudentPhoto || '',
+        admFatherPhoto || '',
+        admMotherPhoto || '',
+        student.id
+      ]
     );
 
     return {

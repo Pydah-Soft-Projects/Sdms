@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 const Book = require('../models/Book');
+const Library = require('../models/Library');
+const { masterPool } = require('../config/database');
 const { getLibraryConnection } = require('../config/mongoConfig');
 const { masterPool } = require('../config/database');
 
@@ -14,16 +16,144 @@ const isConnectionReady = () => {
 
 const ensureLibraryConnection = async () => {
   const conn = getLibraryConnection();
-  if (!conn) return null;
-  if (conn.readyState === 1 && conn.db) return conn;
+  if (!conn) return { conn: null, error: 'LIBRARY_MONGO_URI is not configured in .env' };
+  if (conn.readyState === 1 && conn.db) return { conn, error: null };
   try {
     await conn.asPromise();
-    return conn;
+    return { conn, error: null };
   } catch (err) {
     console.warn('⚠️ [Library] Connection not ready:', err.message);
-    return null;
+    return { conn: null, error: err.message };
   }
 };
+
+const toValidCollegeId = (val) => {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  return Number.isInteger(num) && num > 0 ? num : null;
+};
+
+const resolveUserCollegeId = async (req) => {
+  const user = req.user || {};
+  const role = String(user.role || '').toLowerCase();
+
+  const directId = toValidCollegeId(user.college_id ?? user.collegeId);
+  if (directId) return directId;
+
+  if (role === 'student' && user.id) {
+    try {
+      const [rows] = await masterPool.query(
+        `SELECT COALESCE(s.college_id, col.id) AS college_id
+         FROM students s
+         LEFT JOIN colleges col ON (s.college_id = col.id OR s.college COLLATE utf8mb4_unicode_ci = col.name COLLATE utf8mb4_unicode_ci)
+         WHERE s.id = ? LIMIT 1`,
+        [user.id]
+      );
+      if (rows && rows.length > 0) {
+        return toValidCollegeId(rows[0].college_id);
+      }
+    } catch (err) {
+      console.warn('⚠️ [Library] Failed to resolve student college_id:', err.message);
+    }
+  }
+
+  if (role === 'parent') {
+    const studentId = user.studentId ?? user.student_id;
+    if (studentId) {
+      try {
+        const [rows] = await masterPool.query(
+          `SELECT COALESCE(s.college_id, col.id) AS college_id
+           FROM students s
+           LEFT JOIN colleges col ON (s.college_id = col.id OR s.college COLLATE utf8mb4_unicode_ci = col.name COLLATE utf8mb4_unicode_ci)
+           WHERE s.id = ? LIMIT 1`,
+          [studentId]
+        );
+        if (rows && rows.length > 0) {
+          return toValidCollegeId(rows[0].college_id);
+        }
+      } catch (err) {
+        console.warn('⚠️ [Library] Failed to resolve parent student college_id:', err.message);
+      }
+    }
+  }
+
+  return null;
+};
+
+const resolveLibraryScope = async (req) => {
+  const LibraryModel = Library.getLibraryModel();
+  if (!LibraryModel) {
+    return { scoped: false, hasLibrary: true, libraryIds: [], libraries: [], collegeId: null };
+  }
+
+  const user = req.user || {};
+  const role = String(user.role || '').toLowerCase();
+  const isStudentOrParent = role === 'student' || role === 'parent';
+
+  let collegeId = await resolveUserCollegeId(req);
+
+  // Allow explicit college_id / library_id filter only for non-student/non-parent roles
+  if (!isStudentOrParent) {
+    const queryLibId = req.query?.library_id;
+    if (queryLibId && mongoose.Types.ObjectId.isValid(queryLibId)) {
+      const lib = await LibraryModel.findById(queryLibId).select('_id name code mapped_colleges').lean();
+      if (!lib) {
+        return { scoped: true, hasLibrary: false, libraryIds: [], libraries: [], collegeId: null };
+      }
+      return { scoped: true, hasLibrary: true, libraryIds: [lib._id], libraries: [lib], collegeId: null };
+    }
+    if (!collegeId && req.query?.college_id) {
+      collegeId = toValidCollegeId(req.query.college_id);
+    }
+    // Super admin / admin without a college scope sees all libraries
+    if (!collegeId && (role === 'admin' || role === 'super_admin' || role === 'superadmin')) {
+      return { scoped: false, hasLibrary: true, libraryIds: [], libraries: [], collegeId: null };
+    }
+  }
+
+  if (!collegeId) {
+    // If a student/parent has no college_id at all, do not leak other colleges' books
+    if (isStudentOrParent) {
+      return { scoped: true, hasLibrary: false, libraryIds: [], libraries: [], collegeId: null };
+    }
+    return { scoped: false, hasLibrary: true, libraryIds: [], libraries: [], collegeId: null };
+  }
+
+  const libraries = await LibraryModel.find({
+    'mapped_colleges.id': collegeId,
+    is_active: { $ne: false }
+  })
+    .select('_id name code mapped_colleges')
+    .lean();
+
+  if (!libraries || libraries.length === 0) {
+    return { scoped: true, hasLibrary: false, libraryIds: [], libraries: [], collegeId };
+  }
+
+  return {
+    scoped: true,
+    hasLibrary: true,
+    libraryIds: libraries.map((l) => l._id),
+    libraries,
+    collegeId
+  };
+};
+
+const buildLibraryFilter = (scope) => {
+  if (!scope || !scope.scoped || !scope.hasLibrary || !scope.libraryIds.length) {
+    return {};
+  }
+  return scope.libraryIds.length === 1
+    ? { library_id: scope.libraryIds[0] }
+    : { library_id: { $in: scope.libraryIds } };
+};
+
+const formatLibraryMeta = (libraries = []) =>
+  libraries.map((l) => ({
+    id: l._id.toString(),
+    name: l.name || '',
+    code: l.code || ''
+  }));
 
 /**
  * GET /api/library/books
@@ -31,12 +161,12 @@ const ensureLibraryConnection = async () => {
  */
 exports.getBooks = async (req, res) => {
   try {
-    const conn = await ensureLibraryConnection();
+    const { conn, error: connError } = await ensureLibraryConnection();
     if (!conn) {
       return res.json({
         success: true,
         isConnected: false,
-        message: 'Library database connection is not configured in .env (LIBRARY_MONGO_URI)',
+        message: connError || 'Library database connection is not configured in .env (LIBRARY_MONGO_URI)',
         data: {
           books: [],
           pagination: {
@@ -69,6 +199,40 @@ exports.getBooks = async (req, res) => {
       });
     }
 
+    // Resolve college -> library scope
+    const scope = await resolveLibraryScope(req);
+    const formattedLibraries = formatLibraryMeta(scope.libraries);
+    const primaryLibrary = formattedLibraries[0] || null;
+
+    if (scope.scoped && !scope.hasLibrary) {
+      return res.json({
+        success: true,
+        isConnected: true,
+        hasMappedLibrary: false,
+        library: null,
+        libraries: [],
+        message: 'No library is currently assigned to your college.',
+        data: {
+          books: [],
+          library: null,
+          libraries: [],
+          hasMappedLibrary: false,
+          pagination: {
+            total: 0,
+            page: 1,
+            limit: 12,
+            totalPages: 0
+          },
+          stats: {
+            totalTitles: 0,
+            totalCopies: 0,
+            availableCopies: 0,
+            categoriesCount: 0
+          }
+        }
+      });
+    }
+
     const {
       search = '',
       category = '',
@@ -84,7 +248,8 @@ exports.getBooks = async (req, res) => {
     const skip = (pageNum - 1) * limitNum;
 
     // Build filter query
-    const query = {};
+    const libraryFilter = buildLibraryFilter(scope);
+    const query = { ...libraryFilter };
 
     if (search && search.trim()) {
       const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -141,6 +306,20 @@ exports.getBooks = async (req, res) => {
     }
 
     // Execute queries
+    const statsPipeline = [];
+    if (Object.keys(libraryFilter).length > 0) {
+      statsPipeline.push({ $match: libraryFilter });
+    }
+    statsPipeline.push({
+      $group: {
+        _id: null,
+        totalTitles: { $sum: 1 },
+        totalCopies: { $sum: { $ifNull: ['$total', 0] } },
+        availableCopies: { $sum: { $ifNull: ['$available', 0] } },
+        categories: { $addToSet: '$category' }
+      }
+    });
+
     const [books, total, statsAgg] = await Promise.all([
       BookModel.find(query)
         .sort(sortObj)
@@ -148,17 +327,7 @@ exports.getBooks = async (req, res) => {
         .limit(limitNum)
         .lean(),
       BookModel.countDocuments(query),
-      BookModel.aggregate([
-        {
-          $group: {
-            _id: null,
-            totalTitles: { $sum: 1 },
-            totalCopies: { $sum: { $ifNull: ['$total', 0] } },
-            availableCopies: { $sum: { $ifNull: ['$available', 0] } },
-            categories: { $addToSet: '$category' }
-          }
-        }
-      ]).catch(() => [])
+      BookModel.aggregate(statsPipeline).catch(() => [])
     ]);
 
     const statsData = (statsAgg && statsAgg[0]) ? statsAgg[0] : {
@@ -171,8 +340,14 @@ exports.getBooks = async (req, res) => {
     res.json({
       success: true,
       isConnected: true,
+      hasMappedLibrary: true,
+      library: primaryLibrary,
+      libraries: formattedLibraries,
       data: {
         books,
+        library: primaryLibrary,
+        libraries: formattedLibraries,
+        hasMappedLibrary: true,
         pagination: {
           total,
           page: pageNum,
@@ -203,11 +378,11 @@ exports.getBooks = async (req, res) => {
  */
 exports.getBookById = async (req, res) => {
   try {
-    const conn = await ensureLibraryConnection();
+    const { conn, error: connError } = await ensureLibraryConnection();
     if (!conn) {
       return res.status(503).json({
         success: false,
-        message: 'Library database connection is not configured in .env'
+        message: connError || 'Library database connection is not configured in .env'
       });
     }
 
@@ -219,15 +394,25 @@ exports.getBookById = async (req, res) => {
       });
     }
 
+    const scope = await resolveLibraryScope(req);
+    if (scope.scoped && !scope.hasLibrary) {
+      return res.status(404).json({
+        success: false,
+        message: 'No library is assigned to your college'
+      });
+    }
+    const libraryFilter = buildLibraryFilter(scope);
+
     const { id } = req.params;
     let book = null;
 
     if (mongoose.Types.ObjectId.isValid(id)) {
-      book = await BookModel.findById(id).lean();
+      book = await BookModel.findOne({ _id: id, ...libraryFilter }).lean();
     }
 
     if (!book) {
       book = await BookModel.findOne({
+        ...libraryFilter,
         $or: [{ accession: id }, { barcode: id }]
       }).lean();
     }
@@ -259,7 +444,7 @@ exports.getBookById = async (req, res) => {
  */
 exports.getCategories = async (req, res) => {
   try {
-    const conn = await ensureLibraryConnection();
+    const { conn } = await ensureLibraryConnection();
     if (!conn) {
       return res.json({
         success: true,
@@ -275,8 +460,17 @@ exports.getCategories = async (req, res) => {
       });
     }
 
+    const scope = await resolveLibraryScope(req);
+    if (scope.scoped && !scope.hasLibrary) {
+      return res.json({
+        success: true,
+        data: []
+      });
+    }
+    const libraryFilter = buildLibraryFilter(scope);
+
     const categories = await BookModel.aggregate([
-      { $match: { category: { $ne: null, $nin: ['', null] } } },
+      { $match: { ...libraryFilter, category: { $ne: null, $nin: ['', null] } } },
       { $group: { _id: '$category', count: { $sum: 1 } } },
       { $sort: { _id: 1 } },
       { $project: { _id: 0, name: '$_id', count: 1 } }
@@ -302,7 +496,7 @@ exports.getCategories = async (req, res) => {
  */
 exports.getShelves = async (req, res) => {
   try {
-    const conn = await ensureLibraryConnection();
+    const { conn } = await ensureLibraryConnection();
     if (!conn) {
       return res.json({
         success: true,
@@ -318,7 +512,16 @@ exports.getShelves = async (req, res) => {
       });
     }
 
-    const shelves = await BookModel.distinct('shelf');
+    const scope = await resolveLibraryScope(req);
+    if (scope.scoped && !scope.hasLibrary) {
+      return res.json({
+        success: true,
+        data: []
+      });
+    }
+    const libraryFilter = buildLibraryFilter(scope);
+
+    const shelves = await BookModel.distinct('shelf', libraryFilter);
 
     res.json({
       success: true,

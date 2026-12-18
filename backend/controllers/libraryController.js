@@ -3,7 +3,6 @@ const Book = require('../models/Book');
 const Library = require('../models/Library');
 const { masterPool } = require('../config/database');
 const { getLibraryConnection } = require('../config/mongoConfig');
-const { masterPool } = require('../config/database');
 
 /**
  * Check if Library connection is established and healthy

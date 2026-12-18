@@ -8768,12 +8768,11 @@ exports.bulkResendPasswords = async (req, res) => {
   }
 };
 
-<<<<<<< HEAD
 // Lookup Student by PIN for Forgot Password confirmation step
 exports.forgotPasswordLookup = async (req, res) => {
   try {
-    const { pinNumber, pinNo, admissionNumber } = req.body || {};
-    const rawPin = String(pinNumber || pinNo || admissionNumber || '').trim();
+    const { pinNumber, pinNo, pin_no, pin, admissionNumber } = req.body || {};
+    const rawPin = String(pinNumber || pinNo || pin_no || pin || admissionNumber || '').trim();
 
     if (!rawPin) {
       return res.status(400).json({
@@ -8816,63 +8815,6 @@ exports.forgotPasswordLookup = async (req, res) => {
         studentName: matchedStudent.student_name || 'Student',
         pinNumber: matchedStudent.pin_no || matchedStudent.admission_number || rawPin,
         admissionNumber: matchedStudent.admission_number,
-=======
-const extractForgotPasswordPin = (body = {}) =>
-  String(body.pinNumber || body.pin_no || body.pin || '').trim();
-
-const maskMobileNumber = (cleanMobile) =>
-  `${'x'.repeat(Math.max(0, cleanMobile.length - 4))}${cleanMobile.slice(-4)}`;
-
-const findStudentForForgotPassword = async (rawPin) => {
-  if (!rawPin) {
-    return { status: 400, message: 'PIN number is required' };
-  }
-
-  const [students] = await masterPool.query(
-    `SELECT id, admission_number, admission_no, pin_no, student_name, student_mobile
-     FROM students
-     WHERE LOWER(TRIM(pin_no)) = LOWER(?)
-     LIMIT 1`,
-    [rawPin]
-  );
-
-  if (students.length === 0) {
-    return { status: 404, message: 'No student found with this PIN number' };
-  }
-
-  const student = students[0];
-  const cleanMobile = String(student.student_mobile || '').replace(/\D/g, '');
-
-  if (cleanMobile.length < 10) {
-    return {
-      status: 400,
-      message: 'No registered mobile number found for this PIN number. Please contact admin.'
-    };
-  }
-
-  return { student, cleanMobile, maskedMobile: maskMobileNumber(cleanMobile) };
-};
-
-// Forgot Password - Step 1: Lookup student details by PIN number
-exports.lookupForgotPassword = async (req, res) => {
-  try {
-    const rawPin = extractForgotPasswordPin(req.body);
-    const lookup = await findStudentForForgotPassword(rawPin);
-
-    if (!lookup.student) {
-      return res.status(lookup.status).json({
-        success: false,
-        message: lookup.message
-      });
-    }
-
-    const { student, maskedMobile } = lookup;
-    return res.json({
-      success: true,
-      data: {
-        studentName: student.student_name || 'Student',
-        pinNumber: student.pin_no || rawPin,
->>>>>>> f747ac3d77085a12aadd9529c9cc13479b105e52
         maskedMobile
       }
     });
@@ -8880,21 +8822,17 @@ exports.lookupForgotPassword = async (req, res) => {
     console.error('Forgot password lookup error:', error);
     return res.status(500).json({
       success: false,
-<<<<<<< HEAD
       message: 'Server error while looking up student details'
-=======
-      message: 'Server error while looking up PIN number'
->>>>>>> f747ac3d77085a12aadd9529c9cc13479b105e52
     });
   }
 };
+exports.lookupForgotPassword = exports.forgotPasswordLookup;
 
-<<<<<<< HEAD
 // Forgot Password
 exports.forgotPassword = async (req, res) => {
   try {
-    const { pinNumber, pinNo, admissionNumber, mobileNumber } = req.body;
-    const rawPin = String(pinNumber || pinNo || admissionNumber || '').trim();
+    const { pinNumber, pinNo, pin_no, pin, admissionNumber, mobileNumber } = req.body;
+    const rawPin = String(pinNumber || pinNo || pin_no || pin || admissionNumber || '').trim();
 
     let students = [];
 
@@ -8995,60 +8933,21 @@ exports.forgotPassword = async (req, res) => {
     const setCookie = results.some(r => r.success);
 
     if (!setCookie) {
-=======
-// Forgot Password - Step 2: Send new password / OTP via SMS
-exports.forgotPassword = async (req, res) => {
-  try {
-    const rawPin = extractForgotPasswordPin(req.body);
-    const lookup = await findStudentForForgotPassword(rawPin);
-
-    if (!lookup.student) {
-      return res.status(lookup.status).json(includeForgotPasswordLimit(req, {
-        success: false,
-        message: lookup.message
-      }));
-    }
-
-    const { student, maskedMobile } = lookup;
-    const { generateStudentCredentials } = require('../utils/studentCredentials');
-
-    // isPasswordReset = true: generates new 6-digit password and sends via SMS to student_mobile
-    const result = await generateStudentCredentials(
-      student.id,
-      student.admission_number,
-      student.pin_no,
-      student.student_name,
-      student.student_mobile,
-      true,
-      student.admission_no
-    );
-
-    if (!result.success) {
->>>>>>> f747ac3d77085a12aadd9529c9cc13479b105e52
+      const firstError = results.find(r => r.error)?.error;
       return res.status(500).json(includeForgotPasswordLimit(req, {
         success: false,
-        message: result.error || 'Failed to reset password'
+        message: firstError || 'Failed to reset password'
       }));
     }
 
     const primaryMasked = results.find(r => r.masked_mobile)?.masked_mobile;
     res.json(includeForgotPasswordLimit(req, {
       success: true,
-<<<<<<< HEAD
       message: primaryMasked
         ? `New password has been sent via SMS to your registered mobile number (${primaryMasked})`
         : 'New password has been sent via SMS to your registered mobile number',
       maskedMobile: primaryMasked || null,
       data: results
-=======
-      message: `New password has been sent via SMS to your registered mobile number (${maskedMobile})`,
-      data: [{
-        admission_number: student.admission_number,
-        pin_no: student.pin_no,
-        maskedMobile,
-        success: true
-      }]
->>>>>>> f747ac3d77085a12aadd9529c9cc13479b105e52
     }));
 
   } catch (error) {

@@ -394,7 +394,10 @@ exports.getStudentLayoutSettings = async (req, res) => {
       announcements: true,
       clubs: true,
       events: true,
+      polls: true,
       attendance: true,
+      academic: true,
+      'internal-marks': true,
       internship: true,
       timetable: true,
       'semester-registration': true,
@@ -405,7 +408,8 @@ exports.getStudentLayoutSettings = async (req, res) => {
       fees: false,
       scholarship: true,
       library: true,
-      hostel: true
+      hostel: true,
+      crt: true
     };
 
     if (settings && settings.length > 0) {

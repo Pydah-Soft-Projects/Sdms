@@ -34,7 +34,10 @@ const StudentPortalLayoutSettings = ({ readOnly = false }) => {
         announcements: true,
         clubs: true,
         events: true,
+        polls: true,
         attendance: true,
+        academic: true,
+        'internal-marks': true,
         internship: true,
         timetable: true,
         'semester-registration': true,
@@ -45,7 +48,8 @@ const StudentPortalLayoutSettings = ({ readOnly = false }) => {
         fees: false,
         scholarship: true,
         library: true,
-        hostel: true
+        hostel: true,
+        crt: true
     });
 
     useEffect(() => {
@@ -95,18 +99,22 @@ const StudentPortalLayoutSettings = ({ readOnly = false }) => {
         { key: 'announcements', label: 'Announcements', icon: Megaphone, description: 'Official college notices and news' },
         { key: 'clubs', label: 'Clubs', icon: Users, description: 'Student associations and activities' },
         { key: 'events', label: 'Event Calendar', icon: Calendar, description: 'Upcoming college events and schedule' },
-        { key: 'attendance', label: 'Attendance', icon: CheckCircle2, description: 'Daily and hourly attendance records' },
+        { key: 'polls', label: 'Campus Polls', icon: CheckCircle2, description: 'Student voting and live opinion polls' },
+        { key: 'attendance', label: 'Classes & Attendance', icon: CheckCircle2, description: 'Attendance, timetable, and subject materials (merged into Classes on mobile)' },
+        { key: 'academic', label: 'Academics / Materials', icon: BookMarked, description: 'Subject syllabus, notes, and study materials (inside Classes on mobile)' },
+        { key: 'internal-marks', label: 'Results / Exams', icon: Award, description: 'Internal marks, CIE scores, and exam results' },
         { key: 'internship', label: 'Internship', icon: MapPin, description: 'Internship assignments and tracking' },
-        { key: 'timetable', label: 'Time Table', icon: Clock, description: 'Weekly academic class schedule' },
+        { key: 'timetable', label: 'Time Table', icon: Clock, description: 'Weekly academic class schedule (inside Classes on mobile)' },
         { key: 'semester-registration', label: 'Sem Registration', icon: FileText, description: 'Semester enrollment and documentation' },
-        { key: 'services', label: 'Services', icon: Briefcase, description: 'Certificate requests and student services' },
-        { key: 'my-tickets', label: 'Maintenance', icon: Ticket, description: 'Raise and track maintenance tickets' },
+        { key: 'services', label: 'Certificates, Services & Documents', icon: Briefcase, description: 'Certificate requests, student services, and original documents in custody' },
+        { key: 'my-tickets', label: 'Complaints & Tickets', icon: Ticket, description: 'Raise and track maintenance or support tickets' },
         { key: 'hostel', label: 'Hostel', icon: Building2, description: 'Hostel room allocation, mess menu, leave requests, attendance, and fee details' },
         { key: 'library', label: 'Library', icon: BookMarked, description: 'Browse college library catalog, book search, and copy availability' },
         { key: 'feedback', label: 'Feed Back', icon: MessageSquare, description: 'Feedback forms for faculty and courses' },
         { key: 'transport', label: 'Transport', icon: Bus, description: 'College bus routes and tracking' },
         { key: 'fees', label: 'Fee Management', icon: Wallet, description: 'Fee payments and receipts' },
         { key: 'scholarship', label: 'Scholarship', icon: Award, description: 'Scholarship status and release history' },
+        { key: 'crt', label: 'CRT Portal', icon: Briefcase, description: 'Campus Recruitment Training portal access' },
     ];
 
     if (loading) {

@@ -19,7 +19,7 @@ const normalizeDay = (day) => {
 /**
  * Timetable data fetcher - Strictly from Academic Portal DB (academic_portal)
  */
-async function fetchTimetableData({ branch_id, branch, year, semester, section, faculty_id, faculty_name, student_id }) {
+async function fetchTimetableData({ college_id, course_id, branch_id, branch, year, semester, section, batch, faculty_id, faculty_name, student_id }) {
     try {
         if (!process.env.ACADEMIC_DB_HOST) {
             console.log('[Academic Portal Timetable] ℹ️ Academic Portal DB is not configured in .env (ACADEMIC_DB_HOST missing) -> Returning Timetable not configured');
@@ -102,70 +102,65 @@ async function fetchTimetableData({ branch_id, branch, year, semester, section, 
             };
         }
 
-        // 2. Student & Branch Timetable Lookup in Academic Portal DB
-        if (year && semester) {
+        // 2. Student & Branch Timetable Lookup in Academic Portal DB (strict scope, no fallbacks)
+        if (branch_id && year && semester) {
+            const [candidatePlans] = await academicPool.query(
+                `SELECT id, timing_template_id, college_id, course_id, branch_id, batch, year_of_study, semester_number, section_name, status, version_no, academic_year_label
+                 FROM ap_timetable_plans
+                 WHERE branch_id = ? AND year_of_study = ? AND semester_number = ?
+                 ORDER BY (status = 'published') DESC, version_no DESC, id DESC`,
+                [branch_id, year, semester]
+            );
+
+            const normSec = (val) =>
+                String(val || '')
+                    .trim()
+                    .toUpperCase()
+                    .replace(/^(SECTION|SEC)\s+/i, '');
+
+            const extractBatchYear = (val) => {
+                const m = String(val || '').match(/\d{4}/);
+                return m ? m[0] : null;
+            };
+
+            const isBatchMatch = (planBatch, studentBatch) => {
+                const pb = String(planBatch || '').trim();
+                const sb = String(studentBatch || '').trim();
+                if (!pb || pb.toUpperCase() === 'ALL' || !sb || sb.toUpperCase() === 'ALL') return true;
+                if (pb === sb || sb.includes(pb) || pb.includes(sb)) return true;
+                const pbYear = extractBatchYear(pb);
+                const sbYear = extractBatchYear(sb);
+                return Boolean(pbYear && sbYear && pbYear === sbYear);
+            };
+
+            const studentSec = normSec(section);
+            const scopedPlans = (candidatePlans || []).filter((p) => {
+                const status = String(p.status || '').trim().toLowerCase();
+                if (status && status !== 'published' && status !== 'active') return false;
+                if (college_id && p.college_id && Number(p.college_id) !== Number(college_id)) return false;
+                if (course_id && p.course_id && Number(p.course_id) !== Number(course_id)) return false;
+                if (!isBatchMatch(p.batch, batch)) return false;
+                return true;
+            });
+
             let plans = [];
-
-            // A. Match branch and section
-            if (branch_id && section) {
-                [plans] = await academicPool.query(
-                    `SELECT id, timing_template_id, batch, year_of_study, semester_number, section_name, status, version_no, academic_year_label
-                     FROM ap_timetable_plans
-                     WHERE branch_id = ? AND year_of_study = ? AND semester_number = ? AND section_name = ?
-                     ORDER BY (status = 'published') DESC, version_no DESC, id DESC
-                     LIMIT 1`,
-                    [branch_id, year, semester, section]
-                );
-            }
-
-            // B. Match branch, year, semester
-            if (!plans || plans.length === 0) {
-                if (branch_id) {
-                    [plans] = await academicPool.query(
-                        `SELECT id, timing_template_id, batch, year_of_study, semester_number, section_name, status, version_no, academic_year_label
-                         FROM ap_timetable_plans
-                         WHERE branch_id = ? AND year_of_study = ? AND semester_number = ?
-                         ORDER BY (status = 'published') DESC, version_no DESC, id DESC
-                         LIMIT 1`,
-                        [branch_id, year, semester]
-                    );
+            if (studentSec && studentSec !== 'ALL') {
+                const exactSecPlan = scopedPlans.find((p) => normSec(p.section_name) === studentSec);
+                if (exactSecPlan) {
+                    plans = [exactSecPlan];
+                } else {
+                    const unsectionedPlan = scopedPlans.find((p) => {
+                        const ps = normSec(p.section_name);
+                        return !ps || ps === 'ALL';
+                    });
+                    if (unsectionedPlan) plans = [unsectionedPlan];
                 }
-            }
-
-            // C. Fallback: Match year and semester across college
-            if (!plans || plans.length === 0) {
-                [plans] = await academicPool.query(
-                    `SELECT id, timing_template_id, batch, year_of_study, semester_number, section_name, status, version_no, academic_year_label
-                     FROM ap_timetable_plans
-                     WHERE year_of_study = ? AND semester_number = ?
-                     ORDER BY (status = 'published') DESC, version_no DESC, id DESC
-                     LIMIT 1`,
-                    [year, semester]
-                );
-            }
-
-            // D. Fallback: Match branch (any published plan for branch)
-            if (!plans || plans.length === 0) {
-                if (branch_id) {
-                    [plans] = await academicPool.query(
-                        `SELECT id, timing_template_id, batch, year_of_study, semester_number, section_name, status, version_no, academic_year_label
-                         FROM ap_timetable_plans
-                         WHERE branch_id = ?
-                         ORDER BY (status = 'published') DESC, version_no DESC, id DESC
-                         LIMIT 1`,
-                        [branch_id]
-                    );
-                }
-            }
-
-            // E. Fallback: Latest active plan in Academic Portal
-            if (!plans || plans.length === 0) {
-                [plans] = await academicPool.query(
-                    `SELECT id, timing_template_id, batch, year_of_study, semester_number, section_name, status, version_no, academic_year_label
-                     FROM ap_timetable_plans
-                     ORDER BY (status = 'published') DESC, version_no DESC, id DESC
-                     LIMIT 1`
-                );
+            } else {
+                const unsectionedPlan = scopedPlans.find((p) => {
+                    const ps = normSec(p.section_name);
+                    return !ps || ps === 'ALL';
+                });
+                if (unsectionedPlan) plans = [unsectionedPlan];
             }
 
             if (plans && plans.length > 0) {
@@ -232,31 +227,6 @@ async function fetchTimetableData({ branch_id, branch, year, semester, section, 
                     slots: planSlots,
                     source: 'academic_portal'
                 };
-            }
-
-            // Fallback: Check SDMS Master DB (student_database) if Academic Portal has no plan for this branch/year/sem
-            try {
-                const [sdmsRows] = await masterPool.query(
-                    `SELECT te.*, s.name as subject_name, s.code as subject_code,
-                            ps.name as slot_label, ps.start_time, ps.end_time, ps.sort_order as slot_order
-                     FROM timetable_entries te
-                     LEFT JOIN subjects s ON s.id = te.subject_id
-                     LEFT JOIN period_slots ps ON ps.id = te.period_slot_id
-                     WHERE (te.branch_id = ? OR ? IS NULL) AND te.year_of_study = ? AND te.semester_number = ?
-                     ORDER BY FIELD(te.day_of_week, 'MON', 'TUE', 'WED', 'THUR', 'THU', 'FRI', 'SAT', 'SUN', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'), ps.sort_order`,
-                    [branch_id || null, branch_id || null, year, semester]
-                );
-                if (sdmsRows && sdmsRows.length > 0) {
-                    return {
-                        success: true,
-                        data: sdmsRows,
-                        plan: null,
-                        slots: [],
-                        source: 'sdms_master'
-                    };
-                }
-            } catch (sdmsErr) {
-                console.warn('SDMS master fallback timetable error:', sdmsErr.message);
             }
 
             return {
@@ -335,10 +305,13 @@ exports.getMyTimetable = async (req, res) => {
         }
 
         const role = String(user.role || '').toLowerCase();
+        let collegeId = req.query.college_id || user.college_id || user.collegeId;
+        let courseId = req.query.course_id || user.course_id || user.courseId;
         let branchId = req.query.branch_id || user.branchId || user.branch_id;
         let year = req.query.year || user.current_year || user.year || user.year_of_study;
         let semester = req.query.semester || user.current_semester || user.semester || user.semester_number;
         let section = req.query.section || user.section;
+        let batch = req.query.batch || user.batch;
         let branch = req.query.branch || user.branch;
         let studentRecord = null;
         let facultyId = null;
@@ -348,7 +321,7 @@ exports.getMyTimetable = async (req, res) => {
             const lookupVal = user.id || user.pinNo || user.pin_no || user.admissionNumber || user.admission_number || user.username;
             if (lookupVal) {
                 const [students] = await masterPool.query(
-                    `SELECT s.id, s.student_name, s.pin_no, s.admission_number, s.branch_id, s.current_year, s.current_semester, s.section, s.batch,
+                    `SELECT s.id, s.student_name, s.pin_no, s.admission_number, s.college_id, s.course_id, s.branch_id, s.current_year, s.current_semester, s.section, s.batch,
                             s.branch, cb.name as branch_name, c.name as course_name
                      FROM students s
                      LEFT JOIN course_branches cb ON cb.id = s.branch_id
@@ -359,11 +332,14 @@ exports.getMyTimetable = async (req, res) => {
 
                 if (students && students.length > 0) {
                     studentRecord = students[0];
-                    branchId = branchId || studentRecord.branch_id;
-                    branch = branch || studentRecord.branch || studentRecord.branch_name;
-                    year = year || studentRecord.current_year;
-                    semester = semester || studentRecord.current_semester || 1;
-                    section = section || studentRecord.section;
+                    collegeId = studentRecord.college_id || collegeId;
+                    courseId = studentRecord.course_id || courseId;
+                    branchId = studentRecord.branch_id || branchId;
+                    branch = studentRecord.branch || studentRecord.branch_name || branch;
+                    year = req.query.year || studentRecord.current_year || year;
+                    semester = req.query.semester || studentRecord.current_semester || semester;
+                    section = studentRecord.section || section;
+                    batch = studentRecord.batch || batch;
                 }
             }
         }
@@ -373,11 +349,14 @@ exports.getMyTimetable = async (req, res) => {
         }
 
         const result = await fetchTimetableData({
+            college_id: collegeId,
+            course_id: courseId,
             branch_id: branchId,
             branch: branch,
-            year: year || 1,
-            semester: semester || 1,
+            year: year,
+            semester: semester,
             section: section,
+            batch: batch,
             faculty_id: facultyId,
             student_id: studentRecord ? studentRecord.id : user.id
         });

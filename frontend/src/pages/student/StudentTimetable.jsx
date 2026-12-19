@@ -164,16 +164,12 @@ const StudentTimetable = () => {
                 branch_id: branchId,
                 branch: user?.branch,
                 year: selectedYear,
-                semester: selectedSem
+                semester: selectedSem,
+                section: user?.section,
+                batch: user?.batch,
             };
 
-            const timetableRes = await api.get(timetableEndpoint, { params: queryParams })
-                .catch(async () => {
-                    return await api.get('/timetable/my-timetable', { params: queryParams });
-                })
-                .catch(async () => {
-                    return await api.get('/timetable', { params: queryParams });
-                });
+            const timetableRes = await api.get(timetableEndpoint, { params: queryParams });
 
             if (timetableRes?.data?.success) {
                 setTimetableData(timetableRes.data.data || []);

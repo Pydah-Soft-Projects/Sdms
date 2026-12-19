@@ -33,6 +33,10 @@ router.post(
   studentController.changePassword
 );
 
+// Student Classmate Birthdays & Wishes (Mobile Dashboard)
+router.get('/class-birthdays', authMiddleware, studentController.getClassBirthdays);
+router.post('/birthday-wish', authMiddleware, studentController.sendBirthdayWish);
+
 // All routes are protected and scoped by user's assigned colleges/courses/branches
 // View-only access
 router.get(

@@ -11871,3 +11871,241 @@ exports.syncAdmissionsData = async (req, res) => {
     });
   }
 };
+
+// ==========================================
+// Classmate Birthdays & Wishes (Mobile App)
+// ==========================================
+let birthdayWishTableReady = false;
+async function ensureBirthdayWishTable() {
+  if (birthdayWishTableReady) return;
+  await masterPool.query(`
+    CREATE TABLE IF NOT EXISTS student_birthday_wishes (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      sender_id INT NOT NULL,
+      sender_name VARCHAR(255) NOT NULL,
+      recipient_id INT NOT NULL,
+      wish_date DATE NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uniq_wish_per_day (sender_id, recipient_id, wish_date),
+      INDEX idx_recipient_date (recipient_id, wish_date)
+    )
+  `);
+  birthdayWishTableReady = true;
+}
+
+function parseMonthDayFromDob(rawDob, studentDataRaw) {
+  const candidates = [];
+  if (rawDob !== undefined && rawDob !== null && rawDob !== '') {
+    candidates.push(rawDob);
+  }
+  if (studentDataRaw) {
+    let parsed = studentDataRaw;
+    if (typeof parsed === 'string') {
+      try {
+        parsed = JSON.parse(parsed);
+      } catch {
+        parsed = null;
+      }
+    }
+    if (parsed && typeof parsed === 'object') {
+      for (const k of [
+        'dob',
+        'DOB',
+        'date_of_birth',
+        'Date of Birth',
+        'DOB (Date-Month-Year) Ex: 09-Sep-2003)',
+        'DOB (Date of Birth - DD-MM-YYYY)',
+      ]) {
+        if (parsed[k]) candidates.push(parsed[k]);
+      }
+    }
+  }
+
+  const monthMap = {
+    jan: 1, january: 1,
+    feb: 2, february: 2,
+    mar: 3, march: 3,
+    apr: 4, april: 4,
+    may: 5,
+    jun: 6, june: 6,
+    jul: 7, july: 7,
+    aug: 8, august: 8,
+    sep: 9, sept: 9, september: 9,
+    oct: 10, october: 10,
+    nov: 11, november: 11,
+    dec: 12, december: 12,
+  };
+
+  for (const val of candidates) {
+    if (val instanceof Date && !Number.isNaN(val.getTime())) {
+      return { month: val.getMonth() + 1, day: val.getDate() };
+    }
+    const str = String(val).trim();
+    if (!str) continue;
+
+    // YYYY-MM-DD or YYYY/MM/DD (with optional time)
+    let m = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (m) {
+      return { month: Number(m[2]), day: Number(m[3]) };
+    }
+
+    // DD-MMM-YYYY or DD MMM YYYY (e.g., 09-Sep-2003)
+    m = str.match(/^(\d{1,2})[-/\s]([A-Za-z]+)[-/\s](\d{2,4})$/);
+    if (m) {
+      const mon = monthMap[m[2].toLowerCase()];
+      if (mon) return { month: mon, day: Number(m[1]) };
+    }
+
+    // DD-MM-YYYY or DD/MM/YYYY
+    m = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+    if (m) {
+      const first = Number(m[1]);
+      const second = Number(m[2]);
+      if (second >= 1 && second <= 12) {
+        return { month: second, day: first };
+      }
+    }
+  }
+  return null;
+}
+
+exports.getClassBirthdays = async (req, res) => {
+  try {
+    await ensureBirthdayWishTable();
+    const userId = req.user?.id;
+    const admNo = req.user?.admission_number || req.user?.pin_no || '';
+
+    const [meRows] = await masterPool.query(
+      `SELECT id, student_name, college, course, branch, current_year, current_semester, section, dob, student_data
+       FROM students
+       WHERE id = ? OR (admission_number = ? AND ? != '')
+       LIMIT 1`,
+      [userId || 0, admNo, admNo]
+    );
+
+    if (!meRows || meRows.length === 0) {
+      return res.json({ success: true, birthdays: [], receivedWishes: [], isMyBirthday: false });
+    }
+
+    const me = meRows[0];
+    const todayStr = getISTDateString(); // YYYY-MM-DD
+    const [, mStr, dStr] = todayStr.split('-');
+    const todayMonth = Number(mStr);
+    const todayDay = Number(dStr);
+
+    const conditions = ['id != ?', "(student_status IS NULL OR LOWER(student_status) IN ('active', 'regular', 'promoted', ''))"];
+    const params = [me.id];
+
+    if (me.college) {
+      conditions.push('college = ?');
+      params.push(me.college);
+    }
+    if (me.course) {
+      conditions.push('course = ?');
+      params.push(me.course);
+    }
+    if (me.branch) {
+      conditions.push('branch = ?');
+      params.push(me.branch);
+    }
+    if (me.current_year !== null && me.current_year !== undefined && me.current_year !== '') {
+      conditions.push('current_year = ?');
+      params.push(me.current_year);
+    }
+    if (me.section) {
+      conditions.push('(section = ? OR section IS NULL OR section = "")');
+      params.push(me.section);
+    }
+
+    const [classmates] = await masterPool.query(
+      `SELECT id, student_name, admission_number, pin_no, dob, student_data
+       FROM students
+       WHERE ${conditions.join(' AND ')}`,
+      params
+    );
+
+    const [sentRows] = await masterPool.query(
+      `SELECT recipient_id FROM student_birthday_wishes WHERE sender_id = ? AND wish_date = ?`,
+      [me.id, todayStr]
+    );
+    const wishedSet = new Set((sentRows || []).map((r) => Number(r.recipient_id)));
+
+    const birthdays = [];
+    for (const mate of classmates || []) {
+      const md = parseMonthDayFromDob(mate.dob, mate.student_data);
+      if (md && md.month === todayMonth && md.day === todayDay) {
+        birthdays.push({
+          id: mate.id,
+          studentName: mate.student_name,
+          pinNo: mate.pin_no || mate.admission_number,
+          alreadyWished: wishedSet.has(Number(mate.id)),
+        });
+      }
+    }
+
+    const myMd = parseMonthDayFromDob(me.dob, me.student_data);
+    const isMyBirthday = Boolean(myMd && myMd.month === todayMonth && myMd.day === todayDay);
+
+    const [receivedRows] = await masterPool.query(
+      `SELECT id, sender_id, sender_name, created_at
+       FROM student_birthday_wishes
+       WHERE recipient_id = ? AND wish_date = ?
+       ORDER BY created_at DESC`,
+      [me.id, todayStr]
+    );
+
+    return res.json({
+      success: true,
+      today: todayStr,
+      isMyBirthday,
+      birthdays,
+      receivedWishes: (receivedRows || []).map((r) => ({
+        id: r.id,
+        senderId: r.sender_id,
+        senderName: r.sender_name,
+        createdAt: r.created_at,
+      })),
+    });
+  } catch (error) {
+    console.error('Error in getClassBirthdays:', error);
+    return res.status(500).json({ success: false, message: 'Failed to fetch class birthdays' });
+  }
+};
+
+exports.sendBirthdayWish = async (req, res) => {
+  try {
+    await ensureBirthdayWishTable();
+    const userId = req.user?.id;
+    const admNo = req.user?.admission_number || req.user?.pin_no || '';
+    const recipientId = Number(req.body?.recipientId);
+
+    if (!recipientId || Number.isNaN(recipientId)) {
+      return res.status(400).json({ success: false, message: 'Valid recipientId is required' });
+    }
+
+    const [meRows] = await masterPool.query(
+      `SELECT id, student_name FROM students WHERE id = ? OR (admission_number = ? AND ? != '') LIMIT 1`,
+      [userId || 0, admNo, admNo]
+    );
+    if (!meRows || meRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Student profile not found' });
+    }
+
+    const me = meRows[0];
+    if (Number(me.id) === recipientId) {
+      return res.status(400).json({ success: false, message: 'Cannot wish yourself' });
+    }
+
+    const todayStr = getISTDateString();
+    await masterPool.query(
+      `INSERT IGNORE INTO student_birthday_wishes (sender_id, sender_name, recipient_id, wish_date)
+       VALUES (?, ?, ?, ?)`,
+      [me.id, me.student_name || req.user?.student_name || 'A classmate', recipientId, todayStr]
+    );
+
+    return res.json({ success: true, message: 'Birthday wish sent!' });
+  } catch (error) {
+    console.error('Error in sendBirthdayWish:', error);
+    return res.status(500).json({ success: false, message: 'Failed to send birthday wish' });
+  }
+};

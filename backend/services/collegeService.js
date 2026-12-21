@@ -71,9 +71,9 @@ const serializeCollegeRow = (row) => {
     contact: row.contact || meta?.contact || null,
     isActive: row.is_active === 1 || row.is_active === true,
     metadata: row.metadata ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) : null,
-    header_image_url: row.header_image ? `/api/colleges/${row.id}/header-image` : null,
-    footer_image_url: row.footer_image ? `/api/colleges/${row.id}/footer-image` : null,
-    principal_signature_url: row.principal_signature ? `/api/colleges/${row.id}/principal-signature` : null,
+    header_image_url: row.header_image ? `/api/colleges/${row.id}/header-image${row.updated_at ? `?v=${new Date(row.updated_at).getTime()}` : ''}` : null,
+    footer_image_url: row.footer_image ? `/api/colleges/${row.id}/footer-image${row.updated_at ? `?v=${new Date(row.updated_at).getTime()}` : ''}` : null,
+    principal_signature_url: row.principal_signature ? `/api/colleges/${row.id}/principal-signature${row.updated_at ? `?v=${new Date(row.updated_at).getTime()}` : ''}` : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -106,7 +106,7 @@ const fetchColleges = async (options = {}) => {
                 (ccl.header_image IS NOT NULL) AS has_header_image,
                 (ccl.footer_image IS NOT NULL) AS has_footer_image,
                 (ccl.principal_signature IS NOT NULL) AS has_signature,
-                ccl.metadata
+                ccl.metadata, ccl.updated_at
          FROM college_course_letterheads ccl
          LEFT JOIN courses c ON c.id = ccl.course_id
          ORDER BY c.name ASC`
@@ -118,6 +118,7 @@ const fetchColleges = async (options = {}) => {
             meta = typeof cl.metadata === 'string' ? JSON.parse(cl.metadata) : cl.metadata;
           } catch (_) {}
         }
+        const clVq = cl.updated_at ? `?v=${new Date(cl.updated_at).getTime()}` : '';
         const entry = {
           course_id: cl.course_id,
           course_name: cl.course_name || null,
@@ -125,9 +126,10 @@ const fetchColleges = async (options = {}) => {
           has_footer_image: Boolean(cl.has_footer_image),
           has_signature: Boolean(cl.has_signature),
           has_header_content: Boolean(meta?.header_content && String(meta.header_content).trim()),
-          header_image_url: cl.has_header_image ? `/api/colleges/${cl.college_id}/courses/${cl.course_id}/header-image` : null,
-          footer_image_url: cl.has_footer_image ? `/api/colleges/${cl.college_id}/courses/${cl.course_id}/footer-image` : null,
-          principal_signature_url: cl.has_signature ? `/api/colleges/${cl.college_id}/courses/${cl.course_id}/principal-signature` : null,
+          header_image_url: cl.has_header_image ? `/api/colleges/${cl.college_id}/courses/${cl.course_id}/header-image${clVq}` : null,
+          footer_image_url: cl.has_footer_image ? `/api/colleges/${cl.college_id}/courses/${cl.course_id}/footer-image${clVq}` : null,
+          principal_signature_url: cl.has_signature ? `/api/colleges/${cl.college_id}/courses/${cl.course_id}/principal-signature${clVq}` : null,
+          updated_at: cl.updated_at,
           metadata: meta
         };
         if (!courseLetterheadsByCollege.has(cl.college_id)) {
@@ -698,6 +700,7 @@ const serializeCourseLetterheadRow = (row) => {
   const hasHeaderImg = Boolean(row.has_header_image ?? row.header_image);
   const hasFooterImg = Boolean(row.has_footer_image ?? row.footer_image);
   const hasSigImg = Boolean(row.has_signature ?? row.principal_signature);
+  const vq = row.updated_at ? `?v=${new Date(row.updated_at).getTime()}` : '';
   return {
     id: row.id,
     college_id: row.college_id,
@@ -708,9 +711,9 @@ const serializeCourseLetterheadRow = (row) => {
     has_footer_image: hasFooterImg,
     has_signature: hasSigImg,
     has_header_content: Boolean(meta?.header_content && String(meta.header_content).trim()),
-    header_image_url: hasHeaderImg ? `/api/colleges/${row.college_id}/courses/${row.course_id}/header-image` : null,
-    footer_image_url: hasFooterImg ? `/api/colleges/${row.college_id}/courses/${row.course_id}/footer-image` : null,
-    principal_signature_url: hasSigImg ? `/api/colleges/${row.college_id}/courses/${row.course_id}/principal-signature` : null,
+    header_image_url: hasHeaderImg ? `/api/colleges/${row.college_id}/courses/${row.course_id}/header-image${vq}` : null,
+    footer_image_url: hasFooterImg ? `/api/colleges/${row.college_id}/courses/${row.course_id}/footer-image${vq}` : null,
+    principal_signature_url: hasSigImg ? `/api/colleges/${row.college_id}/courses/${row.course_id}/principal-signature${vq}` : null,
     updated_at: row.updated_at
   };
 };
@@ -777,12 +780,12 @@ const updateCourseLetterheadAsset = async (collegeId, courseId, fieldPrefix, buf
     await masterPool.execute(
       `INSERT INTO college_course_letterheads (college_id, course_id, ${fieldPrefix}, ${typeCol})
        VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE ${fieldPrefix} = VALUES(${fieldPrefix}), ${typeCol} = VALUES(${typeCol})`,
+       ON DUPLICATE KEY UPDATE ${fieldPrefix} = VALUES(${fieldPrefix}), ${typeCol} = VALUES(${typeCol}), updated_at = CURRENT_TIMESTAMP`,
       [collegeId, courseId, buffer, mimeType]
     );
   } else {
     await masterPool.execute(
-      `UPDATE college_course_letterheads SET ${fieldPrefix} = NULL, ${typeCol} = NULL WHERE college_id = ? AND course_id = ?`,
+      `UPDATE college_course_letterheads SET ${fieldPrefix} = NULL, ${typeCol} = NULL, updated_at = CURRENT_TIMESTAMP WHERE college_id = ? AND course_id = ?`,
       [collegeId, courseId]
     );
   }

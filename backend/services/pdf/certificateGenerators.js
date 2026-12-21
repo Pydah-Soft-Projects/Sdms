@@ -168,7 +168,7 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
   const includeHeader = options?.includeHeader !== false;
 
   if (includeHeader) {
-    if (collegeDetails?.has_course_header_image && collegeDetails?.header_image) {
+    if (collegeDetails?.header_image) {
       try {
         doc.image(collegeDetails.header_image, 40, 18, {
           fit: [contentWidth, 82],
@@ -468,7 +468,7 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
   doc.text("Seal :", 60, footerY);
   doc.text("PRINCIPAL", pageWidth - 160, footerY);
 
-  if (includeHeader && collegeDetails?.has_course_footer_image && collegeDetails?.footer_image) {
+  if (includeHeader && collegeDetails?.footer_image) {
     try {
       doc.image(collegeDetails.footer_image, 0, doc.page.height - 45, {
         width: pageWidth,

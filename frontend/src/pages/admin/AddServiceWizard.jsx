@@ -2421,6 +2421,25 @@ const AddServiceWizard = () => {
   }, [editServiceId]);
 
   useEffect(() => {
+    const refreshColleges = () => {
+      fetchColleges();
+    };
+    const handleStorage = (e) => {
+      if (e.key === "college_letterhead_updated") {
+        refreshColleges();
+      }
+    };
+    window.addEventListener("college-letterhead-updated", refreshColleges);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", refreshColleges);
+    return () => {
+      window.removeEventListener("college-letterhead-updated", refreshColleges);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", refreshColleges);
+    };
+  }, []);
+
+  useEffect(() => {
     if (currentStep === 3) {
       generatePreview();
     }
@@ -2885,7 +2904,24 @@ const AddServiceWizard = () => {
         : `${baseURL}${url.startsWith("/") ? "" : "/"}${url}`;
     };
 
-    const footerImageUrl = null;
+    const footerImageUrl = selectedCollege?.footer_image_url
+      ? getImageUrl(selectedCollege.footer_image_url)
+      : null;
+
+    const renderFooterBanner = () =>
+      footerImageUrl ? (
+        <div className="w-full flex justify-center pt-3 mt-auto">
+          <img
+            src={footerImageUrl}
+            alt={selectedCollege?.name ? `${selectedCollege.name} Footer` : "College Footer"}
+            className="w-full object-contain"
+            style={{ maxHeight: "90px" }}
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+          />
+        </div>
+      ) : null;
 
     // Format variables for react-mentions (including principal_signature)
     const activeVariables =
@@ -5558,6 +5594,7 @@ const AddServiceWizard = () => {
                       }}
                     />
                   </div>
+                  {renderFooterBanner()}
                 </div>
               </div>
             </div>
@@ -5697,6 +5734,7 @@ const AddServiceWizard = () => {
                       />
                     </MentionsInput>
                   </div>
+                  {renderFooterBanner()}
                 </div>
               </div>
 
@@ -5758,6 +5796,7 @@ const AddServiceWizard = () => {
                       </div>
                     )}
                   </div>
+                  {renderFooterBanner()}
                 </div>
               </div>
             </div>
@@ -5811,6 +5850,7 @@ const AddServiceWizard = () => {
                     templateData.middle_alignment || "left",
                   )}
                 </div>
+                {renderFooterBanner()}
               </div>
             </div>
           )}

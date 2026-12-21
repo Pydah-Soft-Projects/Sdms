@@ -253,6 +253,26 @@ const CertificateDesigner = ({
     }
   };
 
+  useEffect(() => {
+    if (!loadedCollegeId) return;
+    const refreshCollegeAssets = () => {
+      handleCollegeSelect(loadedCollegeId);
+    };
+    const handleStorage = (e) => {
+      if (e.key === "college_letterhead_updated") {
+        refreshCollegeAssets();
+      }
+    };
+    window.addEventListener("college-letterhead-updated", refreshCollegeAssets);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", refreshCollegeAssets);
+    return () => {
+      window.removeEventListener("college-letterhead-updated", refreshCollegeAssets);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", refreshCollegeAssets);
+    };
+  }, [loadedCollegeId]);
+
   // Format variables for react-mentions
   const mentionData = [
     ...variables.map((v) => ({ id: v.name, display: `@${v.name}` })),
@@ -507,9 +527,9 @@ const CertificateDesigner = ({
               <h3
                 className={`font-bold text-main mb-3 uppercase tracking-wider ${isWizard ? "text-xs" : "text-sm"}`}
               >
-                College Header Letterhead
+                College Header & Footer
               </h3>
-              <div className="w-full">
+              <div className="w-full space-y-2">
                 {headerPreview ? (
                   <div className="relative group">
                     <img
@@ -526,6 +546,18 @@ const CertificateDesigner = ({
                     <ImageIcon className="text-muted-text" size={16} />
                   </div>
                 )}
+                {footerPreview ? (
+                  <div className="relative group">
+                    <img
+                      src={footerPreview}
+                      alt="Footer"
+                      className="w-full h-12 object-contain rounded border"
+                    />
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition rounded flex items-center justify-center text-[10px] text-white font-medium">
+                      Footer
+                    </div>
+                  </div>
+                ) : null}
               </div>
               <p
                 className={`text-muted-text italic text-center ${isWizard ? "text-[9px] mt-1.5" : "text-[10px] mt-2"}`}

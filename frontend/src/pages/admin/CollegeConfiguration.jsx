@@ -156,6 +156,10 @@ const CollegeConfiguration = () => {
       return;
     }
 
+    const cacheBust = `t=${Date.now()}`;
+    const withCacheBust = (pathUrl) =>
+      pathUrl ? `${baseURL}${pathUrl}${pathUrl.includes('?') ? '&' : '?'}${cacheBust}` : null;
+
     if (course) {
       const courseCfg = (letterheadsList || []).find(
         (item) => String(item.course_id) === String(course.id)
@@ -177,17 +181,15 @@ const CollegeConfiguration = () => {
         setActivePreset('standard');
       }
 
-      setHeaderImagePreview(courseCfg?.header_image_url ? `${baseURL}${courseCfg.header_image_url}` : null);
+      setHeaderImagePreview(withCacheBust(courseCfg?.header_image_url));
       setHeaderImageFile(null);
       setRemoveHeaderImage(false);
 
-      setFooterImagePreview(courseCfg?.footer_image_url ? `${baseURL}${courseCfg.footer_image_url}` : null);
+      setFooterImagePreview(withCacheBust(courseCfg?.footer_image_url));
       setFooterImageFile(null);
       setRemoveFooterImage(false);
 
-      setSignaturePreview(
-        courseCfg?.principal_signature_url ? `${baseURL}${courseCfg.principal_signature_url}` : null
-      );
+      setSignaturePreview(withCacheBust(courseCfg?.principal_signature_url));
       setSignatureImage(null);
       setRemoveSignature(false);
       return;
@@ -210,17 +212,15 @@ const CollegeConfiguration = () => {
       setActivePreset('standard');
     }
 
-    setHeaderImagePreview(college.header_image_url ? `${baseURL}${college.header_image_url}` : null);
+    setHeaderImagePreview(withCacheBust(college.header_image_url));
     setHeaderImageFile(null);
     setRemoveHeaderImage(false);
 
-    setFooterImagePreview(college.footer_image_url ? `${baseURL}${college.footer_image_url}` : null);
+    setFooterImagePreview(withCacheBust(college.footer_image_url));
     setFooterImageFile(null);
     setRemoveFooterImage(false);
 
-    setSignaturePreview(
-      college.principal_signature_url ? `${baseURL}${college.principal_signature_url}` : null
-    );
+    setSignaturePreview(withCacheBust(college.principal_signature_url));
     setSignatureImage(null);
     setRemoveSignature(false);
   };
@@ -268,6 +268,13 @@ const CollegeConfiguration = () => {
     applyFormStateForTarget(selectedCollege, course, courseLetterheads);
   };
 
+  const notifyLetterheadUpdated = () => {
+    try {
+      localStorage.setItem('college_letterhead_updated', String(Date.now()));
+    } catch (_) {}
+    window.dispatchEvent(new CustomEvent('college-letterhead-updated'));
+  };
+
   const handleResetCourseOverride = async () => {
     if (!selectedCollege || !selectedCourse) return;
     try {
@@ -279,6 +286,7 @@ const CollegeConfiguration = () => {
       setCourseLetterheads(nextCL);
       applyFormStateForTarget(selectedCollege, selectedCourse, nextCL);
       await fetchColleges(selectedCollege.id, selectedCourse.id);
+      notifyLetterheadUpdated();
       toast.dismiss(toastId);
       toast.success('Course reverted to college default');
     } catch (error) {
@@ -351,58 +359,79 @@ const CollegeConfiguration = () => {
           },
         };
 
-        await api.put(
-          `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/letterhead`,
-          { metadata: updatedCourseMetadata }
-        );
+        const tasks = [
+          api.put(
+            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/letterhead`,
+            { metadata: updatedCourseMetadata }
+          ),
+        ];
 
         if (headerImageFile) {
           const formData = new FormData();
           formData.append('header', headerImageFile);
-          await api.post(
-            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/upload-header`,
-            formData,
-            { headers: { 'Content-Type': 'multipart/form-data' } }
+          tasks.push(
+            api.post(
+              `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/upload-header`,
+              formData,
+              { headers: { 'Content-Type': 'multipart/form-data' } }
+            )
           );
         } else if (removeHeaderImage) {
-          await api.delete(
-            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/header-image`
+          tasks.push(
+            api.delete(
+              `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/header-image`
+            )
           );
         }
 
         if (footerImageFile) {
           const formData = new FormData();
           formData.append('footer', footerImageFile);
-          await api.post(
-            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/upload-footer`,
-            formData,
-            { headers: { 'Content-Type': 'multipart/form-data' } }
+          tasks.push(
+            api.post(
+              `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/upload-footer`,
+              formData,
+              { headers: { 'Content-Type': 'multipart/form-data' } }
+            )
           );
-          setFooterImageFile(null);
         } else if (removeFooterImage) {
-          await api.delete(
-            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/footer-image`
+          tasks.push(
+            api.delete(
+              `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/footer-image`
+            )
           );
-          setRemoveFooterImage(false);
         }
 
         if (signatureImage) {
           const formData = new FormData();
           formData.append('signature', signatureImage);
-          await api.post(
-            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/upload-principal-signature`,
-            formData,
-            { headers: { 'Content-Type': 'multipart/form-data' } }
+          tasks.push(
+            api.post(
+              `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/upload-principal-signature`,
+              formData,
+              { headers: { 'Content-Type': 'multipart/form-data' } }
+            )
           );
         } else if (removeSignature) {
-          await api.delete(
-            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/principal-signature`
+          tasks.push(
+            api.delete(
+              `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/principal-signature`
+            )
           );
         }
+
+        await Promise.all(tasks);
+        setHeaderImageFile(null);
+        setRemoveHeaderImage(false);
+        setFooterImageFile(null);
+        setRemoveFooterImage(false);
+        setSignatureImage(null);
+        setRemoveSignature(false);
 
         toast.dismiss(toastId);
         toast.success(`Saved ${selectedCourse.name} header & footer configuration!`);
         await fetchColleges(selectedCollege.id, selectedCourse.id);
+        notifyLetterheadUpdated();
         return;
       }
 
@@ -419,51 +448,65 @@ const CollegeConfiguration = () => {
         },
       };
 
-      // 2. Save college metadata
-      await api.put(`/colleges/${selectedCollege.id}`, {
-        metadata: updatedMetadata,
-      });
+      const tasks = [
+        api.put(`/colleges/${selectedCollege.id}`, {
+          metadata: updatedMetadata,
+        }),
+      ];
 
-      // 3. Upload or remove header image if changed
+      // Upload or remove header image if changed
       if (headerImageFile) {
         const formData = new FormData();
         formData.append('header', headerImageFile);
-        await api.post(`/colleges/${selectedCollege.id}/upload-header`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+        tasks.push(
+          api.post(`/colleges/${selectedCollege.id}/upload-header`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          })
+        );
       } else if (removeHeaderImage) {
-        await api.delete(`/colleges/${selectedCollege.id}/header-image`);
+        tasks.push(api.delete(`/colleges/${selectedCollege.id}/header-image`));
       }
 
-      // 3b. Upload or remove footer image if changed
+      // Upload or remove footer image if changed
       if (footerImageFile) {
         const formData = new FormData();
         formData.append('footer', footerImageFile);
-        await api.post(`/colleges/${selectedCollege.id}/upload-footer`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        setFooterImageFile(null);
+        tasks.push(
+          api.post(`/colleges/${selectedCollege.id}/upload-footer`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          })
+        );
       } else if (removeFooterImage) {
-        await api.delete(`/colleges/${selectedCollege.id}/footer-image`);
-        setRemoveFooterImage(false);
+        tasks.push(api.delete(`/colleges/${selectedCollege.id}/footer-image`));
       }
 
-      // 4. Upload or remove signature if changed
+      // Upload or remove signature if changed
       if (signatureImage) {
         const formData = new FormData();
         formData.append('signature', signatureImage);
-        await api.post(`/colleges/${selectedCollege.id}/upload-principal-signature`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+        tasks.push(
+          api.post(`/colleges/${selectedCollege.id}/upload-principal-signature`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          })
+        );
       } else if (removeSignature) {
-        await api.delete(`/colleges/${selectedCollege.id}/principal-signature`);
+        tasks.push(api.delete(`/colleges/${selectedCollege.id}/principal-signature`));
       }
+
+      await Promise.all(tasks);
+      setHeaderImageFile(null);
+      setRemoveHeaderImage(false);
+      setFooterImageFile(null);
+      setRemoveFooterImage(false);
+      setSignatureImage(null);
+      setRemoveSignature(false);
 
       toast.dismiss(toastId);
       toast.success('Dynamic college header saved successfully!');
 
-      // Refresh colleges
+      // Refresh colleges & notify all views immediately
       await fetchColleges(selectedCollege.id, null);
+      notifyLetterheadUpdated();
     } catch (error) {
       console.error(error);
       toast.error('Failed to save configuration');

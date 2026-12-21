@@ -245,14 +245,14 @@ exports.uploadHeaderImage = async (req, res) => {
 
     // Update college with new header image (stored as BLOB)
     await masterPool.execute(
-      'UPDATE colleges SET header_image = ?, header_image_type = ? WHERE id = ?',
+      'UPDATE colleges SET header_image = ?, header_image_type = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
       [imageBuffer, imageType, collegeId]
     );
 
     res.json({
       success: true,
       message: 'Header image uploaded successfully',
-      imageUrl: `/api/colleges/${collegeId}/header-image`
+      imageUrl: `/api/colleges/${collegeId}/header-image?v=${Date.now()}`
     });
   } catch (error) {
     console.error('uploadHeaderImage error:', error);
@@ -279,7 +279,7 @@ exports.deleteHeaderImage = async (req, res) => {
     }
 
     await masterPool.execute(
-      'UPDATE colleges SET header_image = NULL, header_image_type = NULL WHERE id = ?',
+      'UPDATE colleges SET header_image = NULL, header_image_type = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
       [collegeId]
     );
 
@@ -333,14 +333,14 @@ exports.uploadFooterImage = async (req, res) => {
 
     // Update college with new footer image (stored as BLOB)
     await masterPool.execute(
-      'UPDATE colleges SET footer_image = ?, footer_image_type = ? WHERE id = ?',
+      'UPDATE colleges SET footer_image = ?, footer_image_type = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
       [imageBuffer, imageType, collegeId]
     );
 
     res.json({
       success: true,
       message: 'Footer image uploaded successfully',
-      imageUrl: `/api/colleges/${collegeId}/footer-image`
+      imageUrl: `/api/colleges/${collegeId}/footer-image?v=${Date.now()}`
     });
   } catch (error) {
     console.error('uploadFooterImage error:', error);
@@ -367,7 +367,7 @@ exports.deleteFooterImage = async (req, res) => {
     }
 
     await masterPool.execute(
-      'UPDATE colleges SET footer_image = NULL, footer_image_type = NULL WHERE id = ?',
+      'UPDATE colleges SET footer_image = NULL, footer_image_type = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
       [collegeId]
     );
 
@@ -412,7 +412,7 @@ exports.getHeaderImage = async (req, res) => {
     }
 
     res.set('Content-Type', rows[0].header_image_type || 'image/png');
-    res.set('Cache-Control', 'public, max-age=86400'); // Cache for 1 day
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.send(rows[0].header_image);
   } catch (error) {
     console.error('getHeaderImage error:', error);
@@ -451,7 +451,7 @@ exports.getFooterImage = async (req, res) => {
     }
 
     res.set('Content-Type', rows[0].footer_image_type || 'image/png');
-    res.set('Cache-Control', 'public, max-age=86400'); // Cache for 1 day
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.send(rows[0].footer_image);
   } catch (error) {
     console.error('getFooterImage error:', error);
@@ -496,14 +496,14 @@ exports.uploadPrincipalSignature = async (req, res) => {
     const imageType = req.file.mimetype;
 
     await masterPool.execute(
-      'UPDATE colleges SET principal_signature = ?, principal_signature_type = ? WHERE id = ?',
+      'UPDATE colleges SET principal_signature = ?, principal_signature_type = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
       [imageBuffer, imageType, collegeId]
     );
 
     res.json({
       success: true,
       message: 'Principal signature uploaded successfully',
-      imageUrl: `/api/colleges/${collegeId}/principal-signature`
+      imageUrl: `/api/colleges/${collegeId}/principal-signature?v=${Date.now()}`
     });
   } catch (error) {
     console.error('uploadPrincipalSignature error:', error);
@@ -542,7 +542,7 @@ exports.getPrincipalSignature = async (req, res) => {
     }
 
     res.set('Content-Type', rows[0].principal_signature_type || 'image/png');
-    res.set('Cache-Control', 'public, max-age=86400');
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.send(rows[0].principal_signature);
   } catch (error) {
     console.error('getPrincipalSignature error:', error);
@@ -569,7 +569,7 @@ exports.deletePrincipalSignature = async (req, res) => {
     }
 
     await masterPool.execute(
-      'UPDATE colleges SET principal_signature = NULL, principal_signature_type = NULL WHERE id = ?',
+      'UPDATE colleges SET principal_signature = NULL, principal_signature_type = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
       [collegeId]
     );
 
@@ -1102,7 +1102,7 @@ const handleCourseAssetGet = (assetKey, label) => async (req, res) => {
       return res.status(404).json({ success: false, message: `Course ${label} not found` });
     }
     res.set('Content-Type', row[`${assetKey}_type`] || 'image/png');
-    res.set('Cache-Control', 'public, max-age=86400');
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.send(row[assetKey]);
   } catch (error) {
     console.error(`getCourse ${label} error:`, error);

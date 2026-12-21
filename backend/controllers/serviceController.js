@@ -1151,14 +1151,14 @@ exports.downloadCertificate = async (req, res) => {
     // Fetch request with service and student details
     const query = `
             SELECT sr.*, s.name as service_name, s.price as service_price, s.template_type, s.template_config, st.*,
-            c.id as college_id, c.name as college_name, c.metadata as college_metadata, c.address as college_address,
+            COALESCE(c.id, st.college_id) as college_id, c.name as college_name, c.metadata as college_metadata, c.address as college_address,
             c.header_image as college_header_image, c.header_image_type as college_header_image_type,
             c.footer_image as college_footer_image, c.footer_image_type as college_footer_image_type,
             c.principal_signature as college_principal_signature, c.principal_signature_type as college_principal_signature_type
             FROM service_requests sr
             JOIN services s ON sr.service_id = s.id
             JOIN students st ON sr.student_id = st.id
-            LEFT JOIN colleges c ON st.college COLLATE utf8mb4_unicode_ci = c.name
+            LEFT JOIN colleges c ON (st.college_id = c.id OR LOWER(TRIM(st.college)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(c.name)) COLLATE utf8mb4_unicode_ci)
             WHERE sr.id = ?
         `;
 

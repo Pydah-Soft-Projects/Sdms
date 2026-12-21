@@ -168,61 +168,73 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
   const includeHeader = options?.includeHeader !== false;
 
   if (includeHeader) {
-    // LOGO
-    const logoPath = path.join(__dirname, "../../../frontend/public/logo.png");
-    const logoWidth = 90;
-    const logoX = pageWidth - 130; // Right side
+    if (collegeDetails?.has_course_header_image && collegeDetails?.header_image) {
+      try {
+        doc.image(collegeDetails.header_image, 40, 18, {
+          fit: [contentWidth, 82],
+          align: "center",
+        });
+      } catch (_) {}
+      doc
+        .moveTo(40, 105)
+        .lineTo(pageWidth - 40, 105)
+        .strokeColor("#1E40AF")
+        .lineWidth(1.5)
+        .stroke();
+    } else {
+      // LOGO
+      const logoPath = path.join(__dirname, "../../../frontend/public/logo.png");
+      const logoWidth = 90;
+      const logoX = pageWidth - 130; // Right side
 
-    // Moved logo down to 50 to avoid overlap with College Name
-    if (fs.existsSync(logoPath)) {
-      doc.image(logoPath, logoX, 50, { width: logoWidth });
-    }
+      // Moved logo down to 50 to avoid overlap with College Name
+      if (fs.existsSync(logoPath)) {
+        doc.image(logoPath, logoX, 50, { width: logoWidth });
+      }
 
-    // Address logo overlap by adjusting text wrapping or width if needed, but moving logo is safer.
-
-    // College Name
-    doc.font("Helvetica-Bold").fontSize(22).fillColor("#1E40AF"); // Royal Blue
-    // Center roughly, accounting for logo push if needed, but header is usually centered on page
-    doc.text(
-      (collegeDetails.name || "PYDAH COLLEGE OF ENGINEERING").toUpperCase(),
-      40,
-      30,
-      { align: "center", width: contentWidth },
-    );
-
-    // Subtitle/Address
-    doc.font("Helvetica").fontSize(10).fillColor("#1E40AF"); // Keeping it Blue as per photo
-    doc.text(
-      "(Approved by AICTE & Affiliated to JNT University, Kakinada)",
-      40,
-      58,
-      { align: "center", width: contentWidth },
-    );
-    doc.text("Yanam Road, Patavala, KAKINADA-533 461, E.G.DT.", 40, 72, {
-      align: "center",
-      width: contentWidth,
-    });
-
-    // Phone/Website
-    const contactParts = [];
-    if (collegeDetails.phone) contactParts.push(`Ph: ${collegeDetails.phone}`);
-    if (collegeDetails.website) contactParts.push(`Website : ${collegeDetails.website}`);
-    if (contactParts.length > 0) {
+      // College Name
+      doc.font("Helvetica-Bold").fontSize(22).fillColor("#1E40AF"); // Royal Blue
       doc.text(
-        contactParts.join('   '),
+        (collegeDetails.name || "PYDAH COLLEGE OF ENGINEERING").toUpperCase(),
         40,
-        86,
+        30,
         { align: "center", width: contentWidth },
       );
-    }
 
-    // Line separator
-    doc
-      .moveTo(40, 105)
-      .lineTo(pageWidth - 40, 105)
-      .strokeColor("#1E40AF")
-      .lineWidth(1.5)
-      .stroke();
+      // Subtitle/Address
+      doc.font("Helvetica").fontSize(10).fillColor("#1E40AF"); // Keeping it Blue as per photo
+      doc.text(
+        "(Approved by AICTE & Affiliated to JNT University, Kakinada)",
+        40,
+        58,
+        { align: "center", width: contentWidth },
+      );
+      doc.text("Yanam Road, Patavala, KAKINADA-533 461, E.G.DT.", 40, 72, {
+        align: "center",
+        width: contentWidth,
+      });
+
+      // Phone/Website
+      const contactParts = [];
+      if (collegeDetails.phone) contactParts.push(`Ph: ${collegeDetails.phone}`);
+      if (collegeDetails.website) contactParts.push(`Website : ${collegeDetails.website}`);
+      if (contactParts.length > 0) {
+        doc.text(
+          contactParts.join('   '),
+          40,
+          86,
+          { align: "center", width: contentWidth },
+        );
+      }
+
+      // Line separator
+      doc
+        .moveTo(40, 105)
+        .lineTo(pageWidth - 40, 105)
+        .strokeColor("#1E40AF")
+        .lineWidth(1.5)
+        .stroke();
+    }
   }
 
   // Date
@@ -455,6 +467,15 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
   doc.font("Helvetica-Bold").fontSize(14).fillColor("#1E40AF");
   doc.text("Seal :", 60, footerY);
   doc.text("PRINCIPAL", pageWidth - 160, footerY);
+
+  if (includeHeader && collegeDetails?.has_course_footer_image && collegeDetails?.footer_image) {
+    try {
+      doc.image(collegeDetails.footer_image, 0, doc.page.height - 45, {
+        width: pageWidth,
+        height: 45,
+      });
+    } catch (_) {}
+  }
 
   doc.end();
 

@@ -18,8 +18,19 @@ import {
   Check,
   X,
   RotateCcw,
+  GraduationCap,
+  ChevronDown,
+  AlertCircle,
 } from 'lucide-react';
 import api from '../../config/api';
+
+const hasCollegeHeaderConfigured = (college) =>
+  Boolean(
+    college?.header_image_url ||
+      (college?.metadata?.header_content && String(college.metadata.header_content).trim())
+  );
+
+const hasCollegeFooterConfigured = (college) => Boolean(college?.footer_image_url);
 
 const CollegeConfiguration = () => {
   const navigate = useNavigate();
@@ -27,6 +38,11 @@ const CollegeConfiguration = () => {
   const [loading, setLoading] = useState(true);
   const [colleges, setColleges] = useState([]);
   const [selectedCollege, setSelectedCollege] = useState(null);
+  const [collegeCourses, setCollegeCourses] = useState([]);
+  const [coursesLoading, setCoursesLoading] = useState(false);
+  const [courseLetterheads, setCourseLetterheads] = useState([]);
+  const [selectedCourse, setSelectedCourse] = useState(null);
+  const [viewMode, setViewMode] = useState('list'); // 'list' | 'configure'
 
   // Dynamic Header States
   const [headerContent, setHeaderContent] = useState('');
@@ -55,11 +71,31 @@ const CollegeConfiguration = () => {
     fetchColleges();
   }, []);
 
-  const fetchColleges = async () => {
+  const fetchColleges = async (preserveCollegeId = null, preserveCourseId = null) => {
     try {
       setLoading(true);
       const response = await api.get('/colleges');
-      setColleges(response.data.data || []);
+      const list = response.data.data || [];
+      setColleges(list);
+
+      if (preserveCollegeId) {
+        const refreshedCollege = list.find((c) => String(c.id) === String(preserveCollegeId));
+        if (refreshedCollege) {
+          setSelectedCollege(refreshedCollege);
+          const clList = refreshedCollege.course_letterheads || [];
+          setCourseLetterheads(clList);
+          if (preserveCourseId) {
+            const matchedCourse = collegeCourses.find(
+              (cr) => String(cr.id) === String(preserveCourseId)
+            );
+            if (matchedCourse) {
+              applyFormStateForTarget(refreshedCollege, matchedCourse, clList);
+            }
+          } else {
+            applyFormStateForTarget(refreshedCollege, null, clList);
+          }
+        }
+      }
     } catch (error) {
       console.error(error);
       toast.error('Failed to load colleges');
@@ -103,19 +139,60 @@ const CollegeConfiguration = () => {
     }
   };
 
-  const handleCollegeSelect = (collegeId) => {
-    const college = colleges.find((c) => String(c.id) === String(collegeId));
-    setSelectedCollege(college);
+  const applyFormStateForTarget = (college, course = null, letterheadsList = []) => {
+    const baseURL = (api.defaults.baseURL || 'http://localhost:5000/api').replace('/api', '');
 
     if (!college) {
       setHeaderContent('');
+      setHeaderImagePreview(null);
+      setHeaderImageFile(null);
+      setRemoveHeaderImage(false);
       setFooterImagePreview(null);
       setFooterImageFile(null);
       setRemoveFooterImage(false);
+      setSignaturePreview(null);
+      setSignatureImage(null);
+      setRemoveSignature(false);
       return;
     }
 
-    // Load existing metadata dynamic header if present
+    if (course) {
+      const courseCfg = (letterheadsList || []).find(
+        (item) => String(item.course_id) === String(course.id)
+      );
+      const courseMeta = courseCfg?.metadata || {};
+      const collegeMeta = college.metadata || {};
+      const existingHeader = courseMeta.header_content || collegeMeta.header_content;
+      const existingConfig = courseMeta.header_config || collegeMeta.header_config || {};
+
+      if (existingHeader && existingHeader.trim()) {
+        setHeaderContent(existingHeader);
+        setHeaderHeight(existingConfig.header_height || 85);
+        setFontFamily(existingConfig.font_family || 'Calibri');
+        setActivePreset(existingConfig.preset || 'custom');
+      } else {
+        setHeaderContent(generateDefaultHeader(college, 'standard'));
+        setHeaderHeight(85);
+        setFontFamily('Calibri');
+        setActivePreset('standard');
+      }
+
+      setHeaderImagePreview(courseCfg?.header_image_url ? `${baseURL}${courseCfg.header_image_url}` : null);
+      setHeaderImageFile(null);
+      setRemoveHeaderImage(false);
+
+      setFooterImagePreview(courseCfg?.footer_image_url ? `${baseURL}${courseCfg.footer_image_url}` : null);
+      setFooterImageFile(null);
+      setRemoveFooterImage(false);
+
+      setSignaturePreview(
+        courseCfg?.principal_signature_url ? `${baseURL}${courseCfg.principal_signature_url}` : null
+      );
+      setSignatureImage(null);
+      setRemoveSignature(false);
+      return;
+    }
+
     const meta = college.metadata || {};
     const existingHeader = meta.header_content;
     const existingConfig = meta.header_config || {};
@@ -133,33 +210,83 @@ const CollegeConfiguration = () => {
       setActivePreset('standard');
     }
 
-    // Header Image
-    const baseURL = (api.defaults.baseURL || 'http://localhost:5000/api').replace('/api', '');
-    if (college.header_image_url) {
-      setHeaderImagePreview(`${baseURL}${college.header_image_url}`);
-    } else {
-      setHeaderImagePreview(null);
-    }
+    setHeaderImagePreview(college.header_image_url ? `${baseURL}${college.header_image_url}` : null);
     setHeaderImageFile(null);
     setRemoveHeaderImage(false);
 
-    // Footer Image
-    if (college.footer_image_url) {
-      setFooterImagePreview(`${baseURL}${college.footer_image_url}`);
-    } else {
-      setFooterImagePreview(null);
-    }
+    setFooterImagePreview(college.footer_image_url ? `${baseURL}${college.footer_image_url}` : null);
     setFooterImageFile(null);
     setRemoveFooterImage(false);
 
-    // Signature
-    if (college.principal_signature_url) {
-      setSignaturePreview(`${baseURL}${college.principal_signature_url}`);
-    } else {
-      setSignaturePreview(null);
-    }
+    setSignaturePreview(
+      college.principal_signature_url ? `${baseURL}${college.principal_signature_url}` : null
+    );
     setSignatureImage(null);
     setRemoveSignature(false);
+  };
+
+  const handleCollegeSelect = async (collegeId) => {
+    const college = colleges.find((c) => String(c.id) === String(collegeId));
+    setSelectedCollege(college || null);
+    setSelectedCourse(null);
+    setCollegeCourses([]);
+
+    if (!college) {
+      setCourseLetterheads([]);
+      applyFormStateForTarget(null, null, []);
+      return;
+    }
+
+    const initialCL = college.course_letterheads || [];
+    setCourseLetterheads(initialCL);
+    applyFormStateForTarget(college, null, initialCL);
+
+    try {
+      setCoursesLoading(true);
+      const [coursesRes, letterheadsRes] = await Promise.all([
+        api.get(`/colleges/${college.id}/courses`),
+        api.get(`/colleges/${college.id}/course-letterheads`).catch(() => ({ data: { data: initialCL } })),
+      ]);
+      setCollegeCourses(coursesRes.data?.data || []);
+      setCourseLetterheads(letterheadsRes.data?.data || initialCL);
+    } catch (err) {
+      console.error('Failed to load courses for college:', err);
+    } finally {
+      setCoursesLoading(false);
+    }
+  };
+
+  const handleCourseSelect = (courseId) => {
+    if (!selectedCollege) return;
+    if (!courseId) {
+      setSelectedCourse(null);
+      applyFormStateForTarget(selectedCollege, null, courseLetterheads);
+      return;
+    }
+    const course = collegeCourses.find((cr) => String(cr.id) === String(courseId)) || null;
+    setSelectedCourse(course);
+    applyFormStateForTarget(selectedCollege, course, courseLetterheads);
+  };
+
+  const handleResetCourseOverride = async () => {
+    if (!selectedCollege || !selectedCourse) return;
+    try {
+      setSaving(true);
+      const toastId = toast.loading('Removing course override...');
+      await api.delete(`/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/letterhead`);
+      const letterheadsRes = await api.get(`/colleges/${selectedCollege.id}/course-letterheads`).catch(() => ({ data: { data: [] } }));
+      const nextCL = letterheadsRes.data?.data || [];
+      setCourseLetterheads(nextCL);
+      applyFormStateForTarget(selectedCollege, selectedCourse, nextCL);
+      await fetchColleges(selectedCollege.id, selectedCourse.id);
+      toast.dismiss(toastId);
+      toast.success('Course reverted to college default');
+    } catch (error) {
+      console.error(error);
+      toast.error('Failed to remove course override');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleHeaderImageUpload = (file) => {
@@ -202,7 +329,82 @@ const CollegeConfiguration = () => {
 
     try {
       setSaving(true);
-      const toastId = toast.loading('Saving college header configuration...');
+      const toastId = toast.loading(
+        selectedCourse
+          ? `Saving ${selectedCourse.name} letterhead configuration...`
+          : 'Saving college header configuration...'
+      );
+
+      if (selectedCourse) {
+        const existingCourseCfg = courseLetterheads.find(
+          (item) => String(item.course_id) === String(selectedCourse.id)
+        );
+        const existingCourseMeta = existingCourseCfg?.metadata || {};
+        const updatedCourseMetadata = {
+          ...existingCourseMeta,
+          header_content: headerContent,
+          header_config: {
+            header_height: headerHeight,
+            font_family: fontFamily,
+            preset: activePreset,
+            updated_at: new Date().toISOString(),
+          },
+        };
+
+        await api.put(
+          `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/letterhead`,
+          { metadata: updatedCourseMetadata }
+        );
+
+        if (headerImageFile) {
+          const formData = new FormData();
+          formData.append('header', headerImageFile);
+          await api.post(
+            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/upload-header`,
+            formData,
+            { headers: { 'Content-Type': 'multipart/form-data' } }
+          );
+        } else if (removeHeaderImage) {
+          await api.delete(
+            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/header-image`
+          );
+        }
+
+        if (footerImageFile) {
+          const formData = new FormData();
+          formData.append('footer', footerImageFile);
+          await api.post(
+            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/upload-footer`,
+            formData,
+            { headers: { 'Content-Type': 'multipart/form-data' } }
+          );
+          setFooterImageFile(null);
+        } else if (removeFooterImage) {
+          await api.delete(
+            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/footer-image`
+          );
+          setRemoveFooterImage(false);
+        }
+
+        if (signatureImage) {
+          const formData = new FormData();
+          formData.append('signature', signatureImage);
+          await api.post(
+            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/upload-principal-signature`,
+            formData,
+            { headers: { 'Content-Type': 'multipart/form-data' } }
+          );
+        } else if (removeSignature) {
+          await api.delete(
+            `/colleges/${selectedCollege.id}/courses/${selectedCourse.id}/principal-signature`
+          );
+        }
+
+        toast.dismiss(toastId);
+        toast.success(`Saved ${selectedCourse.name} header & footer configuration!`);
+        await fetchColleges(selectedCollege.id, selectedCourse.id);
+        return;
+      }
 
       // 1. Prepare updated metadata with dynamic header content
       const existingMeta = selectedCollege.metadata || {};
@@ -261,7 +463,7 @@ const CollegeConfiguration = () => {
       toast.success('Dynamic college header saved successfully!');
 
       // Refresh colleges
-      await fetchColleges();
+      await fetchColleges(selectedCollege.id, null);
     } catch (error) {
       console.error(error);
       toast.error('Failed to save configuration');
@@ -346,13 +548,14 @@ const CollegeConfiguration = () => {
   }
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6 animate-fade-in font-sans">
+    <div className="w-full p-6 space-y-6 animate-fade-in font-sans">
       {/* Header Bar */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <button
-            onClick={() => navigate('/services/config')}
+            onClick={() => (viewMode === 'configure' ? setViewMode('list') : navigate('/services/config'))}
             className="p-2 hover:bg-background rounded-lg transition"
+            title={viewMode === 'configure' ? 'Back to Status List' : 'Back to Configuration'}
           >
             <ArrowLeft size={20} />
           </button>
@@ -366,25 +569,208 @@ const CollegeConfiguration = () => {
             </p>
           </div>
         </div>
+
+        {viewMode === 'list' ? (
+          <button
+            type="button"
+            onClick={() => setViewMode('configure')}
+            className="px-5 py-2.5 bg-primary text-white rounded-xl hover:bg-primary-hover flex items-center gap-2 font-bold text-sm shadow-sm transition"
+          >
+            <Sliders size={16} />
+            Configuration
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            className="px-4 py-2 border border-border-strong bg-surface text-main rounded-xl hover:bg-background flex items-center gap-2 font-semibold text-sm transition"
+          >
+            <ArrowLeft size={16} />
+            Status List
+          </button>
+        )}
       </div>
 
-      {/* College Selection */}
-      <div className="bg-surface p-5 rounded-2xl shadow-sm border border-border">
-        <label className="block text-sm font-bold text-main mb-2">
-          Select College <span className="text-danger">*</span>
-        </label>
-        <select
-          className="w-full px-4 py-2.5 border border-border-strong rounded-xl focus:ring-2 focus:ring-primary outline-none text-base bg-surface"
-          value={selectedCollege?.id || ''}
-          onChange={(e) => handleCollegeSelect(e.target.value)}
-        >
-          <option value="">-- Choose a college to design header --</option>
-          {colleges.map((college) => (
-            <option key={college.id} value={college.id}>
-              {college.name}
-            </option>
-          ))}
-        </select>
+      {/* View 1: Colleges Header & Footer Status List (First Page) */}
+      {viewMode === 'list' && (() => {
+        const totalCollegesCount = colleges.length;
+        const headerConfiguredCount = colleges.filter(hasCollegeHeaderConfigured).length;
+        const footerConfiguredCount = colleges.filter(hasCollegeFooterConfigured).length;
+        const headerMissingCount = Math.max(0, totalCollegesCount - headerConfiguredCount);
+        const footerMissingCount = Math.max(0, totalCollegesCount - footerConfiguredCount);
+
+        return (
+          <div className="bg-surface rounded-2xl shadow-sm border border-border overflow-hidden">
+            <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border bg-background/40">
+              <div>
+                <h2 className="text-base font-bold text-main flex items-center gap-2">
+                  <CheckCircle size={18} className="text-primary" />
+                  Colleges Header &amp; Footer Status ({totalCollegesCount} Colleges)
+                </h2>
+                <p className="text-xs text-muted-text mt-0.5">
+                  Overview of configured letterhead headers and footers across all colleges. Click any college or use Configuration above to edit.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[var(--success-light)] text-success border border-[var(--success-light)]">
+                  Header: {headerConfiguredCount}/{totalCollegesCount}
+                </span>
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[var(--warning-light)] text-warning border border-[var(--warning-light)]">
+                  No Header: {headerMissingCount}
+                </span>
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[var(--primary-light)] text-primary border border-[var(--primary-light)]">
+                  Footer: {footerConfiguredCount}/{totalCollegesCount}
+                </span>
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-background text-muted-text border border-border">
+                  No Footer: {footerMissingCount}
+                </span>
+              </div>
+            </div>
+
+            <div className="divide-y divide-border">
+              {colleges.map((college) => {
+                const hasHeaderImg = Boolean(college.header_image_url);
+                const hasHeaderTxt = Boolean(
+                  college.metadata?.header_content && String(college.metadata.header_content).trim()
+                );
+                const hasFooter = hasCollegeFooterConfigured(college);
+                const overrides = college.course_letterheads || [];
+
+                return (
+                  <button
+                    key={college.id}
+                    type="button"
+                    onClick={() => {
+                      handleCollegeSelect(college.id);
+                      setViewMode('configure');
+                    }}
+                    className="w-full px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left hover:bg-background/70 transition"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-main truncate">
+                        {college.name}
+                      </div>
+                      {overrides.length > 0 && (
+                        <div className="text-xs text-primary font-medium mt-0.5 truncate">
+                          Course overrides: {overrides.map((o) => o.course_name || `Course #${o.course_id}`).join(', ')}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {hasHeaderImg ? (
+                        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[var(--success-light)] text-success">
+                          Header Photo
+                        </span>
+                      ) : hasHeaderTxt ? (
+                        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[var(--primary-light)] text-primary">
+                          Dynamic Header
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[var(--danger-light)] text-danger">
+                          No Header
+                        </span>
+                      )}
+
+                      {hasFooter ? (
+                        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[var(--success-light)] text-success">
+                          Footer Active
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-background text-muted-text border border-border">
+                          No Footer
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+              {colleges.length === 0 && (
+                <div className="p-6 text-center text-sm text-muted-text">
+                  No colleges found.
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* View 2: Configuration Workspace */}
+      {viewMode === 'configure' && (
+        <>
+          {/* College Selection */}
+      <div className="bg-surface p-5 rounded-2xl shadow-sm border border-border space-y-4">
+        <div>
+          <label className="block text-sm font-bold text-main mb-2">
+            Select College <span className="text-danger">*</span>
+          </label>
+          <select
+            className="w-full px-4 py-2.5 border border-border-strong rounded-xl focus:ring-2 focus:ring-primary outline-none text-base bg-surface"
+            value={selectedCollege?.id || ''}
+            onChange={(e) => handleCollegeSelect(e.target.value)}
+          >
+            <option value="">-- Choose a college to design header --</option>
+            {colleges.map((college) => (
+              <option key={college.id} value={college.id}>
+                {college.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Course Selection (shown after selecting a college) */}
+        {selectedCollege && (
+          <div className="pt-3 border-t border-border">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <label className="text-sm font-bold text-main flex items-center gap-1.5">
+                <GraduationCap size={16} className="text-[var(--primary)]" />
+                Select Course <span className="text-xs font-normal text-muted-text">(Optional — leave default for college-wide certificate header &amp; footer)</span>
+              </label>
+              {selectedCourse &&
+                courseLetterheads.some((cl) => String(cl.course_id) === String(selectedCourse.id)) && (
+                  <button
+                    type="button"
+                    onClick={handleResetCourseOverride}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--danger-light)] text-danger hover:bg-[var(--danger-light)] text-xs font-semibold transition disabled:opacity-50"
+                  >
+                    <RotateCcw size={12} />
+                    Reset to College Default
+                  </button>
+                )}
+            </div>
+            <select
+              className="w-full px-4 py-2.5 border border-border-strong rounded-xl focus:ring-2 focus:ring-primary outline-none text-base bg-surface"
+              value={selectedCourse?.id || ''}
+              onChange={(e) => handleCourseSelect(e.target.value)}
+              disabled={coursesLoading}
+            >
+              <option value="">
+                {coursesLoading
+                  ? 'Loading courses...'
+                  : '-- Default (All Courses / College Header & Footer) --'}
+              </option>
+              {collegeCourses.map((course) => {
+                const hasCustom = courseLetterheads.some(
+                  (cl) => String(cl.course_id) === String(course.id)
+                );
+                return (
+                  <option key={course.id} value={course.id}>
+                    {course.name}
+                    {hasCustom ? ' (Custom Header/Footer)' : ''}
+                  </option>
+                );
+              })}
+            </select>
+            {selectedCourse && (
+              <div className="mt-2.5 px-3.5 py-2 rounded-xl bg-[var(--primary-light)] border border-primary/20 text-xs text-primary font-semibold flex items-center gap-2">
+                <AlertCircle size={14} className="shrink-0" />
+                <span>
+                  Editing course-specific letterhead for <strong>{selectedCollege.name}</strong> — <strong>{selectedCourse.name}</strong>. Certificates issued to students in this course will use this header &amp; footer.
+                </span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {selectedCollege && (
@@ -713,7 +1099,7 @@ const CollegeConfiguration = () => {
           <div className="flex justify-between items-center bg-surface p-4 rounded-2xl border border-border shadow-sm">
             <button
               type="button"
-              onClick={() => navigate('/services/config')}
+              onClick={() => setViewMode('list')}
               className="px-5 py-2.5 border border-border-strong rounded-xl hover:bg-background font-medium text-sm text-sub"
             >
               Cancel
@@ -739,6 +1125,8 @@ const CollegeConfiguration = () => {
             Choose a college from the dropdown above to design its dynamic certificate letterhead header.
           </p>
         </div>
+      )}
+        </>
       )}
     </div>
   );

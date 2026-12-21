@@ -3,6 +3,7 @@ const { buildScopeConditions } = require("../utils/scoping");
 const { sendNotificationToUser } = require("./pushController");
 const { createNotification } = require("../services/notificationService");
 const pdfService = require("../services/pdfService");
+const collegeService = require("../services/collegeService");
 const { applyPresentAcademicYearToCode, resolveSafeTemplateValue } = require("../services/pdf/utils");
 const fs = require("fs");
 const FeeHead = require('../MongoDb-Models/FeeHead');
@@ -1245,6 +1246,17 @@ exports.downloadCertificate = async (req, res) => {
       collegeDetails.principal_signature_type = request.college_principal_signature_type;
     }
 
+    // Apply course-specific letterhead overrides if configured for this college + course
+    const targetCourseForCert =
+      effectiveStudent.course_id || effectiveStudent.course || request.course_id || request.course;
+    if (request.college_id && targetCourseForCert) {
+      collegeDetails = await collegeService.applyCourseLetterheadOverride(
+        collegeDetails,
+        request.college_id,
+        targetCourseForCert
+      );
+    }
+
     // Header Option: whether to include headers or print only content (for pre-printed letterheads)
     const includeHeader = req.query.include_header !== "false" && req.query.include_header !== "0" && req.query.with_header !== "false";
     const genOptions = { includeHeader };
@@ -1578,6 +1590,15 @@ exports.previewTemplate = async (req, res) => {
           collegeDetails.principal_signature = target.principal_signature;
         if (target.principal_signature_url)
           collegeDetails.principal_signature_url = target.principal_signature_url;
+
+        const previewCourse = req.body.course_id || req.body.course || config.course_id || config.course;
+        if (target.id && previewCourse) {
+          collegeDetails = await collegeService.applyCourseLetterheadOverride(
+            collegeDetails,
+            target.id,
+            previewCourse
+          );
+        }
       }
     } catch (e) {
       console.warn("Could not fetch college details for preview", e);

@@ -996,3 +996,128 @@ exports.getAffectedStudentsByCollege = async (req, res) => {
     });
   }
 };
+
+// --- Course-level Letterhead Configuration (Header, Footer, Dynamic Header, Signature) ---
+
+const parseCourseRouteIds = (req) => {
+  const collegeId = parseInt(req.params.collegeId || req.params.id, 10);
+  const courseId = parseInt(req.params.courseId, 10);
+  return {
+    collegeId: Number.isInteger(collegeId) && collegeId > 0 ? collegeId : null,
+    courseId: Number.isInteger(courseId) && courseId > 0 ? courseId : null
+  };
+};
+
+exports.getCourseLetterheads = async (req, res) => {
+  try {
+    const collegeId = parseInt(req.params.collegeId, 10);
+    if (!collegeId || Number.isNaN(collegeId)) {
+      return res.status(400).json({ success: false, message: 'Invalid college ID' });
+    }
+    const list = await collegeService.fetchCourseLetterheadsByCollege(collegeId);
+    res.json({ success: true, data: list });
+  } catch (error) {
+    console.error('getCourseLetterheads error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch course configurations' });
+  }
+};
+
+exports.saveCourseLetterhead = async (req, res) => {
+  try {
+    const { collegeId, courseId } = parseCourseRouteIds(req);
+    if (!collegeId || !courseId) {
+      return res.status(400).json({ success: false, message: 'Invalid college or course ID' });
+    }
+    const updated = await collegeService.upsertCourseLetterheadMetadata(
+      collegeId,
+      courseId,
+      req.body?.metadata || null
+    );
+    res.json({ success: true, data: updated, message: 'Course letterhead configuration saved' });
+  } catch (error) {
+    console.error('saveCourseLetterhead error:', error);
+    res.status(500).json({ success: false, message: 'Failed to save course configuration' });
+  }
+};
+
+exports.deleteCourseLetterhead = async (req, res) => {
+  try {
+    const { collegeId, courseId } = parseCourseRouteIds(req);
+    if (!collegeId || !courseId) {
+      return res.status(400).json({ success: false, message: 'Invalid college or course ID' });
+    }
+    await collegeService.deleteCourseLetterhead(collegeId, courseId);
+    res.json({ success: true, message: 'Course override removed' });
+  } catch (error) {
+    console.error('deleteCourseLetterhead error:', error);
+    res.status(500).json({ success: false, message: 'Failed to remove course override' });
+  }
+};
+
+const handleCourseAssetUpload = (assetKey, label) => async (req, res) => {
+  try {
+    const { collegeId, courseId } = parseCourseRouteIds(req);
+    if (!collegeId || !courseId) {
+      return res.status(400).json({ success: false, message: 'Invalid college or course ID' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'No file uploaded' });
+    }
+    const updated = await collegeService.updateCourseLetterheadAsset(
+      collegeId,
+      courseId,
+      assetKey,
+      req.file.buffer,
+      req.file.mimetype
+    );
+    res.json({ success: true, message: `Course ${label} uploaded successfully`, data: updated });
+  } catch (error) {
+    console.error(`uploadCourse ${label} error:`, error);
+    res.status(500).json({ success: false, message: `Failed to upload course ${label}` });
+  }
+};
+
+const handleCourseAssetDelete = (assetKey, label) => async (req, res) => {
+  try {
+    const { collegeId, courseId } = parseCourseRouteIds(req);
+    if (!collegeId || !courseId) {
+      return res.status(400).json({ success: false, message: 'Invalid college or course ID' });
+    }
+    await collegeService.updateCourseLetterheadAsset(collegeId, courseId, assetKey, null, null);
+    res.json({ success: true, message: `Course ${label} removed successfully` });
+  } catch (error) {
+    console.error(`deleteCourse ${label} error:`, error);
+    res.status(500).json({ success: false, message: `Failed to remove course ${label}` });
+  }
+};
+
+const handleCourseAssetGet = (assetKey, label) => async (req, res) => {
+  try {
+    const { collegeId, courseId } = parseCourseRouteIds(req);
+    if (!collegeId || !courseId) {
+      return res.status(400).json({ success: false, message: 'Invalid college or course ID' });
+    }
+    const row = await collegeService.fetchCourseLetterhead(collegeId, courseId, true);
+    if (!row || !row[assetKey]) {
+      return res.status(404).json({ success: false, message: `Course ${label} not found` });
+    }
+    res.set('Content-Type', row[`${assetKey}_type`] || 'image/png');
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.send(row[assetKey]);
+  } catch (error) {
+    console.error(`getCourse ${label} error:`, error);
+    res.status(500).json({ success: false, message: `Failed to retrieve course ${label}` });
+  }
+};
+
+exports.uploadCourseHeaderImage = handleCourseAssetUpload('header_image', 'header image');
+exports.deleteCourseHeaderImage = handleCourseAssetDelete('header_image', 'header image');
+exports.getCourseHeaderImage = handleCourseAssetGet('header_image', 'header image');
+
+exports.uploadCourseFooterImage = handleCourseAssetUpload('footer_image', 'footer image');
+exports.deleteCourseFooterImage = handleCourseAssetDelete('footer_image', 'footer image');
+exports.getCourseFooterImage = handleCourseAssetGet('footer_image', 'footer image');
+
+exports.uploadCoursePrincipalSignature = handleCourseAssetUpload('principal_signature', 'principal signature');
+exports.deleteCoursePrincipalSignature = handleCourseAssetDelete('principal_signature', 'principal signature');
+exports.getCoursePrincipalSignature = handleCourseAssetGet('principal_signature', 'principal signature');

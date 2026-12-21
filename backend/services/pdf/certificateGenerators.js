@@ -4,59 +4,135 @@ const path = require("path");
 const os = require("os");
 const { downloadLogo, applyPresentAcademicYearToCode } = require("./utils");
 
-// Helper to draw a centered line composed of multiple segments (Used in Study Cert)
-const drawCenteredLine = (doc, y, segments, pageWidth) => {
+const measureSegmentsWidth = (doc, segments) => {
   let totalWidth = 0;
-
-  // 1. Calculate Total Width
   segments.forEach((seg) => {
-    // Ensure text is a string
     const text =
       seg.text !== undefined && seg.text !== null ? String(seg.text) : "";
     seg.safeText = text;
-
     if (text.length > 0) {
-      // Set font to measure width correctly
       doc.font(seg.font || "Helvetica").fontSize(seg.fontSize || 12);
       const w = doc.widthOfString(text);
-      seg.measuredWidth = w; // Store measured width
-      totalWidth += w;
+      seg.measuredWidth = isNaN(w) ? 0 : w;
+      totalWidth += seg.measuredWidth;
     } else {
       seg.measuredWidth = 0;
     }
   });
+  return isNaN(totalWidth) ? 0 : totalWidth;
+};
 
-  // Safety check for NaN
-  if (isNaN(totalWidth)) totalWidth = 0;
+// Wrap segments onto multiple lines so every line stays strictly inside [marginX, pageWidth - marginX]
+const wrapSegmentsToWidth = (doc, segments, maxWidth) => {
+  const fullWidth = measureSegmentsWidth(
+    doc,
+    segments.map((s) => ({ ...s }))
+  );
+  if (fullWidth <= maxWidth) {
+    return [segments.map((s) => ({ ...s }))];
+  }
 
-  // 2. Determine Start X to center the line
-  let currentX = (pageWidth - totalWidth) / 2;
-  if (isNaN(currentX)) currentX = 0;
+  // Tokenize into words and whitespace while keeping segment styles intact
+  const tokens = [];
+  segments.forEach((seg) => {
+    const raw =
+      seg.text !== undefined && seg.text !== null ? String(seg.text) : "";
+    const parts = raw.match(/\S+|\s+/g) || [];
+    parts.forEach((part) => {
+      tokens.push({ ...seg, text: part });
+    });
+  });
 
-  // 3. Draw Segments
+  const lines = [];
+  let currentLine = [];
+  let currentWidth = 0;
+
+  const trimLineEdges = (lineSegs) => {
+    const trimmed = [...lineSegs];
+    while (trimmed.length > 0 && /^\s+$/.test(trimmed[0].text)) {
+      trimmed.shift();
+    }
+    while (
+      trimmed.length > 0 &&
+      /^\s+$/.test(trimmed[trimmed.length - 1].text)
+    ) {
+      trimmed.pop();
+    }
+    return trimmed;
+  };
+
+  tokens.forEach((token) => {
+    const isSpace = /^\s+$/.test(token.text);
+    if (currentLine.length === 0 && isSpace) {
+      return;
+    }
+
+    doc.font(token.font || "Helvetica").fontSize(token.fontSize || 12);
+    const tokenWidth = doc.widthOfString(token.text) || 0;
+
+    if (currentLine.length > 0 && currentWidth + tokenWidth > maxWidth && !isSpace) {
+      const finalized = trimLineEdges(currentLine);
+      if (finalized.length > 0) {
+        lines.push(finalized);
+      }
+      currentLine = [token];
+      currentWidth = tokenWidth;
+    } else {
+      currentLine.push(token);
+      currentWidth += tokenWidth;
+    }
+  });
+
+  const lastFinalized = trimLineEdges(currentLine);
+  if (lastFinalized.length > 0) {
+    lines.push(lastFinalized);
+  }
+
+  return lines.length > 0 ? lines : [segments.map((s) => ({ ...s }))];
+};
+
+// Helper to draw a centered line composed of multiple segments with strict horizontal padding (Used in Study Cert)
+const drawCenteredLine = (doc, y, segments, pageWidth, horizontalPadding = 40) => {
+  const maxWidth = Math.max(pageWidth - horizontalPadding * 2, 100);
+  let totalWidth = measureSegmentsWidth(doc, segments);
+
+  // Scale down font slightly only if an unbreakable single line still exceeds maxWidth
+  let fontScale = 1;
+  if (totalWidth > maxWidth && totalWidth > 0) {
+    fontScale = maxWidth / totalWidth;
+    segments.forEach((seg) => {
+      seg.fontSize = Math.max(8, (seg.fontSize || 12) * fontScale);
+    });
+    totalWidth = measureSegmentsWidth(doc, segments);
+  }
+
+  let currentX = Math.max(
+    horizontalPadding,
+    Math.min((pageWidth - totalWidth) / 2, pageWidth - horizontalPadding - totalWidth)
+  );
+  if (isNaN(currentX)) currentX = horizontalPadding;
+
   segments.forEach((seg) => {
     const text = seg.safeText;
     const width = seg.measuredWidth;
+    const segFontSize = seg.fontSize || 12;
 
     if (text.length > 0) {
-      // Set styling
       doc
         .font(seg.font || "Helvetica")
-        .fontSize(seg.fontSize || 12)
-        .fillColor(seg.color || "#1E40AF"); // Default Blue
+        .fontSize(segFontSize)
+        .fillColor(seg.color || "#1E40AF");
 
-      // Draw Text
       doc.text(text, currentX, y, {
         lineBreak: false,
-        underline: false, // Disable built-in underline to avoid potential internal calc errors
+        underline: false,
       });
 
-      // Manually Draw Underline if requested
       if (seg.underline) {
-        const underlineY = y + (seg.fontSize || 12) + 2; // Approximate baseline offset
+        const underlineY = y + segFontSize + 2;
         doc.save();
         doc
-          .strokeColor(seg.color || "#000000") // Underline matches text color usually, or black for form fill?
+          .strokeColor(seg.color || "#000000")
           .lineWidth(1)
           .moveTo(currentX, underlineY)
           .lineTo(currentX + width, underlineY)
@@ -64,7 +140,6 @@ const drawCenteredLine = (doc, y, segments, pageWidth) => {
         doc.restore();
       }
 
-      // Advance X
       currentX += width;
     }
   });
@@ -143,8 +218,8 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
 
     // Line separator
     doc
-      .moveTo(30, 105)
-      .lineTo(pageWidth - 30, 105)
+      .moveTo(40, 105)
+      .lineTo(pageWidth - 40, 105)
       .strokeColor("#1E40AF")
       .lineWidth(1.5)
       .stroke();
@@ -243,12 +318,12 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
   const dataColor = "#000000"; // Black for filled data
 
   let startY = 190;
-  const lineHeight = 30; // Increased spacing
+  const horizontalPadding = 40;
+  const maxBodyWidth = pageWidth - horizontalPadding * 2;
+  const footerY = doc.page.height - 80;
 
-  // Line 1: This is to certify that Mr./Ms. [Name] (PIN No. [Pin])
-  drawCenteredLine(
-    doc,
-    startY,
+  const logicalLines = [
+    // Line 1: This is to certify that Mr./Ms. [Name] (PIN No. [Pin])
     [
       {
         text: "This is to certify that Mr./Ms. ",
@@ -274,13 +349,8 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
       },
       { text: ")", font: "Helvetica", color: baseColor },
     ],
-    pageWidth,
-  );
 
-  // Line 2: S/o, D/o of Sri [Parent] is studying [Year] year [Sem] sem in [Course]
-  drawCenteredLine(
-    doc,
-    startY + lineHeight,
+    // Line 2: S/o, D/o of Sri [Parent] is studying [Year] year [Sem] sem in [Course]
     [
       { text: "S/o, D/o of Sri ", font: "Helvetica", color: baseColor },
       {
@@ -313,13 +383,8 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
         underline: course !== "_________",
       },
     ],
-    pageWidth,
-  );
 
-  // Line 3: [Branch] Branch during the academic Year [AcadYear] in our college. This is being issued for the
-  drawCenteredLine(
-    doc,
-    startY + lineHeight * 2,
+    // Line 3: [Branch] Branch during the academic Year [AcadYear] in our college. This is being issued for the
     [
       {
         text: student.branch ? pad(branch) : "________",
@@ -344,13 +409,8 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
         color: baseColor,
       },
     ],
-    pageWidth,
-  );
 
-  // Line 4: purpose of getting [Purpose] only.
-  drawCenteredLine(
-    doc,
-    startY + lineHeight * 3,
+    // Line 4: purpose of getting [Purpose] only.
     [
       { text: "purpose of getting  ", font: "Helvetica", color: baseColor },
       {
@@ -368,12 +428,30 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
       },
       { text: "  only.", font: "Helvetica", color: baseColor },
     ],
-    pageWidth,
+  ];
+
+  const wrappedLines = logicalLines.flatMap((segs) =>
+    wrapSegmentsToWidth(doc, segs, maxBodyWidth)
   );
+  const lineHeight =
+    wrappedLines.length <= 4
+      ? 30
+      : Math.min(
+          28,
+          Math.max(20, Math.floor((footerY - startY - 26) / Math.max(wrappedLines.length - 1, 1)))
+        );
+
+  wrappedLines.forEach((lineSegments, idx) => {
+    drawCenteredLine(
+      doc,
+      startY + lineHeight * idx,
+      lineSegments,
+      pageWidth,
+      horizontalPadding
+    );
+  });
 
   // --- Footer ---
-  const footerY = doc.page.height - 80;
-
   doc.font("Helvetica-Bold").fontSize(14).fillColor("#1E40AF");
   doc.text("Seal :", 60, footerY);
   doc.text("PRINCIPAL", pageWidth - 160, footerY);

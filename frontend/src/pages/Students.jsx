@@ -3218,7 +3218,9 @@ const Students = () => {
       const newEditData = { ...prev, [certKey]: value };
 
       // Auto-update certificates_status based on all configured certificates
-      const courseLevel = getCourseType(newEditData.course || selectedStudent?.course) || 'UG';
+      const courseLevel = getCourseType(
+        newEditData.course_level || selectedStudent?.course_level || selectedStudent?.student_data?.course_level || newEditData.course || selectedStudent?.course
+      ) || 'UG';
       const typeKey = (courseLevel || 'UG').toLowerCase();
       const certItems = (certificateConfig && certificateConfig[typeKey]) || sharedCertificateConfig[typeKey] || [];
       const certList = certItems.map(c => ({
@@ -5666,10 +5668,12 @@ const Students = () => {
                                 <option value="Not Required">Not Required</option>
                               </select>
                             ) : (() => {
-                              const courseLevel = getCourseType(selectedStudent?.course || selectedStudent?.student_data?.course) || 'UG';
+                              const courseLevel = getCourseType(
+                                selectedStudent?.course_level || selectedStudent?.student_data?.course_level || selectedStudent?.course || selectedStudent?.student_data?.course
+                              ) || 'UG';
                               const typeKey = (courseLevel || 'UG').toLowerCase();
                               const certItems = (certificateConfig && certificateConfig[typeKey]) || sharedCertificateConfig[typeKey] || [];
-                              const statusToShow = editData.certificates_status || computeOverallCertificateStatus(selectedStudent, certItems);
+                              const statusToShow = computeOverallCertificateStatus(selectedStudent, certItems);
                               const isCertPending = String(statusToShow).toLowerCase() === 'pending' || String(statusToShow).toLowerCase().includes('pending');
                               const certBadgeClass = isCertPending ? 'bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]' : getCertificateBadgeClass(statusToShow);
                               return (
@@ -5824,7 +5828,13 @@ const Students = () => {
 
                         <div className="space-y-2 text-[11px]">
                           {(() => {
-                            const courseLvl = getCourseType((editMode ? editData?.course : null) || selectedStudent?.course || selectedStudent?.student_data?.course) || 'UG';
+                            const courseLvl = getCourseType(
+                              (editMode ? (editData?.course_level || editData?.course) : null) ||
+                              selectedStudent?.course_level ||
+                              selectedStudent?.student_data?.course_level ||
+                              selectedStudent?.course ||
+                              selectedStudent?.student_data?.course
+                            ) || 'UG';
                             const typeKey = (courseLvl || 'UG').toLowerCase();
                             const certItems = (certificateConfig && certificateConfig[typeKey]) || sharedCertificateConfig[typeKey] || [];
                             const certList = certItems.map(c => ({
@@ -5924,7 +5934,16 @@ const Students = () => {
                 const isParentVerified = isParentMobileVerifiedForCycle(studentData, currentYear, currentSem);
                 const isVerificationComplete = isVerificationCompleteForCycle(studentData, currentYear, currentSem);
 
-                const certStatus = (selectedStudent.certificates_status || studentData.certificates_status || '').toLowerCase();
+                const regCourseLevel = getCourseType(
+                  selectedStudent?.course_level || studentData?.course_level || selectedStudent?.course || studentData?.course
+                ) || 'UG';
+                const regCertItems = (certificateConfig && certificateConfig[regCourseLevel.toLowerCase()]) || sharedCertificateConfig[regCourseLevel.toLowerCase()] || [];
+                const computedCertStatus = computeOverallCertificateStatus(selectedStudent, regCertItems);
+                const rawCertStatus = (selectedStudent.certificates_status || studentData.certificates_status || '').toLowerCase();
+                const isRawUnverified = !rawCertStatus || rawCertStatus === 'unverified' || rawCertStatus === 'not verified' || rawCertStatus === 'pending';
+                const certStatus = (isRawUnverified && (computedCertStatus === 'Verified' || computedCertStatus === 'Temporary'))
+                  ? computedCertStatus.toLowerCase()
+                  : rawCertStatus;
                 const isCertComplete = isCertificatesStatusComplete(certStatus);
                 const isCertTemporary = isCertificatesStatusTemporary(certStatus);
 

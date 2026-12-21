@@ -51,14 +51,21 @@ export const getCourseType = (course) => {
     courseName.includes('post graduate') ||
     courseName.includes('m.tech') ||
     courseName.includes('mtech') ||
+    courseName.includes('m. tech') ||
     courseName.includes('mba') ||
     courseName.includes('mca') ||
     courseName.includes('msc') ||
+    courseName.includes('m.sc') ||
     courseName.includes('m sc') ||
     courseName.includes('aqua') ||
+    courseName.includes('m.pharm') ||
+    courseName.includes('mpharm') ||
+    courseName.includes('m pharm') ||
     courseName.includes('m.pharma') ||
+    courseName.includes('mpharma') ||
     courseName.includes('m pharma') ||
-    (courseName.includes('pharma') && (courseName.includes('m') || courseName.startsWith('pharma')))
+    courseName.includes('pharm.d') ||
+    courseName.includes('pharmd')
   ) {
     return 'PG';
   }
@@ -336,9 +343,12 @@ export const computeOverallCertificateStatus = (student, reqCerts = []) => {
   for (const certCol of reqCerts) {
     const val = getCertificateValue(student, certCol);
     const cellInfo = formatCertificateCell(val);
+    const isRequired = typeof certCol === 'object' && certCol !== null ? certCol.required !== false : true;
 
     if (cellInfo.text === 'No') {
-      allSubmitted = false;
+      if (isRequired) {
+        allSubmitted = false;
+      }
     } else {
       hasSubmittedAny = true;
       if (cellInfo.text === 'Memo' || cellInfo.text === 'Temporary') {

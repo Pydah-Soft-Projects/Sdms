@@ -209,7 +209,21 @@ function resolveCourseType(course) {
   if (!course) return 'UG';
   const c = String(course).toLowerCase();
   if (c.includes('diploma') || c.includes('polytechnic')) return 'Diploma';
-  if (c.includes('pg') || c.includes('m.tech') || c.includes('mtech') || c.includes('mba') || c.includes('mca') || c.includes('m.pharm') || c.includes('mpharm') || c.includes('m.sc')) return 'PG';
+  if (
+    c.includes('pg') ||
+    c.includes('post graduate') ||
+    c.includes('m.tech') ||
+    c.includes('mtech') ||
+    c.includes('mba') ||
+    c.includes('mca') ||
+    c.includes('m.pharm') ||
+    c.includes('mpharm') ||
+    c.includes('m pharm') ||
+    c.includes('pharm.d') ||
+    c.includes('pharmd') ||
+    c.includes('m.sc') ||
+    c.includes('msc')
+  ) return 'PG';
   return 'UG';
 }
 

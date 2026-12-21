@@ -344,8 +344,8 @@ const SemesterRegistration = () => {
     }, [studentData]);
 
     const courseType = useMemo(() => {
-        return getCourseType(studentData?.course || studentData?.program_name || user?.course || 'UG');
-    }, [studentData?.course, studentData?.program_name, user?.course]);
+        return getCourseType(studentData?.course_level || studentData?.course || studentData?.program_name || user?.course_level || user?.course || 'UG');
+    }, [studentData?.course_level, studentData?.course, studentData?.program_name, user?.course_level, user?.course]);
 
     const certificatesList = useMemo(() => {
         const certs = getCertificatesForCourse(courseType);

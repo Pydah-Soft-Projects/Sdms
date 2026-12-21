@@ -416,6 +416,10 @@ const { initScheduledJobs } = require("./services/schedulerService");
 // Initialize 4 PM Daily Report & 12 AM IST Birthday (push + SMS) Scheduler
 initScheduledJobs();
 
+// Initialize background GPS transport alert monitor (push notifications even when app is closed)
+const { startTransportGpsMonitor } = require("./services/transportNotificationService");
+startTransportGpsMonitor();
+
 // Process chat scheduled messages every minute
 setInterval(() => {
   const chatController = require("./controllers/chatController");

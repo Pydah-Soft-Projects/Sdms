@@ -398,6 +398,7 @@ exports.getStudentLayoutSettings = async (req, res) => {
       attendance: true,
       academic: true,
       'internal-marks': true,
+      examinations: true,
       internship: true,
       timetable: true,
       'semester-registration': true,

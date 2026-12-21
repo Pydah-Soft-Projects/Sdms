@@ -4,6 +4,7 @@
  */
 
 const { masterPool, examPool } = require('../config/database');
+const emsIntegrationService = require('../services/emsIntegrationService');
 
 /**
  * Helper to extract student candidate roll numbers/PINs from SDMS record
@@ -22,7 +23,7 @@ function getStudentIdentifiers(student, user) {
         parsed = typeof student.student_data === 'string'
           ? JSON.parse(student.student_data)
           : student.student_data;
-      } catch (e) {}
+      } catch (e) { }
 
       if (parsed.roll_number) identifiers.add(String(parsed.roll_number).trim());
       if (parsed.pin_no) identifiers.add(String(parsed.pin_no).trim());
@@ -57,7 +58,7 @@ async function fetchStudentExamData(identifiers, { semester, category }) {
   }
 
   // 1. Fetch raw marks for student from EMS database (read-only)
-  const [marksRows] = await examPool.query(`
+  const [rawMarksRows] = await examPool.query(`
     SELECT 
       sm.*,
       sub.name AS subName,
@@ -68,10 +69,23 @@ async function fetchStudentExamData(identifiers, { semester, category }) {
       sub.yearOfStudy AS subYear,
       sub.semester AS subSem
     FROM student_marks sm
-    LEFT JOIN subjects sub ON sm.subjectCode = sub.code
+    LEFT JOIN subjects sub ON (
+      (sm.subjectId IS NOT NULL AND sm.subjectId = sub.id)
+      OR (sm.subjectId IS NULL AND sm.subjectCode = sub.code)
+    )
     WHERE sm.studentRollNumber IN (?)
     ORDER BY sm.examId DESC, sm.subjectCode ASC
   `, [identifiers]);
+
+  // Deduplicate by student_marks.id in case subjects.code matched multiple rows
+  const seenMarkIds = new Set();
+  const marksRows = rawMarksRows.filter((row) => {
+    if (row.id != null) {
+      if (seenMarkIds.has(row.id)) return false;
+      seenMarkIds.add(row.id);
+    }
+    return true;
+  });
 
   // 2. Determine all exam IDs that are given / applicable to the student:
   // a) Explicitly referenced in student_marks
@@ -85,7 +99,7 @@ async function fetchStudentExamData(identifiers, { semester, category }) {
       [identifiers]
     );
     appExamIds = apps.map(a => a.examId).filter(Boolean);
-  } catch (e) {}
+  } catch (e) { }
 
   // c) Exams containing the student's evaluated subjects
   const studentSubCodes = [...new Set(marksRows.map(m => m.subjectCode).filter(Boolean))];
@@ -100,7 +114,7 @@ async function fetchStudentExamData(identifiers, { semester, category }) {
         WHERE s.code IN (?) AND e.status IN ('approved', 'published')
       `, [studentSubCodes]);
       subjectExamIds = esRows.map(r => r.examId).filter(Boolean);
-    } catch (e) {}
+    } catch (e) { }
   }
 
   const allExamIds = [...new Set([...explicitExamIds, ...appExamIds, ...subjectExamIds])];
@@ -602,6 +616,173 @@ exports.getStudentMarks = async (req, res) => {
       success: false,
       message: 'Failed to retrieve examination marks from EMS database',
       error: error.message
+    });
+  }
+};
+
+async function resolveIdentifierForLoggedInStudent(user) {
+  let student = null;
+  if (user.id || user.admission_number || user.admissionNumber || user.pinNo || user.pin_no) {
+    const searchId = user.admission_number || user.admissionNumber || user.pinNo || user.pin_no || user.id;
+    const [students] = await masterPool.query(
+      `SELECT id, student_name, admission_number, pin_no, student_data
+       FROM students
+       WHERE id = ? OR admission_number = ? OR pin_no = ? LIMIT 1`,
+      [user.id || searchId, searchId, searchId],
+    );
+    if (students && students.length > 0) {
+      student = students[0];
+    }
+  }
+  const identifiers = getStudentIdentifiers(student, user);
+  return identifiers[0] || null;
+}
+
+/**
+ * GET /api/examinations/my-exams-and-fees
+ * Fetches published exams, subjects, and dynamically calculated fees from EMS API
+ */
+exports.getMyExamsAndFees = async (req, res) => {
+  try {
+    const identifier = await resolveIdentifierForLoggedInStudent(req.user || {});
+    if (!identifier) {
+      return res.status(400).json({
+        success: false,
+        message: 'No student identification found',
+      });
+    }
+    const asOf = req.query.asOf ? String(req.query.asOf) : undefined;
+    const data = await emsIntegrationService.getStudentExamsAndFees(identifier, { asOf });
+    res.json({ success: true, ...data });
+  } catch (error) {
+    console.error('Error fetching student exams & fees from EMS:', error);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to fetch exams and fees from EMS',
+    });
+  }
+};
+
+/**
+ * GET /api/examinations/my-exams/:examId/fee-preview
+ */
+exports.getMyExamFeePreview = async (req, res) => {
+  try {
+    const identifier = await resolveIdentifierForLoggedInStudent(req.user || {});
+    if (!identifier) {
+      return res.status(400).json({
+        success: false,
+        message: 'No student identification found',
+      });
+    }
+    const subjectIds = req.query.subjectIds
+      ? String(req.query.subjectIds).split(',').map((s) => s.trim()).filter(Boolean)
+      : undefined;
+    const examType = req.query.examType ? String(req.query.examType) : undefined;
+    const asOf = req.query.asOf ? String(req.query.asOf) : undefined;
+    const data = await emsIntegrationService.getStudentExamFeePreview(
+      identifier,
+      req.params.examId,
+      { subjectIds, examType, asOf },
+    );
+    res.json({ success: true, ...data });
+  } catch (error) {
+    console.error('Error fetching exam fee preview from EMS:', error);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to calculate exam fee from EMS',
+    });
+  }
+};
+
+/**
+ * GET /api/examinations/student/:studentId/exams-and-fees
+ */
+exports.getStudentExamsAndFees = async (req, res) => {
+  try {
+    const asOf = req.query.asOf ? String(req.query.asOf) : undefined;
+    const data = await emsIntegrationService.getStudentExamsAndFees(
+      req.params.studentId,
+      { asOf },
+    );
+    res.json({ success: true, ...data });
+  } catch (error) {
+    console.error('Error fetching student exams & fees from EMS:', error);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to fetch exams and fees from EMS',
+    });
+  }
+};
+
+/**
+ * GET /api/examinations/student/:studentId/exams/:examId/fee-preview
+ */
+exports.getStudentExamFeePreview = async (req, res) => {
+  try {
+    const subjectIds = req.query.subjectIds
+      ? String(req.query.subjectIds).split(',').map((s) => s.trim()).filter(Boolean)
+      : undefined;
+    const examType = req.query.examType ? String(req.query.examType) : undefined;
+    const asOf = req.query.asOf ? String(req.query.asOf) : undefined;
+    const data = await emsIntegrationService.getStudentExamFeePreview(
+      req.params.studentId,
+      req.params.examId,
+      { subjectIds, examType, asOf },
+    );
+    res.json({ success: true, ...data });
+  } catch (error) {
+    console.error('Error fetching exam fee preview from EMS:', error);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to calculate exam fee from EMS',
+    });
+  }
+};
+
+/**
+ * POST /api/examinations/my-exams/:examId/apply
+ */
+exports.applyForMyExam = async (req, res) => {
+  try {
+    const identifier = await resolveIdentifierForLoggedInStudent(req.user || {});
+    if (!identifier) {
+      return res.status(400).json({
+        success: false,
+        message: 'No student identification found',
+      });
+    }
+    const data = await emsIntegrationService.applyForStudentExam(
+      identifier,
+      req.params.examId,
+      req.body || {},
+    );
+    res.status(201).json({ success: true, ...data });
+  } catch (error) {
+    console.error('Error applying for exam via EMS:', error);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to apply for exam in EMS',
+    });
+  }
+};
+
+/**
+ * POST /api/examinations/student/:studentId/exams/:examId/apply
+ */
+exports.applyForStudentExam = async (req, res) => {
+  try {
+    const data = await emsIntegrationService.applyForStudentExam(
+      req.params.studentId,
+      req.params.examId,
+      req.body || {},
+    );
+    res.status(201).json({ success: true, ...data });
+  } catch (error) {
+    console.error('Error applying for student exam via EMS:', error);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || 'Failed to apply for exam in EMS',
     });
   }
 };

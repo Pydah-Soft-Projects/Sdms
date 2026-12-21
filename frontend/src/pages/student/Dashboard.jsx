@@ -841,6 +841,16 @@ const Dashboard = () => {
                 enabled: isEnabled('internal-marks')
             },
             {
+                key: 'examinations',
+                label: 'Examinations',
+                path: '/student/examinations',
+                image: '/mobile-screen-dashbaord-pngs/results.webp',
+                icon: RiFileList3Line,
+                iconBg: 'bg-[var(--primary-light)]',
+                iconColor: 'text-[var(--primary)]',
+                enabled: isEnabled('examinations')
+            },
+            {
                 key: 'library',
                 label: 'Library',
                 path: '/student/library',
@@ -979,6 +989,7 @@ const Dashboard = () => {
             { key: 'fees', label: 'Fees', path: '/student/fees', image: '/mobile-screen-dashbaord-pngs/fees.webp', enabled: isEnabled('fees') },
             { key: 'timetable', label: 'Timetable', path: '/student/timetable', image: '/mobile-screen-dashbaord-pngs/timetable.webp', enabled: isEnabled('timetable') },
             { key: 'internal-marks', label: 'Results', path: '/student/internal-marks', image: '/mobile-screen-dashbaord-pngs/results.webp', enabled: isEnabled('internal-marks') },
+            { key: 'examinations', label: 'Examinations', path: '/student/examinations', image: '/mobile-screen-dashbaord-pngs/results.webp', enabled: isEnabled('examinations') },
             { key: 'library', label: 'Library', path: '/student/library', image: '/mobile-screen-dashbaord-pngs/resources.webp', enabled: isEnabled('library') },
             { key: 'semester-registration', label: 'Sem Reg.', path: '/student/semester-registration', image: '/mobile-screen-dashbaord-pngs/semester-registration.webp', enabled: isEnabled('semester-registration') },
             { key: 'clubs', label: 'Clubs', path: '/student/clubs', image: '/mobile-screen-dashbaord-pngs/clubs.webp', enabled: isEnabled('clubs') },

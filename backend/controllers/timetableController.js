@@ -16,10 +16,45 @@ const normalizeDay = (day) => {
     return DAY_MAP[clean] || day;
 };
 
+const TIMETABLE_CACHE_TTL_MS = 60 * 1000;
+const timetableCache = new Map();
+const timetableInFlight = new Map();
+
 /**
  * Timetable data fetcher - Strictly from Academic Portal DB (academic_portal)
  */
-async function fetchTimetableData({ college_id, course_id, branch_id, branch, year, semester, section, batch, faculty_id, faculty_name, student_id }) {
+async function fetchTimetableData(params) {
+    const key = JSON.stringify({
+        branch_id: params?.branch_id || null,
+        branch: params?.branch || null,
+        year: params?.year || null,
+        semester: params?.semester || null,
+        section: params?.section || null,
+        batch: params?.batch || null,
+        faculty_id: params?.faculty_id || null,
+        faculty_name: params?.faculty_name || null,
+    });
+    const now = Date.now();
+    const cached = timetableCache.get(key);
+    if (cached && now - cached.ts < TIMETABLE_CACHE_TTL_MS) {
+        return cached.value;
+    }
+    if (timetableInFlight.has(key)) {
+        return timetableInFlight.get(key);
+    }
+    const promise = fetchTimetableDataUncached(params)
+        .then((res) => {
+            timetableCache.set(key, { ts: Date.now(), value: res });
+            return res;
+        })
+        .finally(() => {
+            timetableInFlight.delete(key);
+        });
+    timetableInFlight.set(key, promise);
+    return promise;
+}
+
+async function fetchTimetableDataUncached({ college_id, course_id, branch_id, branch, year, semester, section, batch, faculty_id, faculty_name, student_id }) {
     try {
         if (!process.env.ACADEMIC_DB_HOST) {
             console.log('[Academic Portal Timetable] ℹ️ Academic Portal DB is not configured in .env (ACADEMIC_DB_HOST missing) -> Returning Timetable not configured');

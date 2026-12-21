@@ -36,15 +36,7 @@ const StudentAcademicContent = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Primary Tab: 'classwork' or 'examinations'
-  const initialTab = searchParams.get('tab') === 'examinations' ? 'examinations' : 'classwork';
-  const [activeTab, setActiveTab] = useState(initialTab);
-
-  // Update URL param when switching tab
-  const handleTabChange = (tab) => {
-    setActiveTab(tab);
-    setSearchParams(tab === 'examinations' ? { tab: 'examinations' } : {});
-  };
+  const [activeTab] = useState('classwork');
 
   // --- Class Work State ---
   const [contentList, setContentList] = useState([]);
@@ -309,30 +301,6 @@ const StudentAcademicContent = () => {
       {/* MOBILE VIEW (SDMS-Mobile-App academic-content & marks Replica)    */}
       {/* ================================================================= */}
       <div className="md:hidden pb-24 space-y-4">
-        {/* Top Segmented Switcher: Class Work | Examinations */}
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-1 grid grid-cols-2 gap-1 shadow-xs">
-          <button
-            type="button"
-            onClick={() => handleTabChange('classwork')}
-            className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-[12.5px] font-bold transition-all ${
-              activeTab === 'classwork' ? 'bg-[#0047BA] text-white' : 'text-[#64748B]'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>Class Work</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleTabChange('examinations')}
-            className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-[12.5px] font-bold transition-all ${
-              activeTab === 'examinations' ? 'bg-[#0047BA] text-white' : 'text-[#64748B]'
-            }`}
-          >
-            <Award className="w-4 h-4" />
-            <span>Examinations</span>
-          </button>
-        </div>
-
         {activeTab === 'classwork' ? (
           loadingClassWork ? (
             <div className="bg-white rounded-2xl border border-[#E2E8F0] p-10 text-center">
@@ -503,32 +471,6 @@ const StudentAcademicContent = () => {
               Academics
             </h1>
           </div>
-        </div>
-
-        {/* Right: Two Main Tabs: "Class Work" & "Examinations" (Single-line Segmented Switcher) */}
-        <div className="inline-flex items-center bg-[var(--background)]/90 p-1 rounded-xl border border-border shrink-0">
-          <button
-            onClick={() => handleTabChange('classwork')}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'classwork'
-                ? 'bg-surface text-primary shadow-xs'
-                : 'text-sub hover:text-main'
-            }`}
-          >
-            <FileText size={14} className="shrink-0" />
-            <span>Class Work</span>
-          </button>
-          <button
-            onClick={() => handleTabChange('examinations')}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'examinations'
-                ? 'bg-surface text-primary shadow-xs'
-                : 'text-sub hover:text-main'
-            }`}
-          >
-            <Award size={14} className="shrink-0" />
-            <span>Examinations</span>
-          </button>
         </div>
       </div>
 

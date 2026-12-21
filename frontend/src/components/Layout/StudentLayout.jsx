@@ -469,6 +469,7 @@ const StudentLayout = ({ children }) => {
         { icon: RiTicketLine, activeIcon: RiTicketFill, label: 'Maintenance', path: '/student/my-tickets' },
         { icon: RiBuilding4Line, activeIcon: RiBuilding4Fill, label: 'Hostel', path: '/student/hostel' },
         { icon: RiBusLine, activeIcon: RiBusFill, label: 'Transport', path: '/student/transport' },
+        { icon: RiFileList3Line, activeIcon: RiFileList3Fill, label: 'Examinations', path: '/student/examinations' },
         { icon: RiWallet3Line, activeIcon: RiWallet3Fill, label: 'Fee Management', path: '/student/fees' },
         { icon: RiAwardLine, activeIcon: RiAwardFill, label: 'Scholarship', path: '/student/scholarship' },
         { icon: RiQuestionAnswerLine, activeIcon: RiQuestionAnswerFill, label: 'Feed Back', path: '/student/feedback' }

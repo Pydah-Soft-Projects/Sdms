@@ -118,6 +118,7 @@ const StudentTimetable = lazy(() => import('./pages/student/StudentTimetable'));
 const AiAssistant = lazy(() => import('./pages/AiAssistant'));
 const StudentAcademicContent = lazy(() => import('./pages/student/StudentAcademicContent'));
 const StudentInternalMarks = lazy(() => import('./pages/student/StudentInternalMarks'));
+const StudentExamsAndFees = lazy(() => import('./pages/student/StudentExamsAndFees'));
 
 // Layout (Lazy Loaded)
 const AdminLayout = lazy(() => import('./components/Layout/AdminLayout'));
@@ -397,6 +398,8 @@ React.useEffect(() => {
             <Route path="ai-assistant" element={<Navigate to="/student/dashboard" replace />} />
             <Route path="academic-content" element={<StudentAcademicContent />} />
             <Route path="internal-marks" element={<StudentInternalMarks />} />
+            <Route path="examinations" element={<StudentExamsAndFees />} />
+            <Route path="exams-fees" element={<StudentExamsAndFees />} />
             <Route path="library" element={<StudentLibrary />} />
             <Route path="hostel" element={<StudentHostel />} />
           </Route>

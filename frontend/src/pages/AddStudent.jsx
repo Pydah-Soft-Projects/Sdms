@@ -404,9 +404,20 @@ const AddStudent = () => {
     const certificates = getCertificatesForCourse();
     if (certificates.length === 0) return;
 
-    const allYes = certificates.every(cert => certificateStatus[cert.key] === true);
+    const allYes = certificates.every(cert => {
+      const val = certificateStatus[cert.key];
+      if (val === true || val === 'Yes' || val === 'yes') return true;
+      if (typeof val === 'string' && val.trim() !== '' && val.toLowerCase() !== 'no') return true;
+      return false;
+    });
+    const hasTemporary = certificates.some(cert => {
+      const val = certificateStatus[cert.key];
+      if (typeof val !== 'string') return false;
+      const lower = val.toLowerCase();
+      return lower.includes('memo') || lower.includes('temporary');
+    });
     if (allYes && certificates.length > 0) {
-      setStudentData(prev => ({ ...prev, certificates_status: 'Verified' }));
+      setStudentData(prev => ({ ...prev, certificates_status: hasTemporary ? 'Temporary' : 'Verified' }));
     } else {
       setStudentData(prev => ({ ...prev, certificates_status: 'Unverified' }));
     }

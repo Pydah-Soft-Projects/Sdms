@@ -122,6 +122,32 @@ function extractDoorStreet(rawAddress, village, mandal, district, state, pincode
   return str.trim();
 }
 
+function isTemporaryCertStatus(status) {
+  if (!status) return false;
+  const s = String(status).trim().toLowerCase();
+  return s.includes('temporary') || s.includes('temporarily');
+}
+
+function isTemporaryCertValue(val) {
+  if (!val) return false;
+  if (typeof val === 'object') {
+    const parts = [val.option, val.value, val.status].filter(Boolean).map(v => String(v).toLowerCase());
+    return parts.some(p => p.includes('memo') || p.includes('temporary'));
+  }
+  const s = String(val).trim().toLowerCase();
+  return s.includes('memo') || s.includes('temporary');
+}
+
+function hasAnyTemporaryCert(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  return Object.entries(obj).some(([k, v]) => {
+    if (k === 'certificates_status' || k === 'certification_status' || k === 'certificates_verified' || k === 'registration_status' || k === 'Registration Status') {
+      return false;
+    }
+    return isTemporaryCertValue(v);
+  });
+}
+
 function isPositiveCertStatus(status) {
   if (!status) return false;
   const s = String(status).trim().toLowerCase();
@@ -130,6 +156,7 @@ function isPositiveCertStatus(status) {
     s === 'completed' ||
     s === 'yes' ||
     s === 'temporary' ||
+    s.includes('temporarily') ||
     (s.includes('verified') && !s.includes('not verified') && !s.includes('unverified'))
   );
 }
@@ -521,10 +548,20 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             const existingAdmCertStatus = String(leadData._joiningRegistrationExtras?.certificates_status || '').trim();
             const isSdmsVerified = isPositiveCertStatus(student.certificates_status) || isPositiveCertStatus(json.certificates_status) || isCertCompletedOrVerified;
             const isAdmVerified = isPositiveCertStatus(existingAdmStatus) || isPositiveCertStatus(existingAdmCertStatus);
+            const hasTempCert =
+              isTemporaryCertStatus(student.certificates_status) ||
+              isTemporaryCertStatus(json.certificates_status) ||
+              isTemporaryCertStatus(existingAdmCertStatus) ||
+              hasAnyTemporaryCert(student) ||
+              hasAnyTemporaryCert(json) ||
+              hasAnyTemporaryCert(json?.registrationFormData?.certificate_checklist) ||
+              hasAnyTemporaryCert(leadData._joiningRegistrationExtras?.certificate_checklist);
 
-            // Priority to Verified on both sides
-            const finalCertStatus = (isSdmsVerified || isAdmVerified) ? 'Verified' : (student.certificates_status || existingAdmCertStatus || 'Not Verified');
-            const finalCertificationStatus = (isSdmsVerified || isAdmVerified) ? 'Yes' : (json.certification_status || 'Unverified');
+            // Memos / temporary certificates stay Temporary; otherwise priority to Verified
+            const finalCertStatus = hasTempCert
+              ? 'Temporary'
+              : ((isSdmsVerified || isAdmVerified) ? 'Verified' : (student.certificates_status || existingAdmCertStatus || 'Not Verified'));
+            const finalCertificationStatus = (hasTempCert || isSdmsVerified || isAdmVerified) ? 'Yes' : (json.certification_status || 'Unverified');
             leadData._joiningRegistrationExtras.certificates_status = finalCertStatus;
             leadData._joiningRegistrationExtras.certification_status = finalCertificationStatus;
 
@@ -781,8 +818,16 @@ async function syncStudentToAdmissions(admissionNumber, studentRecord = null) {
             if (!leadData._joiningRegistrationExtras || typeof leadData._joiningRegistrationExtras !== 'object') {
               leadData._joiningRegistrationExtras = {};
             }
-            const finalCertStatus = student.certificates_status || json.certificates_status || (isCertCompletedOrVerified ? 'Verified' : 'Unverified');
-            const finalCertificationStatus = json.certification_status || (isCertCompletedOrVerified ? 'Yes' : 'Unverified');
+            const hasTempCertForInsert =
+              isTemporaryCertStatus(student.certificates_status) ||
+              isTemporaryCertStatus(json.certificates_status) ||
+              hasAnyTemporaryCert(student) ||
+              hasAnyTemporaryCert(json) ||
+              hasAnyTemporaryCert(json?.registrationFormData?.certificate_checklist);
+            const finalCertStatus = hasTempCertForInsert
+              ? 'Temporary'
+              : (student.certificates_status || json.certificates_status || (isCertCompletedOrVerified ? 'Verified' : 'Unverified'));
+            const finalCertificationStatus = json.certification_status || ((hasTempCertForInsert || isCertCompletedOrVerified) ? 'Yes' : 'Unverified');
             leadData._joiningRegistrationExtras.certificates_status = finalCertStatus;
             leadData._joiningRegistrationExtras.certification_status = finalCertificationStatus;
 
@@ -1005,25 +1050,38 @@ async function syncAdmissionsToStudent(admissionNumber) {
       certUpdates['ug_cmm'] = certUpdates['ug_cmm'] && certUpdates['ug_cmm'] !== 'No' ? certUpdates['ug_cmm'] : 'Yes';
     }
 
-    // Resolve final certificate status - PRIORITY TO VERIFIED ON BOTH SIDES
+    // Resolve final certificate status - Memos/Temporary take priority over Verified
     const isAdmVerified = isPositiveCertStatus(extras.certificates_status) || 
                           isPositiveCertStatus(adm.status) || 
                           (adm.document_transfer_certificate === 'received' && adm.document_study_certificate === 'received');
     const isSdmsVerified = isPositiveCertStatus(student.certificates_status) || isPositiveCertStatus(sData.certificates_status);
-    const finalCertStatus = (isSdmsVerified || isAdmVerified) ? 'Verified' : (extras.certificates_status || student.certificates_status || 'Not Verified');
+    const hasTempCert =
+      isTemporaryCertStatus(extras.certificates_status) ||
+      isTemporaryCertStatus(student.certificates_status) ||
+      isTemporaryCertStatus(sData.certificates_status) ||
+      hasAnyTemporaryCert(chk) ||
+      hasAnyTemporaryCert(certUpdates) ||
+      hasAnyTemporaryCert(sData) ||
+      hasAnyTemporaryCert(sData.registrationFormData?.certificate_checklist);
+    const finalCertStatus = hasTempCert
+      ? 'Temporary'
+      : ((isSdmsVerified || isAdmVerified) ? 'Verified' : (extras.certificates_status || student.certificates_status || 'Not Verified'));
 
     certUpdates['certificates_status'] = finalCertStatus;
     certUpdates['certificates_verified'] = finalCertStatus === 'Verified';
-    certUpdates['certification_status'] = (isSdmsVerified || isAdmVerified) ? 'Yes' : (extras.certification_status || 'Unverified');
+    certUpdates['certification_status'] = (hasTempCert || isSdmsVerified || isAdmVerified) ? 'Yes' : (extras.certification_status || 'Unverified');
 
     // Priority to positive/submitted certificate values (Yes/Memo/Original ALWAYS takes priority over No/pending)
+    const statusFieldsToSkip = new Set(['certificates_status', 'certificates_verified', 'certification_status']);
     for (const [k, v] of Object.entries(sData)) {
+      if (statusFieldsToSkip.has(k)) continue;
       if (isPositiveCertValue(v) && !isPositiveCertValue(certUpdates[k])) {
         certUpdates[k] = v;
       }
     }
     const existingChk = sData.registrationFormData?.certificate_checklist || {};
     for (const [k, v] of Object.entries(existingChk)) {
+      if (statusFieldsToSkip.has(k)) continue;
       if (isPositiveCertValue(v) && !isPositiveCertValue(certUpdates[k])) {
         certUpdates[k] = v;
       }

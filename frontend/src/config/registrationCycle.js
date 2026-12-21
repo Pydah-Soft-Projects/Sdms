@@ -79,6 +79,8 @@ export const isCertificatesStatusComplete = (status) => {
     normalized.includes('not verified')
     || normalized === 'unverified'
     || normalized.includes('unverified')
+    || normalized.includes('temporary')
+    || normalized.includes('temporarily')
   ) {
     return false;
   }
@@ -87,5 +89,5 @@ export const isCertificatesStatusComplete = (status) => {
 
 export const isCertificatesStatusTemporary = (status) => {
   const normalized = String(status || '').trim().toLowerCase();
-  return normalized.includes('temporary');
+  return normalized.includes('temporary') || normalized.includes('temporarily');
 };

@@ -34,7 +34,7 @@ const isPromotionCompleteForCycle = () => true;
 
 const normalizeCertificatesStatus = (status) => String(status || '').trim().toLowerCase();
 
-/** True only for Verified/completed — excludes "Not Verified" / "Unverified". */
+/** True only for Verified/completed — excludes "Not Verified" / "Unverified" / "Temporary". */
 const isCertificatesStatusComplete = (status) => {
   const normalized = normalizeCertificatesStatus(status);
   if (!normalized) return false;
@@ -43,6 +43,8 @@ const isCertificatesStatusComplete = (status) => {
     normalized.includes('not verified')
     || normalized === 'unverified'
     || normalized.includes('unverified')
+    || normalized.includes('temporary')
+    || normalized.includes('temporarily')
   ) {
     return false;
   }
@@ -51,7 +53,7 @@ const isCertificatesStatusComplete = (status) => {
 
 const isCertificatesStatusTemporary = (status) => {
   const normalized = normalizeCertificatesStatus(status);
-  return normalized.includes('temporary');
+  return normalized.includes('temporary') || normalized.includes('temporarily');
 };
 
 const certificatesVerifiedSql = (alias = 's') => `(
@@ -62,12 +64,16 @@ const certificatesVerifiedSql = (alias = 's') => `(
     AND ${alias}.certificates_status NOT LIKE '%not verified%'
     AND ${alias}.certificates_status NOT LIKE '%Unverified%'
     AND ${alias}.certificates_status NOT LIKE '%unverified%'
+    AND ${alias}.certificates_status NOT LIKE '%Temporary%'
+    AND ${alias}.certificates_status NOT LIKE '%temporary%'
+    AND ${alias}.certificates_status NOT LIKE '%Temporarily%'
+    AND ${alias}.certificates_status NOT LIKE '%temporarily%'
   )
 )`;
 
 const certificatesTemporarySql = (alias = 's') => `(
-  ${alias}.certificates_status = 'Temporary'
-  OR ${alias}.certificates_status = 'temporary'
+  LOWER(COALESCE(${alias}.certificates_status, '')) LIKE '%temporary%'
+  OR LOWER(COALESCE(${alias}.certificates_status, '')) LIKE '%temporarily%'
 )`;
 
 const stampVerificationForCycle = (studentData, type, currentYear, currentSemester) => {

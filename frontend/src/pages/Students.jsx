@@ -113,6 +113,7 @@ import {
   isParentMobileVerifiedForCycle,
   isPromotionCompleteForCycle,
   isCertificatesStatusComplete,
+  isCertificatesStatusTemporary,
   REGISTRATION_EMPTY_DISPLAY
 } from '../config/registrationCycle';
 import {
@@ -155,6 +156,7 @@ const STUDENT_STATUS_OPTIONS = [
 // Certificate status options
 const CERTIFICATES_STATUS_OPTIONS = [
   'Verified',
+  'Temporary',
   'Unverified',
   'Submitted',
   'Pending',
@@ -5924,6 +5926,7 @@ const Students = () => {
 
                 const certStatus = (selectedStudent.certificates_status || studentData.certificates_status || '').toLowerCase();
                 const isCertComplete = isCertificatesStatusComplete(certStatus);
+                const isCertTemporary = isCertificatesStatusTemporary(certStatus);
 
                 const feeStatus = (selectedStudent.fee_status || studentData.fee_status || '').toLowerCase();
                 const isFeeComplete = ['no due', 'no_due', 'permitted', 'completed', 'nodue'].some(s => feeStatus.includes(s));
@@ -6016,7 +6019,7 @@ const Students = () => {
                           <span className={`text-[9px] font-black px-2 py-0.5 rounded-full ${
                             isCertComplete ? 'bg-[var(--success-light)] text-success' : 'bg-[var(--warning-light)] text-warning'
                           }`}>
-                            {isCertComplete ? 'Completed' : (certStatus || 'Pending')}
+                            {isCertComplete ? 'Completed' : (isCertTemporary ? 'Temporary' : (certStatus || 'Pending'))}
                           </span>
                         </div>
 
@@ -6149,7 +6152,7 @@ const Students = () => {
                                 <h5 className="font-extrabold text-sm text-main mt-0.5">Certificate Status</h5>
                               </div>
                             </div>
-                            <StatusBadge completed={isCertComplete} optional={optSet.has('certificates')} text={certStatus} />
+                            <StatusBadge completed={isCertComplete} optional={optSet.has('certificates')} text={isCertTemporary ? 'Temporary' : certStatus} />
                           </div>
 
                           <p className="text-xs text-muted-text">Verification of student certificates & credentials</p>

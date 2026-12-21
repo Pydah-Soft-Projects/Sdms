@@ -456,8 +456,14 @@ const PublicForm = () => {
       if (typeof val === 'string' && val.trim() !== '' && val.toLowerCase() !== 'no') return true;
       return false;
     });
+    const hasTemporary = certificates.some(cert => {
+      const val = certificateStatus[cert.key];
+      if (typeof val !== 'string') return false;
+      const lower = val.toLowerCase();
+      return lower.includes('memo') || lower.includes('temporary');
+    });
     if (allYes && certificates.length > 0) {
-      setFormData(prev => ({ ...prev, certificates_status: 'Verified' }));
+      setFormData(prev => ({ ...prev, certificates_status: hasTemporary ? 'Temporary' : 'Verified' }));
     } else {
       setFormData(prev => ({ ...prev, certificates_status: 'Unverified' }));
     }

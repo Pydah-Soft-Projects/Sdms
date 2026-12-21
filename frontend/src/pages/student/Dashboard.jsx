@@ -808,7 +808,7 @@ const Dashboard = () => {
                 icon: BookOpen,
                 iconBg: 'bg-[var(--primary-light)]',
                 iconColor: 'text-[var(--primary)]',
-                enabled: true
+                enabled: isEnabled('academic')
             },
             {
                 key: 'fees',
@@ -838,7 +838,7 @@ const Dashboard = () => {
                 icon: FileText,
                 iconBg: 'bg-[var(--primary-light)]',
                 iconColor: 'text-[var(--info)]',
-                enabled: true
+                enabled: isEnabled('internal-marks')
             },
             {
                 key: 'library',
@@ -896,7 +896,7 @@ const Dashboard = () => {
                 icon: RiBookOpenLine,
                 iconBg: 'bg-[var(--primary-light)]',
                 iconColor: 'text-[var(--primary)]',
-                enabled: true
+                enabled: isEnabled('academic')
             },
             {
                 key: 'services',
@@ -975,14 +975,14 @@ const Dashboard = () => {
     const mobileMenuActions = useMemo(() => {
         return [
             { key: 'attendance', label: 'Attendance', path: '/student/attendance', image: '/mobile-screen-dashbaord-pngs/attendance.webp', enabled: isEnabled('attendance') },
-            { key: 'academic', label: 'Academic', path: '/student/academic-content', image: '/mobile-screen-dashbaord-pngs/academic.webp', enabled: true },
+            { key: 'academic', label: 'Academic', path: '/student/academic-content', image: '/mobile-screen-dashbaord-pngs/academic.webp', enabled: isEnabled('academic') },
             { key: 'fees', label: 'Fees', path: '/student/fees', image: '/mobile-screen-dashbaord-pngs/fees.webp', enabled: isEnabled('fees') },
             { key: 'timetable', label: 'Timetable', path: '/student/timetable', image: '/mobile-screen-dashbaord-pngs/timetable.webp', enabled: isEnabled('timetable') },
-            { key: 'internal-marks', label: 'Results', path: '/student/internal-marks', image: '/mobile-screen-dashbaord-pngs/results.webp', enabled: true },
+            { key: 'internal-marks', label: 'Results', path: '/student/internal-marks', image: '/mobile-screen-dashbaord-pngs/results.webp', enabled: isEnabled('internal-marks') },
             { key: 'library', label: 'Library', path: '/student/library', image: '/mobile-screen-dashbaord-pngs/resources.webp', enabled: isEnabled('library') },
             { key: 'semester-registration', label: 'Sem Reg.', path: '/student/semester-registration', image: '/mobile-screen-dashbaord-pngs/semester-registration.webp', enabled: isEnabled('semester-registration') },
             { key: 'clubs', label: 'Clubs', path: '/student/clubs', image: '/mobile-screen-dashbaord-pngs/clubs.webp', enabled: isEnabled('clubs') },
-            { key: 'crt-portal', label: 'CRT Portal', isCrt: true, image: '/mobile-screen-dashbaord-pngs/crt-portal.webp', enabled: true },
+            { key: 'crt-portal', label: 'CRT Portal', isCrt: true, image: '/mobile-screen-dashbaord-pngs/crt-portal.webp', enabled: isEnabled('crt') },
             { key: 'services', label: 'Services', path: '/student/services', image: '/mobile-screen-dashbaord-pngs/services.webp', enabled: isEnabled('services') },
             { key: 'my-tickets', label: 'Complaints', path: '/student/my-tickets', image: '/mobile-screen-dashbaord-pngs/my-tickets.webp', enabled: isEnabled('my-tickets') },
             { key: 'internship', label: 'Internship', path: '/student/internship', image: '/mobile-screen-dashbaord-pngs/internship.webp', enabled: hasInternship && isEnabled('internship') },
@@ -990,7 +990,7 @@ const Dashboard = () => {
             { key: 'hostel', label: 'Hostel', path: '/student/hostel', image: '/mobile-screen-dashbaord-pngs/hostel.webp', enabled: hasHostelAccount && isEnabled('hostel') },
             { key: 'scholarship', label: 'Scholarship', path: '/student/scholarship', image: '/mobile-screen-dashbaord-pngs/scholarship.webp', enabled: isEnabled('scholarship') },
             { key: 'feedback', label: 'Feedback', path: '/student/feedback', image: '/mobile-screen-dashbaord-pngs/feedback.webp', enabled: isEnabled('feedback') },
-            { key: 'polls', label: 'Polls', path: '/student/announcements', image: '/mobile-screen-dashbaord-pngs/polls.webp', enabled: isEnabled('announcements') },
+            { key: 'polls', label: 'Polls', path: '/student/announcements', image: '/mobile-screen-dashbaord-pngs/polls.webp', enabled: isEnabled('polls') },
         ].filter(item => item.enabled);
     }, [layoutSettings, hasInternship, hasTransportPass, hasHostelAccount]);
 

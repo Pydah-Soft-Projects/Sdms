@@ -90,13 +90,24 @@ const StudentLayout = ({ children }) => {
     const { user, logout } = useAuthStore();
     const { unreadCount } = useNotificationStore();
 
-    const mobileTabs = [
-        { key: 'home', label: 'Home', path: '/student/dashboard', icon: Home },
-        { key: 'attendance', label: 'Attendance', path: '/student/attendance', icon: CalendarCheck },
-        { key: 'fees', label: 'Fees', path: '/student/fees', icon: CreditCard },
-        { key: 'announcements', label: 'Events', path: '/student/announcements', icon: Bell, showBadge: true },
-        { key: 'profile', label: 'Profile', path: '/student/profile', icon: User },
+    const rawMobileTabs = [
+        { key: 'home', layoutKey: 'dashboard', label: 'Home', path: '/student/dashboard', icon: Home, alwaysShow: true },
+        { key: 'attendance', layoutKey: 'attendance', label: 'Attendance', path: '/student/attendance', icon: CalendarCheck },
+        { key: 'fees', layoutKey: 'fees', label: 'Fees', path: '/student/fees', icon: CreditCard },
+        { key: 'announcements', layoutKey: 'announcements', label: 'Events', path: '/student/announcements', icon: Bell, showBadge: true },
+        { key: 'profile', layoutKey: 'profile', label: 'Profile', path: '/student/profile', icon: User, alwaysShow: true },
     ];
+    const mobileTabs = rawMobileTabs.filter((tab) => {
+        if (tab.alwaysShow || !layoutSettings) return true;
+        if (tab.key === 'announcements') {
+            return !(
+                layoutSettings.announcements === false &&
+                layoutSettings.events === false &&
+                layoutSettings.polls === false
+            );
+        }
+        return layoutSettings[tab.layoutKey] !== false;
+    });
     const activeMobileTabIndex = mobileTabs.findIndex(
         (tab) => location.pathname === tab.path || location.pathname.startsWith(`${tab.path}/`)
     );
@@ -370,18 +381,25 @@ const StudentLayout = ({ children }) => {
         }
     }, [location.pathname, isPending]);
 
-    // If AI Assistant or Library is disabled in layout settings, block direct access
+    // Block direct URL access for any module disabled in Student Portal Layout settings
     useEffect(() => {
-        if (layoutSettings) {
-            if ((layoutSettings['ai-assistant'] === false || layoutSettings.ai_assistant === false) && location.pathname === '/student/ai-assistant') {
-                navigate('/student/dashboard', { replace: true });
-            }
-            if (layoutSettings.library === false && location.pathname === '/student/library') {
-                navigate('/student/dashboard', { replace: true });
-            }
-            if (layoutSettings.hostel === false && location.pathname === '/student/hostel') {
-                navigate('/student/dashboard', { replace: true });
-            }
+        if (!layoutSettings) return;
+        const path = location.pathname;
+        if (!path.startsWith('/student/')) return;
+        const slug = path.replace('/student/', '').split('/')[0];
+        if (!slug || slug === 'dashboard' || slug === 'profile' || slug === 'notifications') return;
+
+        const keyMap = {
+            'academic-content': 'academic',
+        };
+        const layoutKey = keyMap[slug] || slug;
+
+        const isDisabled =
+            layoutSettings[layoutKey] === false ||
+            (layoutKey === 'ai-assistant' && layoutSettings.ai_assistant === false);
+
+        if (isDisabled) {
+            navigate('/student/dashboard', { replace: true });
         }
     }, [location.pathname, layoutSettings, navigate]);
 
@@ -461,7 +479,9 @@ const StudentLayout = ({ children }) => {
 
         if (layoutSettings) {
             const key = item.path.replace('/student/', '');
-            if (!item.isCrtApp) {
+            if (item.isCrtApp) {
+                if (layoutSettings.crt === false) return false;
+            } else {
                 if (layoutSettings[key] === false) return false;
                 if (key === 'ai-assistant' && layoutSettings.ai_assistant === false) return false;
             }
@@ -741,11 +761,11 @@ const StudentLayout = ({ children }) => {
                     paddingBottom: 'env(safe-area-inset-bottom, 0px)',
                 }}
             >
-                {activeMobileTabIndex >= 0 && (
+                {activeMobileTabIndex >= 0 && mobileTabs.length > 0 && (
                     <div
                         className="absolute top-0 h-[2.5px] w-[48px] bg-[#1E3A8A] rounded-b-[1px] z-10 transition-all duration-300 ease-out"
                         style={{
-                            left: `calc(${activeMobileTabIndex} * 20% + 10% - 24px)`,
+                            left: `calc(${activeMobileTabIndex} * ${100 / mobileTabs.length}% + ${50 / mobileTabs.length}% - 24px)`,
                         }}
                     />
                 )}

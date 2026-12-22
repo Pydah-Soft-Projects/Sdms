@@ -146,6 +146,9 @@ const ServiceRequests = () => {
     const [actionData, setActionData] = useState({ collect_date: '', admin_note: '' });
     const [previewUrl, setPreviewUrl] = useState(null);
     const [printWithHeader, setPrintWithHeader] = useState(true);
+    const [showPrintOrientationModal, setShowPrintOrientationModal] = useState(false);
+    const [pendingPrintAfterLoad, setPendingPrintAfterLoad] = useState(false);
+    const [preparingPrint, setPreparingPrint] = useState(false);
     const [editingStudent, setEditingStudent] = useState(null);
     const [studentForm, setStudentForm] = useState({});
 
@@ -926,25 +929,41 @@ const ServiceRequests = () => {
         }
     };
 
-    const generatePreview = async (request, withHeader = printWithHeader) => {
+    const generatePreview = async (request, withHeader = printWithHeader, orientation = null, triggerPrint = false) => {
         try {
             setSelectedRequest(request);
             setPrintWithHeader(withHeader);
+            if (triggerPrint) setPreparingPrint(true);
             const toastId = toast.loading(withHeader ? 'Generating preview (with header)...' : 'Generating preview (only content)...');
+            const params = { include_header: withHeader };
+            if (orientation) params.orientation = orientation;
             const response = await api.get(`/services/requests/${request.id}/download`, {
-                params: { include_header: withHeader },
+                params,
                 responseType: 'blob'
             });
 
             const blob = new Blob([response.data], { type: 'application/pdf' });
             const url = window.URL.createObjectURL(blob);
+            if (triggerPrint) {
+                setPendingPrintAfterLoad(true);
+            }
             setPreviewUrl(url); // Set preview URL to open modal
 
             toast.dismiss(toastId);
         } catch (error) {
             console.error(error);
+            if (triggerPrint) {
+                setPreparingPrint(false);
+                setPendingPrintAfterLoad(false);
+            }
             toast.error('Preview failed. Check if payment is cleared.');
         }
+    };
+
+    const handleSelectPrintOrientation = async (orientation) => {
+        if (!selectedRequest) return;
+        setShowPrintOrientationModal(false);
+        await generatePreview(selectedRequest, printWithHeader, orientation, true);
     };
 
     // Helper to just print if user skips editing
@@ -2121,29 +2140,88 @@ const ServiceRequests = () => {
 
                             <div className="flex items-center gap-3">
                                 <button
-                                    onClick={() => {
-                                        const iframe = document.getElementById('pdf-preview-frame');
-                                        if (iframe) iframe.contentWindow.print();
-                                    }}
-                                    className="px-4 py-2 bg-primary text-white rounded-lg font-bold hover:bg-primary-hover transition flex items-center gap-2 shadow-sm"
+                                    onClick={() => setShowPrintOrientationModal(true)}
+                                    disabled={preparingPrint}
+                                    className="px-4 py-2 bg-primary text-white rounded-lg font-bold hover:bg-primary-hover transition flex items-center gap-2 shadow-sm disabled:opacity-60"
                                 >
-                                    <Printer size={18} /> Print Certificate
+                                    <Printer size={18} /> {preparingPrint ? 'Preparing...' : 'Print Certificate'}
                                 </button>
                                 <button
-                                    onClick={() => setPreviewUrl(null)}
+                                    onClick={() => {
+                                        setPreviewUrl(null);
+                                        setShowPrintOrientationModal(false);
+                                        setPendingPrintAfterLoad(false);
+                                        setPreparingPrint(false);
+                                    }}
                                     className="p-2 hover:bg-background rounded-full transition"
                                 >
                                     <X size={24} className="text-muted-text" />
                                 </button>
                             </div>
                         </div>
-                        <div className="flex-1 bg-background p-4">
+                        <div className="flex-1 bg-background p-4 relative">
                             <iframe
                                 id="pdf-preview-frame"
                                 src={previewUrl}
+                                onLoad={(e) => {
+                                    if (pendingPrintAfterLoad) {
+                                        setPendingPrintAfterLoad(false);
+                                        setPreparingPrint(false);
+                                        setTimeout(() => {
+                                            e.target?.contentWindow?.focus();
+                                            e.target?.contentWindow?.print();
+                                        }, 200);
+                                    }
+                                }}
                                 className="w-full h-full rounded-lg shadow-inner bg-surface"
                                 title="Certificate Preview"
                             />
+
+                            {showPrintOrientationModal && (
+                                <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-4 rounded-b-xl">
+                                    <div className="bg-surface border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 animate-scale-in">
+                                        <div className="flex items-center justify-between mb-2">
+                                            <h3 className="text-lg font-bold text-main flex items-center gap-2">
+                                                <Printer size={18} className="text-primary" /> Choose Print Orientation
+                                            </h3>
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowPrintOrientationModal(false)}
+                                                className="p-1.5 rounded-lg hover:bg-background text-muted-text"
+                                            >
+                                                <X size={18} />
+                                            </button>
+                                        </div>
+                                        <p className="text-sm text-sub mb-5">
+                                            Select whether you want to print this certificate vertically or horizontally.
+                                        </p>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleSelectPrintOrientation('portrait')}
+                                                className="flex flex-col items-center justify-center gap-2.5 p-4 rounded-xl border-2 border-border hover:border-primary hover:bg-primary/5 transition group"
+                                            >
+                                                <div className="w-9 h-12 rounded border-2 border-sub group-hover:border-primary bg-background transition" />
+                                                <div className="text-center">
+                                                    <div className="font-bold text-sm text-main">Vertical Print</div>
+                                                    <div className="text-xs text-muted-text">Portrait</div>
+                                                </div>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleSelectPrintOrientation('landscape')}
+                                                className="flex flex-col items-center justify-center gap-2.5 p-4 rounded-xl border-2 border-border hover:border-primary hover:bg-primary/5 transition group"
+                                            >
+                                                <div className="w-12 h-9 rounded border-2 border-sub group-hover:border-primary bg-background transition" />
+                                                <div className="text-center">
+                                                    <div className="font-bold text-sm text-main">Horizontal Print</div>
+                                                    <div className="text-xs text-muted-text">Landscape</div>
+                                                </div>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>

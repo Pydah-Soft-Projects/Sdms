@@ -1257,9 +1257,12 @@ exports.downloadCertificate = async (req, res) => {
       );
     }
 
-    // Header Option: whether to include headers or print only content (for pre-printed letterheads)
+    // Header & Orientation Options
     const includeHeader = req.query.include_header !== "false" && req.query.include_header !== "0" && req.query.with_header !== "false";
-    const genOptions = { includeHeader };
+    const orientationParam = ["portrait", "landscape"].includes(String(req.query.orientation || "").toLowerCase())
+      ? String(req.query.orientation).toLowerCase()
+      : null;
+    const genOptions = { includeHeader, orientation: orientationParam };
 
     let parsedDynamicConfig = request.template_config;
     if (typeof parsedDynamicConfig === "string") {
@@ -1393,6 +1396,7 @@ exports.downloadCertificate = async (req, res) => {
         );
         const enrichedConfig = {
           ...config,
+          page_orientation: orientationParam || config?.page_orientation,
           header_height: headerHeightVal,
           header_image_url: collegeDetails.header_image_url,
           footer_image_url: collegeDetails.footer_image_url || config?.footer_image_url || null,

@@ -232,9 +232,14 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
   const fileName = `study_certificate_${student.admission_number}_${Date.now()}.pdf`;
   const filePath = path.join(tempDir, fileName);
 
+  const layout =
+    options?.orientation === "portrait" || options?.orientation === "landscape"
+      ? options.orientation
+      : "landscape";
+
   const doc = new PDFDocument({
     size: "A5", // A5 as requested
-    layout: "landscape",
+    layout,
     margin: 40, // Reduced margin for A5
   });
 
@@ -573,9 +578,14 @@ const generateRefundApplication = async (student, request, collegeDetails, optio
   const tempDir = os.tmpdir();
   const fileName = `refund_application_${student.admission_number}_${Date.now()}.pdf`;
   const filePath = path.join(tempDir, fileName);
+  const layout =
+    options?.orientation === "portrait" || options?.orientation === "landscape"
+      ? options.orientation
+      : "portrait";
 
   const doc = new PDFDocument({
     size: "A4",
+    layout,
     margin: 40,
   });
 
@@ -944,7 +954,10 @@ const generateDynamicCertificate = async (
 
   const doc = new PDFDocument({
     size: config.size || "A4",
-    layout: config.layout || "portrait",
+    layout:
+      options?.orientation === "portrait" || options?.orientation === "landscape"
+        ? options.orientation
+        : config.layout || "portrait",
     margin: 0, // We control positioning manually
   });
 
@@ -1126,9 +1139,14 @@ const generateCustodianCertificate = async (
   const tempDir = os.tmpdir();
   const fileName = `custodian_certificate_${student.admission_number}_${Date.now()}.pdf`;
   const filePath = path.join(tempDir, fileName);
+  const layout =
+    options?.orientation === "portrait" || options?.orientation === "landscape"
+      ? options.orientation
+      : "portrait";
 
   const doc = new PDFDocument({
     size: "A4",
+    layout,
     margin: 40,
   });
 
@@ -1348,7 +1366,11 @@ const generateTemplatedCertificate = async (
   let pageLayout = "portrait";
 
   if (template.page_size) pageSize = template.page_size;
-  if (template.page_orientation) pageLayout = template.page_orientation;
+  if (options?.orientation === "portrait" || options?.orientation === "landscape") {
+    pageLayout = options.orientation;
+  } else if (template.page_orientation) {
+    pageLayout = template.page_orientation;
+  }
 
   const doc = new PDFDocument({
     size: pageSize,
@@ -1495,6 +1517,123 @@ const generateTemplatedCertificate = async (
     ? pageHeight - Math.max(paddingBottom, footerHeight + 10)
     : pageHeight - paddingBottom - 10;
 
+  // Measure a single text section's content height and empty line count
+  const measureSectionMetrics = (content, fSize, lGap, sigBlockH = 42, scale = 1) => {
+    if (!content || content.trim() === "") return { height: 0, emptyLines: 0 };
+    const rawLines = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+    let emptyLines = 0;
+    let height = 0;
+    let inTableCount = false;
+
+    rawLines.forEach((l) => {
+      const tr = l.trim();
+      if (/^\[table\]/i.test(tr)) { inTableCount = true; return; }
+      if (/^\[\/table\]/i.test(tr)) { inTableCount = false; height += 10; return; }
+      if (inTableCount) {
+        if (/^\[tr\]/i.test(tr)) height += Math.max(fSize * 1.8, 22);
+        return;
+      }
+      if (!tr) {
+        emptyLines++;
+        return;
+      }
+      if (/__PRINCIPAL_SIGNATURE__/i.test(tr)) {
+        height += sigBlockH;
+        return;
+      }
+      if (/^[-=*]{3,}$/.test(tr)) {
+        height += 14;
+        return;
+      }
+      let sz = fSize;
+      const sm = l.match(/\[size:(\d+)\]/i);
+      if (sm) sz = Math.min(Math.max(parseInt(sm[1], 10) * scale, 7), 28);
+      const isB = /\[(b|bold)\]/i.test(l);
+      const fn = isB ? "Helvetica-Bold" : "Helvetica";
+      const clean = l.replace(/\[\/?(?:b|bold|i|italic|u|underline|s|strike|sub|sup|size:\d+|color:[^\]]+|font:[^\]]+|highlight:[^\]]+|center|left|right|justify)\]/gi, "");
+      height += doc.font(fn).fontSize(sz).heightOfString(clean, {
+        width: contentWidth,
+        align: "left",
+        lineGap: lGap,
+      }) + lGap + 2;
+    });
+
+    return { height, emptyLines };
+  };
+
+  // Validate spacing values and auto-fit all active sections onto a single page
+  const baseFontSize = Math.min(
+    Math.max(parseInt(template.font_size) || 12, 8),
+    24,
+  );
+  const spacingMultiplier = parseFloat(template.line_spacing) || 1.6;
+  let effectiveFontSize = baseFontSize;
+  let effectiveLineGap = Math.max((spacingMultiplier - 1.0) * baseFontSize * 0.8, 2);
+  let effectiveEmptyLineHeight = Math.max(Math.round(baseFontSize * spacingMultiplier * 0.8), 12);
+  let effectiveSigHeight = 36;
+  let effectiveSizeScale = 1;
+
+  let topSpacing = Math.min(Math.max(parseInt(template.top_spacing) || 15, 5), 50);
+  let middleSpacing = Math.min(Math.max(parseInt(template.middle_spacing) || 15, 5), 50);
+  let bottomSpacing = Math.min(Math.max(parseInt(template.bottom_spacing) || 15, 5), 50);
+
+  const activeSections = [];
+  if (includeHeader && !headerRendered && processedContent.topContent) {
+    activeSections.push({ content: processedContent.topContent, spacing: topSpacing, key: "top" });
+  }
+  if (processedContent.middleContent) {
+    activeSections.push({ content: processedContent.middleContent, spacing: middleSpacing, key: "middle" });
+  }
+  if (processedContent.bottomContent) {
+    activeSections.push({ content: processedContent.bottomContent, spacing: bottomSpacing, key: "bottom" });
+  }
+
+  const totalBudget = Math.max((maxContentY - currentY) * 0.92, 90);
+  const computeTotalNeeded = (fSize, lGap, emptyH, sigH, scale, spacings) => {
+    let sum = 0;
+    let totalEmpty = 0;
+    activeSections.forEach((sec, idx) => {
+      const m = measureSectionMetrics(sec.content, fSize, lGap, sigH + 6, scale);
+      sum += m.height;
+      totalEmpty += m.emptyLines;
+      if (idx < activeSections.length - 1) {
+        sum += spacings[sec.key];
+      }
+    });
+    return { needed: sum + totalEmpty * emptyH, contentOnly: sum, totalEmpty };
+  };
+
+  let spacingsMap = { top: topSpacing, middle: middleSpacing, bottom: bottomSpacing };
+  let stats = computeTotalNeeded(effectiveFontSize, effectiveLineGap, effectiveEmptyLineHeight, effectiveSigHeight, effectiveSizeScale, spacingsMap);
+
+  // 1. Compress blank lines first if content overflows single page
+  if (stats.needed > totalBudget && stats.totalEmpty > 0) {
+    const excess = stats.needed - totalBudget;
+    const reduceBy = Math.min(Math.ceil(excess / stats.totalEmpty), effectiveEmptyLineHeight - 2);
+    effectiveEmptyLineHeight = Math.max(effectiveEmptyLineHeight - reduceBy, 2);
+    stats = computeTotalNeeded(effectiveFontSize, effectiveLineGap, effectiveEmptyLineHeight, effectiveSigHeight, effectiveSizeScale, spacingsMap);
+  }
+
+  // 2. Compress line gap and inter-section spacing if still overflowing
+  if (stats.needed > totalBudget) {
+    effectiveLineGap = 0.5;
+    topSpacing = Math.min(topSpacing, 4);
+    middleSpacing = Math.min(middleSpacing, 4);
+    bottomSpacing = Math.min(bottomSpacing, 4);
+    spacingsMap = { top: topSpacing, middle: middleSpacing, bottom: bottomSpacing };
+    stats = computeTotalNeeded(effectiveFontSize, effectiveLineGap, effectiveEmptyLineHeight, effectiveSigHeight, effectiveSizeScale, spacingsMap);
+  }
+
+  // 3. Gently scale font and signature height if still taller than single-page budget (e.g. A5 landscape)
+  if (stats.needed > totalBudget && stats.needed > 0) {
+    const fitScale = Math.max(0.62, (totalBudget / stats.needed) * 0.92);
+    effectiveSizeScale = fitScale;
+    effectiveFontSize = Math.max(7.5, baseFontSize * fitScale);
+    effectiveLineGap = Math.max(0.5, effectiveLineGap * fitScale);
+    effectiveEmptyLineHeight = Math.max(2, effectiveEmptyLineHeight * fitScale);
+    effectiveSigHeight = Math.max(20, Math.round(36 * fitScale));
+  }
+
   // Helper function to render text section with justify alignment and dynamic formatting
   const renderSection = (content, yPosition, additionalSpacing = 15) => {
     if (!content || content.trim() === "") return yPosition;
@@ -1502,56 +1641,9 @@ const generateTemplatedCertificate = async (
     const rawLines = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
     let y = yPosition;
 
-    // Validate font size & line spacing
-    const fontSize = Math.min(
-      Math.max(parseInt(template.font_size) || 12, 8),
-      24,
-    );
-    const spacingMultiplier = parseFloat(template.line_spacing) || 1.6;
-    const lineGap = Math.max((spacingMultiplier - 1.0) * fontSize * 0.8, 2);
-    let emptyLineHeight = Math.max(Math.round(fontSize * spacingMultiplier * 0.8), 12);
-
-    // Pre-calculate total height and auto-fit empty lines to ensure the full certificate fits on page 1
-    const availableHeight = maxContentY - yPosition;
-    let emptyLineCount = 0;
-    let estimatedTotalHeight = 0;
-    let inTableCount = false;
-
-    rawLines.forEach((l) => {
-      const tr = l.trim();
-      if (/^\[table\]/i.test(tr)) { inTableCount = true; return; }
-      if (/^\[\/table\]/i.test(tr)) { inTableCount = false; estimatedTotalHeight += 10; return; }
-      if (inTableCount) {
-        if (/^\[tr\]/i.test(tr)) estimatedTotalHeight += Math.max(fontSize * 1.8, 22);
-        return;
-      }
-      if (!tr) {
-        emptyLineCount++;
-        return;
-      }
-      if (/__PRINCIPAL_SIGNATURE__/i.test(tr)) {
-        estimatedTotalHeight += 42;
-        return;
-      }
-      let sz = fontSize;
-      const sm = l.match(/\[size:(\d+)\]/i);
-      if (sm) sz = Math.min(Math.max(parseInt(sm[1], 10), 7), 28);
-      const isB = /\[(b|bold)\]/i.test(l);
-      const fn = isB ? "Helvetica-Bold" : "Helvetica";
-      const clean = l.replace(/\[\/?(?:b|bold|i|italic|u|underline|s|strike|sub|sup|size:\d+|color:[^\]]+|font:[^\]]+|highlight:[^\]]+|center|left|right|justify)\]/gi, "");
-      estimatedTotalHeight += doc.font(fn).fontSize(sz).heightOfString(clean, {
-        width: contentWidth,
-        align: "left",
-        lineGap: lineGap,
-      });
-    });
-
-    const neededTotal = estimatedTotalHeight + (emptyLineCount * emptyLineHeight);
-    if (neededTotal > availableHeight && emptyLineCount > 0) {
-      const excess = neededTotal - availableHeight;
-      const reduceBy = Math.min(Math.ceil(excess / emptyLineCount), emptyLineHeight - 6);
-      emptyLineHeight = Math.max(emptyLineHeight - reduceBy, 6);
-    }
+    const fontSize = effectiveFontSize;
+    const lineGap = effectiveLineGap;
+    const emptyLineHeight = effectiveEmptyLineHeight;
 
     let inTable = false;
     let tableRows = [];
@@ -1719,14 +1811,14 @@ const generateTemplatedCertificate = async (
 
       // 5.55 Render Principal Signature image cleanly instead of raw binary text
       if (/__PRINCIPAL_SIGNATURE__/i.test(cleanLine)) {
-        const sigWidth = 105;
-        const sigHeight = 36;
+        const sigWidth = Math.round(105 * effectiveSizeScale);
+        const sigHeight = effectiveSigHeight;
         const textWithoutSig = cleanLine
           .replace(/__PRINCIPAL_SIGNATURE__/gi, "")
           .replace(/\[\/?(?:b|bold|size(?::\d+)?|color(?::[^\]]+)?|font(?::[^\]]+)?)\]/gi, "")
           .trim();
 
-        if (y + sigHeight + 10 > maxContentY) {
+        if (y + sigHeight + 4 > maxContentY) {
           doc.addPage({
             size: [pageWidth, pageHeight],
             margins: { top: paddingTop, bottom: paddingBottom, left: paddingLeft, right: paddingRight },
@@ -1841,7 +1933,7 @@ const generateTemplatedCertificate = async (
             else if (tagLower === "u" || tagLower === "underline") nextState.underline = true;
             else if (tagLower === "s" || tagLower === "strike") nextState.strike = true;
             else if (tagLower.startsWith("size:")) {
-              const parsed = Math.round(parseFloat(tagBody.slice(5)));
+              const parsed = Math.round(parseFloat(tagBody.slice(5)) * effectiveSizeScale);
               if (!isNaN(parsed)) nextState.size = Math.min(Math.max(parsed, 7), 36);
             } else if (tagLower.startsWith("color:")) {
               nextState.color = sanitizePdfColor(tagBody.slice(6));
@@ -1992,20 +2084,6 @@ const generateTemplatedCertificate = async (
 
     return y + additionalSpacing;
   };
-
-  // Validate spacing values
-  const topSpacing = Math.min(
-    Math.max(parseInt(template.top_spacing) || 15, 5),
-    50,
-  );
-  const middleSpacing = Math.min(
-    Math.max(parseInt(template.middle_spacing) || 15, 5),
-    50,
-  );
-  const bottomSpacing = Math.min(
-    Math.max(parseInt(template.bottom_spacing) || 15, 5),
-    50,
-  );
 
   // Render top section (only if header is enabled and no graphic header image was already rendered)
   if (includeHeader && !headerRendered && processedContent.topContent) {

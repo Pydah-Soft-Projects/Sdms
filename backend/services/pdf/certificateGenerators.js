@@ -1632,18 +1632,34 @@ const generateTemplatedCertificate = async (
     effectiveLineGap = Math.max(0.5, effectiveLineGap * fitScale);
     effectiveEmptyLineHeight = Math.max(2, effectiveEmptyLineHeight * fitScale);
     effectiveSigHeight = Math.max(20, Math.round(36 * fitScale));
+  } else if (stats.needed < totalBudget * 0.85) {
+    // 4. When there is plenty of vertical space on the page, spread out empty lines and line gaps evenly
+    if (stats.totalEmpty > 0) {
+      const targetFill = totalBudget * 0.88;
+      const extraPerEmpty = (targetFill - stats.needed) / stats.totalEmpty;
+      effectiveEmptyLineHeight = Math.min(28, effectiveEmptyLineHeight + Math.max(0, extraPerEmpty));
+      stats = computeTotalNeeded(effectiveFontSize, effectiveLineGap, effectiveEmptyLineHeight, effectiveSigHeight, effectiveSizeScale, spacingsMap);
+    }
+    if (stats.needed < totalBudget * 0.85) {
+      effectiveLineGap = Math.min(Math.max(effectiveLineGap, 6), baseFontSize * 0.75);
+      stats = computeTotalNeeded(effectiveFontSize, effectiveLineGap, effectiveEmptyLineHeight, effectiveSigHeight, effectiveSizeScale, spacingsMap);
+      if (stats.needed > totalBudget && stats.totalEmpty > 0) {
+        const trim = (stats.needed - totalBudget) / stats.totalEmpty;
+        effectiveEmptyLineHeight = Math.max(2, effectiveEmptyLineHeight - trim);
+      }
+    }
   }
 
   // Helper function to render text section with justify alignment and dynamic formatting
-  const renderSection = (content, yPosition, additionalSpacing = 15) => {
+  const renderSection = (content, yPosition, additionalSpacing = 15, overrides = {}) => {
     if (!content || content.trim() === "") return yPosition;
 
     const rawLines = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
     let y = yPosition;
 
-    const fontSize = effectiveFontSize;
-    const lineGap = effectiveLineGap;
-    const emptyLineHeight = effectiveEmptyLineHeight;
+    const fontSize = overrides.fontSize ?? effectiveFontSize;
+    const lineGap = overrides.lineGap ?? effectiveLineGap;
+    const emptyLineHeight = overrides.emptyLineHeight ?? effectiveEmptyLineHeight;
 
     let inTable = false;
     let tableRows = [];
@@ -2090,20 +2106,138 @@ const generateTemplatedCertificate = async (
     currentY = renderSection(processedContent.topContent, currentY, topSpacing);
   }
 
-  // Render middle section (required)
-  currentY = renderSection(
-    processedContent.middleContent,
-    currentY,
-    middleSpacing,
-  );
+  // Separate trailing Principal/signature sign-off into bottom block if bottomContent is empty
+  let effectiveMiddle = processedContent.middleContent || "";
+  let effectiveBottom = processedContent.bottomContent || "";
 
-  // Render bottom section
-  if (processedContent.bottomContent) {
-    currentY = renderSection(
-      processedContent.bottomContent,
-      currentY,
-      bottomSpacing,
+  if (!effectiveBottom.trim() && effectiveMiddle.trim()) {
+    const midLines = effectiveMiddle.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+    let sigIdx = -1;
+    for (let i = midLines.length - 1; i >= Math.max(0, midLines.length - 6); i--) {
+      const stripped = midLines[i]
+        .replace(/\[\/?[^\]]+\]/gi, "")
+        .trim();
+      if (!stripped) continue;
+      if (/__PRINCIPAL_SIGNATURE__/i.test(midLines[i]) || /^principal\b/i.test(stripped)) {
+        sigIdx = i;
+      } else {
+        break;
+      }
+    }
+    if (sigIdx > 0) {
+      effectiveBottom = midLines.slice(sigIdx).join("\n").trim();
+      effectiveMiddle = midLines.slice(0, sigIdx).join("\n").replace(/\s+$/, "");
+    }
+  }
+
+  // Compute anchored bottom Y for Principal / signature block (just above footer)
+  let bottomStartY = maxContentY;
+  if (effectiveBottom.trim()) {
+    const bm = measureSectionMetrics(
+      effectiveBottom,
+      effectiveFontSize,
+      effectiveLineGap,
+      effectiveSigHeight + 6,
+      effectiveSizeScale,
     );
+    const bottomTotalH = bm.height + bm.emptyLines * effectiveEmptyLineHeight;
+    if (currentY + bottomTotalH + 24 < maxContentY) {
+      bottomStartY = maxContentY - bottomTotalH - 6;
+    }
+  }
+
+  // Keep leading Title + Date block at its top position, and vertically center the body matter in the middle
+  if (effectiveMiddle.trim()) {
+    const mLines = effectiveMiddle.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+    let dateLineIdx = -1;
+    let nonEmptySeen = 0;
+    for (let i = 0; i < mLines.length && nonEmptySeen < 5; i++) {
+      const plain = mLines[i].replace(/\[\/?[^\]]+\]/gi, "").trim();
+      if (!plain) continue;
+      nonEmptySeen++;
+      if (
+        /^(?:Date\s*:?\s*)?\d{1,2}[\.\/\-]\d{1,2}[\.\/\-]\d{2,4}\s*$/i.test(plain) ||
+        /^Date\s*:/i.test(plain)
+      ) {
+        dateLineIdx = i;
+        break;
+      }
+    }
+
+    if (dateLineIdx >= 0 && dateLineIdx < mLines.length - 1) {
+      const leadText = mLines.slice(0, dateLineIdx + 1).join("\n").trim();
+      const matterText = mLines.slice(dateLineIdx + 1).join("\n").trim();
+
+      const dateEndY = renderSection(leadText, currentY, 6);
+      if (matterText) {
+        const middleAvail = bottomStartY - dateEndY;
+        let matterFontSize = effectiveFontSize;
+        let matterLineGap = effectiveLineGap;
+        let matterEmptyH = effectiveEmptyLineHeight;
+
+        let mm = measureSectionMetrics(
+          matterText,
+          matterFontSize,
+          matterLineGap,
+          effectiveSigHeight + 6,
+          effectiveSizeScale,
+        );
+        let matterTotalH = mm.height + mm.emptyLines * matterEmptyH;
+
+        // Elaborate font size and vertical spacing when there is generous room in the middle zone
+        if (middleAvail > matterTotalH + 20) {
+          const maxGap = Math.min(20, effectiveFontSize * 1.5);
+          const maxFont = Math.min(18, effectiveFontSize + 5);
+          for (let step = 0; step < 14; step++) {
+            const nextGap = Math.min(maxGap, matterLineGap + 1);
+            const nextFont = matterFontSize < maxFont ? Math.min(maxFont, matterFontSize + 0.5) : matterFontSize;
+            const testM = measureSectionMetrics(matterText, nextFont, nextGap, effectiveSigHeight + 6, effectiveSizeScale);
+            const testH = testM.height + testM.emptyLines * matterEmptyH;
+            if (testH <= middleAvail * 0.84 && testH <= middleAvail - 18) {
+              matterFontSize = nextFont;
+              matterLineGap = nextGap;
+              matterTotalH = testH;
+              if (matterLineGap >= maxGap && matterFontSize >= maxFont) break;
+            } else {
+              break;
+            }
+          }
+        }
+
+        const centeredY =
+          middleAvail > matterTotalH + 16
+            ? dateEndY + Math.floor((middleAvail - matterTotalH) * 0.58)
+            : dateEndY + 6;
+        currentY = renderSection(matterText, centeredY, 0, {
+          fontSize: matterFontSize,
+          lineGap: matterLineGap,
+          emptyLineHeight: matterEmptyH,
+        });
+      } else {
+        currentY = dateEndY;
+      }
+    } else {
+      const mm = measureSectionMetrics(
+        effectiveMiddle,
+        effectiveFontSize,
+        effectiveLineGap,
+        effectiveSigHeight + 6,
+        effectiveSizeScale,
+      );
+      const matterTotalH = mm.height + mm.emptyLines * effectiveEmptyLineHeight;
+      const middleAvail = bottomStartY - currentY;
+      const centeredY =
+        middleAvail > matterTotalH + 16
+          ? currentY + Math.floor((middleAvail - matterTotalH) / 2)
+          : currentY;
+      currentY = renderSection(effectiveMiddle, centeredY, 0);
+    }
+  }
+
+  // Render bottom section anchored at bottom (above footer)
+  if (effectiveBottom.trim()) {
+    const drawBottomY = Math.max(currentY + 8, bottomStartY);
+    renderSection(effectiveBottom, drawBottomY, 0);
   }
 
   doc.end();

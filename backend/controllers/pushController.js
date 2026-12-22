@@ -211,6 +211,7 @@ exports.registerMobile = async (req, res) => {
 
     try {
         await ensureMobilePushTable();
+        await masterPool.query('DELETE FROM mobile_push_tokens WHERE token = ?', [token]);
         await masterPool.query(
             `INSERT INTO mobile_push_tokens (user_id, token, platform)
              VALUES (?, ?, ?)

@@ -3,13 +3,8 @@ import { toast } from 'react-hot-toast';
 import {
     Save,
     Layout,
-    Home,
     Megaphone,
-    Users,
     Calendar,
-    CheckCircle2,
-    MapPin,
-    Clock,
     FileText,
     Briefcase,
     Ticket,
@@ -17,41 +12,35 @@ import {
     Eye,
     EyeOff,
     Bus,
-    Wallet,
     Award,
-    Sparkles,
     BookMarked,
     Building2
 } from 'lucide-react';
 import api from '../config/api';
 
+const DEFAULT_LAYOUT = {
+    dashboard: true,
+    classes: true,
+    pay: true,
+    exams: true,
+    me: true,
+    'live-bus': true,
+    hostel: true,
+    library: true,
+    placements: true,
+    assignments: true,
+    events: true,
+    requests: true,
+    certificates: true,
+    newsletter: true,
+    achievements: true,
+    feedback: true
+};
+
 const StudentPortalLayoutSettings = ({ readOnly = false }) => {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
-    const [layout, setLayout] = useState({
-        dashboard: true,
-        'ai-assistant': true,
-        announcements: true,
-        clubs: true,
-        events: true,
-        polls: true,
-        attendance: true,
-        academic: true,
-        'internal-marks': true,
-        examinations: true,
-        internship: true,
-        timetable: true,
-        'semester-registration': true,
-        services: true,
-        'my-tickets': true,
-        feedback: true,
-        transport: false,
-        fees: false,
-        scholarship: true,
-        library: true,
-        hostel: true,
-        crt: true
-    });
+    const [layout, setLayout] = useState(DEFAULT_LAYOUT);
 
     useEffect(() => {
         fetchLayoutSettings();
@@ -62,7 +51,13 @@ const StudentPortalLayoutSettings = ({ readOnly = false }) => {
             setLoading(true);
             const response = await api.get('/settings/student-layout');
             if (response.data.success) {
-                setLayout(response.data.data);
+                const settings = response.data.data || {};
+                setLayout(Object.fromEntries(
+                    Object.keys(DEFAULT_LAYOUT).map((key) => [
+                        key,
+                        typeof settings[key] === 'boolean' ? settings[key] : DEFAULT_LAYOUT[key]
+                    ])
+                ));
             }
         } catch (error) {
             console.error('Failed to load layout settings:', error);
@@ -85,6 +80,8 @@ const StudentPortalLayoutSettings = ({ readOnly = false }) => {
             const response = await api.put('/settings/student-layout', { layout });
             if (response.data.success) {
                 toast.success('Student portal layout updated successfully');
+            } else {
+                toast.error(response.data.message || 'Failed to update student portal layout');
             }
         } catch (error) {
             console.error('Failed to save layout settings:', error);
@@ -95,28 +92,22 @@ const StudentPortalLayoutSettings = ({ readOnly = false }) => {
     };
 
     const components = [
-        { key: 'dashboard', label: 'Dashboard', icon: Home, description: 'Direct access to overview and quick stats' },
-        { key: 'ai-assistant', label: 'AI Assistant', icon: Sparkles, description: 'Interactive AI chat assistant and dedicated assistant page' },
-        { key: 'announcements', label: 'Announcements', icon: Megaphone, description: 'Official college notices and news' },
-        { key: 'clubs', label: 'Clubs', icon: Users, description: 'Student associations and activities' },
-        { key: 'events', label: 'Event Calendar', icon: Calendar, description: 'Upcoming college events and schedule' },
-        { key: 'polls', label: 'Campus Polls', icon: CheckCircle2, description: 'Student voting and live opinion polls' },
-        { key: 'attendance', label: 'Classes & Attendance', icon: CheckCircle2, description: 'Attendance, timetable, and subject materials (merged into Classes on mobile)' },
-        { key: 'academic', label: 'Academics / Materials', icon: BookMarked, description: 'Subject syllabus, notes, and study materials (inside Classes on mobile)' },
-        { key: 'internal-marks', label: 'Results / Exams', icon: Award, description: 'Internal marks, CIE scores, and exam results' },
-        { key: 'examinations', label: 'Examinations', icon: FileText, description: 'Active exam notifications, subject selection, fee calculation, and applications' },
-        { key: 'internship', label: 'Internship', icon: MapPin, description: 'Internship assignments and tracking' },
-        { key: 'timetable', label: 'Time Table', icon: Clock, description: 'Weekly academic class schedule (inside Classes on mobile)' },
-        { key: 'semester-registration', label: 'Sem Registration', icon: FileText, description: 'Semester enrollment and documentation' },
-        { key: 'services', label: 'Certificates, Services & Documents', icon: Briefcase, description: 'Certificate requests, student services, and original documents in custody' },
-        { key: 'my-tickets', label: 'Complaints & Tickets', icon: Ticket, description: 'Raise and track maintenance or support tickets' },
-        { key: 'hostel', label: 'Hostel', icon: Building2, description: 'Hostel room allocation, mess menu, leave requests, attendance, and fee details' },
-        { key: 'library', label: 'Library', icon: BookMarked, description: 'Browse college library catalog, book search, and copy availability' },
-        { key: 'feedback', label: 'Feed Back', icon: MessageSquare, description: 'Feedback forms for faculty and courses' },
-        { key: 'transport', label: 'Transport', icon: Bus, description: 'College bus routes and tracking' },
-        { key: 'fees', label: 'Fee Management', icon: Wallet, description: 'Fee payments and receipts' },
-        { key: 'scholarship', label: 'Scholarship', icon: Award, description: 'Scholarship status and release history' },
-        { key: 'crt', label: 'CRT Portal', icon: Briefcase, description: 'Campus Recruitment Training portal access' },
+        { key: 'dashboard', label: 'Home (Dashboard)', icon: Layout, description: 'Home tab and student dashboard' },
+        { key: 'classes', label: 'Classes', icon: BookMarked, description: 'Classes, timetable, attendance, and feedback entry point' },
+        { key: 'pay', label: 'Pay', icon: Briefcase, description: 'Student fee and payment tab' },
+        { key: 'exams', label: 'Exams', icon: FileText, description: 'Exams, results, and exam information tab' },
+        { key: 'me', label: 'Me (Profile)', icon: Eye, description: 'Student profile and account tab' },
+        { key: 'live-bus', label: 'Live Bus', icon: Bus, description: 'Live transport route, driver contact, and status sharing' },
+        { key: 'hostel', label: 'Hostel', icon: Building2, description: 'Dynamic room, mess, attendance, leave, and complaint details' },
+        { key: 'library', label: 'Library', icon: BookMarked, description: 'Search the college library catalog and book availability' },
+        { key: 'placements', label: 'Placements', icon: Briefcase, description: 'Placement portal access, currently linked to CRT' },
+        { key: 'assignments', label: 'Assignments', icon: FileText, description: 'View due dates and submit assignment files' },
+        { key: 'events', label: 'Events', icon: Calendar, description: 'Upcoming college events and schedules' },
+        { key: 'requests', label: 'Requests', icon: Ticket, description: 'Raise and track student service requests' },
+        { key: 'certificates', label: 'Certificates', icon: Briefcase, description: 'Request certificates and track their status' },
+        { key: 'newsletter', label: 'Newsletter', icon: Megaphone, description: 'Official college notices and circulars' },
+        { key: 'achievements', label: 'Achievements', icon: Award, description: 'Student achievement and recognition posts' },
+        { key: 'feedback', label: 'Feedback in Classes', icon: MessageSquare, description: 'Feedback surveys available from the Classes page' },
     ];
 
     if (loading) {
@@ -138,7 +129,7 @@ const StudentPortalLayoutSettings = ({ readOnly = false }) => {
                         <Layout size={20} className="text-primary" />
                         Student Portal Layout
                     </h2>
-                    <p className="text-sm text-muted-text">Enable or disable components on the student sidebar</p>
+                    <p className="text-sm text-muted-text">Control the student bottom bar and the available student pages</p>
                 </div>
                 {!readOnly && (
                 <button
@@ -220,7 +211,7 @@ const StudentPortalLayoutSettings = ({ readOnly = false }) => {
                 <div>
                     <h4 className="font-bold text-primary text-xs">Portal Visibility Note</h4>
                     <p className="text-primary text-[11px] mt-0.5">
-                        Changes here apply immediately across all student accounts. Disabling a component will hide its navigation link in the student portal sidebar.
+                        Changes here apply immediately across student accounts. Core bottom-bar pages and the listed student pages can each be shown or hidden.
                     </p>
                 </div>
             </div>

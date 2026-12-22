@@ -126,9 +126,9 @@ exports.getActivePublications = async (req, res) => {
         const now = new Date();
         const [pubs] = await academicPool.query(
             `SELECT * FROM ap_feedback_publications
-             WHERE is_active = 1 AND end_date >= ?
-             ORDER BY start_date ASC, created_at DESC`,
-            [now]
+             WHERE (is_active = 1 AND end_date >= ?) OR end_date < ?
+             ORDER BY CASE WHEN end_date >= ? THEN 0 ELSE 1 END, start_date DESC, created_at DESC`,
+            [now, now, now]
         );
 
         if (!pubs.length) return res.json({ success: true, data: [], student });

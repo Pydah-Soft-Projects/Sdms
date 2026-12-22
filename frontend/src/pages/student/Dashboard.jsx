@@ -14,6 +14,7 @@ import { navigateToCrtApp } from '../../utils/crtAppUrl';
 import RegistrationPendingModal from '../../components/RegistrationPendingModal';
 import { isRegistrationPortalUnlocked, normalizeRegistrationOverallStatus } from '../../config/registrationStages.jsx';
 import EventPoster from '../../components/EventPoster';
+import MakerSpaceSpotlight from '../../components/student/MakerSpaceSpotlight';
 import {
     RiCheckboxCircleLine,
     RiBookOpenLine,
@@ -37,6 +38,7 @@ const Dashboard = () => {
     // Helper to check if a component is enabled
     const isEnabled = (key) => {
         if (!layoutSettings) return true; // Default to true if settings haven't loaded
+        if (key === 'fees') return layoutSettings.pay !== false && layoutSettings.fees !== false;
         return layoutSettings[key] !== false;
     };
 
@@ -968,16 +970,6 @@ const Dashboard = () => {
                 iconColor: 'text-[var(--danger)]',
                 enabled: isEnabled('scholarship')
             },
-            {
-                key: 'feedback',
-                label: 'Feedback',
-                path: '/student/feedback',
-                image: '/mobile-screen-dashbaord-pngs/feedback.webp',
-                icon: RiQuestionAnswerLine,
-                iconBg: 'bg-[var(--background)]',
-                iconColor: 'text-[var(--text-secondary)]',
-                enabled: isEnabled('feedback')
-            }
         ].filter(item => item.enabled);
     }, [layoutSettings, hasInternship, hasTransportPass, hasHostelAccount]);
 
@@ -1000,7 +992,6 @@ const Dashboard = () => {
             { key: 'transport', label: 'Transport', path: '/student/transport', image: '/mobile-screen-dashbaord-pngs/transport.webp', enabled: hasTransportPass && isEnabled('transport') },
             { key: 'hostel', label: 'Hostel', path: '/student/hostel', image: '/mobile-screen-dashbaord-pngs/hostel.webp', enabled: hasHostelAccount && isEnabled('hostel') },
             { key: 'scholarship', label: 'Scholarship', path: '/student/scholarship', image: '/mobile-screen-dashbaord-pngs/scholarship.webp', enabled: isEnabled('scholarship') },
-            { key: 'feedback', label: 'Feedback', path: '/student/feedback', image: '/mobile-screen-dashbaord-pngs/feedback.webp', enabled: isEnabled('feedback') },
             { key: 'polls', label: 'Polls', path: '/student/announcements', image: '/mobile-screen-dashbaord-pngs/polls.webp', enabled: isEnabled('polls') },
         ].filter(item => item.enabled);
     }, [layoutSettings, hasInternship, hasTransportPass, hasHostelAccount]);
@@ -1775,34 +1766,7 @@ const Dashboard = () => {
                     </div>
                 )}
 
-                {/* 5. EXPLORE LEARN BUILD BANNER */}
-                <div
-                    onClick={() => navigate('/student/clubs')}
-                    className="mb-4 rounded-[20px] overflow-hidden shadow-[0_4px_8px_rgba(30,58,138,0.16)] cursor-pointer active:opacity-90"
-                >
-                    <div
-                        className="w-full min-h-[110px] rounded-[20px] overflow-hidden bg-cover bg-center flex items-center"
-                        style={{
-                            backgroundImage: `url('/mobile-screen-dashbaord-pngs/learn-build.webp')`,
-                        }}
-                    >
-                        <div
-                            className="w-full min-h-[110px] py-[18px] px-[18px] flex items-center justify-between"
-                            style={{
-                                background: 'linear-gradient(to right, rgba(3, 14, 45, 0.78) 0%, rgba(3, 14, 45, 0.38) 55%, rgba(3, 14, 45, 0) 100%)',
-                            }}
-                        >
-                            <div className="flex-1 pr-2.5">
-                                <h3 className="text-white text-[17px] font-bold leading-[22px] tracking-[-0.2px] truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.45)]">
-                                    Explore Learn Build
-                                </h3>
-                                <p className="text-white/92 text-[12px] mt-1 leading-[16.5px] font-medium drop-shadow-[0_1px_3px_rgba(0,0,0,0.45)]">
-                                    Join Clubs, Workshops<br />and Maker Space
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                {isEnabled('maker-space') && <MakerSpaceSpotlight />}
 
                 {/* 6. CLUBS TO JOIN SECTION */}
                 {isEnabled('clubs') && (
@@ -2268,23 +2232,7 @@ const Dashboard = () => {
                 </div>
             )}
 
-            {/* Explore Learn Build Banner (Full Card Background) */}
-            <div
-                onClick={() => navigate('/student/clubs')}
-                className="rounded-[22px] p-5 sm:p-6 text-white shadow-lg relative overflow-hidden cursor-pointer group flex items-center justify-between min-h-[125px] bg-cover bg-right sm:bg-center transition-all hover:scale-[1.008]"
-                style={{
-                    backgroundImage: `linear-gradient(to right, rgba(2, 10, 35, 0.85) 0%, rgba(2, 10, 35, 0.48) 50%, rgba(2, 10, 35, 0.1) 100%), url('/images/explore-learn-build.webp')`
-                }}
-            >
-                <div className="relative z-10">
-                    <h3 className="text-lg sm:text-xl font-black tracking-tight text-white leading-tight drop-shadow-sm">
-                        Explore<br />Learn<br />Build
-                    </h3>
-                    <p className="text-xs font-normal text-white/90 mt-1 drop-shadow-sm">
-                        Join Clubs, Workshops<br />and Maker Space
-                    </p>
-                </div>
-            </div>
+            {isEnabled('maker-space') && <MakerSpaceSpotlight />}
 
             {/* Clubs to Join Section */}
             {isEnabled('clubs') && (

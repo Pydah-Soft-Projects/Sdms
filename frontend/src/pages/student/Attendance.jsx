@@ -34,6 +34,7 @@ import {
     Legend
 } from 'recharts';
 import api from '../../config/api';
+import { Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { SkeletonBox } from '../../components/SkeletonLoader';
 
@@ -1325,6 +1326,14 @@ const Attendance = ({ apiPath = '/attendance/student', logParentView = false }) 
         <>
         {/* Mobile View: Exact SDMS-Mobile-App Attendance Replica */}
         <div className="md:hidden -mx-2 sm:-mx-4 bg-[#F8FAFC] min-h-full">
+            <div className="flex justify-end bg-white px-4 pt-3 max-w-[720px] mx-auto">
+                <Link
+                    to="/student/feedback"
+                    className="rounded-xl bg-[#1D274F] px-3.5 py-2 text-[11px] font-bold text-white"
+                >
+                    Faculty Feedback
+                </Link>
+            </div>
             {/* Primary Mode Tabs: Day-wise | Period-wise */}
             <div className="bg-white px-4 pt-2.5 pb-0.5 max-w-[720px] mx-auto">
                 <div className="flex bg-[#F1F5F9] rounded-[14px] p-1 gap-1 border border-[#E2E8F0]">
@@ -1754,18 +1763,26 @@ const Attendance = ({ apiPath = '/attendance/student', logParentView = false }) 
                     <h1 className="text-lg sm:text-xl md:text-2xl font-extrabold !text-primary heading-font">My Attendance</h1>
                     <p className="text-[11px] sm:text-xs md:text-sm text-muted-text mt-0.5"></p>
                 </div>
-                {/* refresh only shown outside monthly tab; monthly data auto-fetches on navigation */}
-                {activeTab !== 'monthly' && (
-                    <button
-                        onClick={() => fetchAttendanceHistory(true)}
-                        disabled={loading}
-                        className="p-2 sm:p-2.5 bg-primary text-white rounded-lg sm:rounded-xl font-semibold hover:bg-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm flex items-center justify-center"
-                        title="Refresh"
-                        aria-label="Refresh"
+                <div className="flex items-center gap-2">
+                    <Link
+                        to="/student/feedback"
+                        className="rounded-xl bg-[#1D274F] px-3.5 py-2 text-[11px] font-bold text-white"
                     >
-                        <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-                    </button>
-                )}
+                        Faculty Feedback
+                    </Link>
+                    {/* refresh only shown outside monthly tab; monthly data auto-fetches on navigation */}
+                    {activeTab !== 'monthly' && (
+                        <button
+                            onClick={() => fetchAttendanceHistory(true)}
+                            disabled={loading}
+                            className="p-2 sm:p-2.5 bg-primary text-white rounded-lg sm:rounded-xl font-semibold hover:bg-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm flex items-center justify-center"
+                            title="Refresh"
+                            aria-label="Refresh"
+                        >
+                            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+                        </button>
+                    )}
+                </div>
             </header>
 
             {/* ── Tabs ── */}

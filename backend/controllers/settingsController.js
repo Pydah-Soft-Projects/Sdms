@@ -59,6 +59,24 @@ const NOTIFICATION_RECIPIENT_ROLES = {
   admin: 'Admin',
   staff: 'Staff'
 };
+const STUDENT_PORTAL_LAYOUT_DEFAULTS = {
+  dashboard: true,
+  classes: true,
+  pay: true,
+  exams: true,
+  me: true,
+  'live-bus': true,
+  hostel: true,
+  library: true,
+  placements: true,
+  assignments: true,
+  events: true,
+  requests: true,
+  certificates: true,
+  newsletter: true,
+  achievements: true,
+  feedback: true
+};
 
 /**
  * GET /api/settings/notifications
@@ -388,35 +406,16 @@ exports.getStudentLayoutSettings = async (req, res) => {
       ['student_portal_layout']
     );
 
-    let layout = {
-      dashboard: true,
-      'ai-assistant': true,
-      announcements: true,
-      clubs: true,
-      events: true,
-      polls: true,
-      attendance: true,
-      academic: true,
-      'internal-marks': true,
-      examinations: true,
-      internship: true,
-      timetable: true,
-      'semester-registration': true,
-      services: true,
-      'my-tickets': true,
-      feedback: true,
-      transport: false,
-      fees: false,
-      scholarship: true,
-      library: true,
-      hostel: true,
-      crt: true
-    };
+    let layout = { ...STUDENT_PORTAL_LAYOUT_DEFAULTS };
 
     if (settings && settings.length > 0) {
       try {
         const storedLayout = JSON.parse(settings[0].value);
-        layout = { ...layout, ...storedLayout };
+        Object.keys(STUDENT_PORTAL_LAYOUT_DEFAULTS).forEach((key) => {
+          if (typeof storedLayout?.[key] === 'boolean') {
+            layout[key] = storedLayout[key];
+          }
+        });
       } catch (e) {
         console.error('Error parsing student layout settings:', e);
       }
@@ -450,7 +449,20 @@ exports.updateStudentLayoutSettings = async (req, res) => {
       });
     }
 
-    const value = JSON.stringify(layout);
+    const sanitizedLayout = {};
+    Object.keys(STUDENT_PORTAL_LAYOUT_DEFAULTS).forEach((key) => {
+      sanitizedLayout[key] =
+        typeof layout[key] === 'boolean'
+          ? layout[key]
+          : STUDENT_PORTAL_LAYOUT_DEFAULTS[key];
+    });
+    if (!['dashboard', 'classes', 'pay', 'exams', 'me'].some((key) => sanitizedLayout[key])) {
+      return res.status(400).json({
+        success: false,
+        message: 'At least one bottom-bar page must remain enabled'
+      });
+    }
+    const value = JSON.stringify(sanitizedLayout);
 
     await masterPool.query(
       `INSERT INTO settings (\`key\`, value, updated_at) 
@@ -459,12 +471,12 @@ exports.updateStudentLayoutSettings = async (req, res) => {
       ['student_portal_layout', value, new Date(), value, new Date()]
     );
 
-    auditSettingChange(req, 'student_portal_layout', { layoutKeys: Object.keys(layout) });
+    auditSettingChange(req, 'student_portal_layout', { layoutKeys: Object.keys(sanitizedLayout) });
 
     res.json({
       success: true,
       message: 'Student layout settings saved successfully',
-      data: layout
+      data: sanitizedLayout
     });
   } catch (error) {
     console.error('Update student layout settings error:', error);

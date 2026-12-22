@@ -98,7 +98,8 @@ const MODULES = {
   FACULTY_MANAGEMENT: 'faculty_management',
   FACULTY_ACADEMICS: 'faculty_academics',
   CLUBS: 'clubs',
-  SEMINAR_HALLS: 'seminar_halls'
+  SEMINAR_HALLS: 'seminar_halls',
+  MAKER_SPACE: 'maker_space'
 };
 
 // Granular Permissions for each module
@@ -306,6 +307,12 @@ const MODULE_PERMISSIONS = {
       create_seminar_hall_request: 'Create Seminar Hall Request',
       manage_seminar_halls: 'Manage Seminar Hall Requests'
     }
+  },
+  [MODULES.MAKER_SPACE]: {
+    permissions: ['manage'],
+    labels: {
+      manage: 'Manage Maker Space Projects'
+    }
   }
 };
 
@@ -327,7 +334,8 @@ const MODULE_LABELS = {
   [MODULES.FACULTY_MANAGEMENT]: 'Faculty Management',
   [MODULES.FACULTY_ACADEMICS]: 'Faculty Academics',
   [MODULES.CLUBS]: 'Student Clubs',
-  [MODULES.SEMINAR_HALLS]: 'Seminar Hall Requests'
+  [MODULES.SEMINAR_HALLS]: 'Seminar Hall Requests',
+  [MODULES.MAKER_SPACE]: 'Maker Space'
 };
 
 // All modules as array

@@ -73,6 +73,7 @@ const Profile = lazy(() => import('./pages/Profile'));
 const ProfileChangeRequests = lazyWithRetry(() => import('./pages/admin/ProfileChangeRequests'));
 const Clubs = lazy(() => import('./pages/Clubs'));
 const SeminarHallRequests = lazy(() => import('./pages/admin/SeminarHallRequests'));
+const MakerSpace = lazy(() => import('./pages/student/MakerSpace'));
 const InternshipAdmin = lazy(() => import('./internship/InternshipAdmin'));
 const CertificateBorrowManagement = lazy(() => import('./pages/admin/CertificateBorrowManagement'));
 
@@ -352,6 +353,7 @@ React.useEffect(() => {
             <Route path="clubs/students" element={<Clubs initialSubPage="students" />} />
             <Route path="clubs/settings" element={<Clubs initialSubPage="settings" />} />
             <Route path="seminar-halls" element={<SeminarHallRequests />} />
+            <Route path="maker-space" element={<MakerSpace />} />
             <Route path="clubs/seminar-halls" element={<Navigate to="/seminar-halls" replace />} />
             <Route path="faculty-management" element={<FacultyManagement />} />
             <Route path="attendance-monitoring" element={<AttendanceMonitoring />} />
@@ -402,6 +404,7 @@ React.useEffect(() => {
             <Route path="exams-fees" element={<StudentExamsAndFees />} />
             <Route path="library" element={<StudentLibrary />} />
             <Route path="hostel" element={<StudentHostel />} />
+            <Route path="maker-space" element={<MakerSpace />} />
           </Route>
 
           {/* Protected Parent Routes */}

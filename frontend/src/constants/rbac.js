@@ -22,7 +22,8 @@ export const BACKEND_MODULES = {
   FACULTY_MANAGEMENT: 'faculty_management',
   FACULTY_ACADEMICS: 'faculty_academics',
   CLUBS: 'clubs',
-  SEMINAR_HALLS: 'seminar_halls'
+  SEMINAR_HALLS: 'seminar_halls',
+  MAKER_SPACE: 'maker_space'
 };
 
 // Granular Permissions for each module
@@ -226,6 +227,12 @@ export const MODULE_PERMISSIONS = {
       create_seminar_hall_request: 'Create Seminar Hall Request',
       manage_seminar_halls: 'Manage Seminar Hall Requests'
     }
+  },
+  [BACKEND_MODULES.MAKER_SPACE]: {
+    permissions: ['manage'],
+    labels: {
+      manage: 'Manage Maker Space Projects'
+    }
   }
 };
 
@@ -245,7 +252,8 @@ export const MODULE_LABELS = {
   [BACKEND_MODULES.SERVICES]: 'Services',
   [BACKEND_MODULES.FACULTY_MANAGEMENT]: 'Faculty Management',
   [BACKEND_MODULES.CLUBS]: 'Student Clubs',
-  [BACKEND_MODULES.SEMINAR_HALLS]: 'Seminar Hall Requests'
+  [BACKEND_MODULES.SEMINAR_HALLS]: 'Seminar Hall Requests',
+  [BACKEND_MODULES.MAKER_SPACE]: 'Maker Space'
 };
 
 // Frontend navigation keys
@@ -267,7 +275,8 @@ export const FRONTEND_MODULES = {
   SERVICES: 'services',
   FACULTY_MANAGEMENT: 'faculty_management',
   CLUBS: 'clubs',
-  SEMINAR_HALLS: 'seminar_halls'
+  SEMINAR_HALLS: 'seminar_halls',
+  MAKER_SPACE: 'maker_space'
 };
 
 // Map frontend navigation keys to backend permission keys
@@ -289,7 +298,8 @@ export const FRONTEND_TO_BACKEND_MAP = {
   [FRONTEND_MODULES.SERVICES]: [BACKEND_MODULES.SERVICES],
   [FRONTEND_MODULES.FACULTY_MANAGEMENT]: [BACKEND_MODULES.FACULTY_MANAGEMENT],
   [FRONTEND_MODULES.CLUBS]: [BACKEND_MODULES.CLUBS],
-  [FRONTEND_MODULES.SEMINAR_HALLS]: [BACKEND_MODULES.SEMINAR_HALLS]
+  [FRONTEND_MODULES.SEMINAR_HALLS]: [BACKEND_MODULES.SEMINAR_HALLS],
+  [FRONTEND_MODULES.MAKER_SPACE]: [BACKEND_MODULES.MAKER_SPACE]
 };
 
 // Map backend module keys to frontend navigation keys (reverse mapping)
@@ -308,7 +318,8 @@ export const BACKEND_TO_FRONTEND_MAP = {
   [BACKEND_MODULES.SERVICES]: FRONTEND_MODULES.SERVICES,
   [BACKEND_MODULES.FACULTY_MANAGEMENT]: FRONTEND_MODULES.FACULTY_MANAGEMENT,
   [BACKEND_MODULES.CLUBS]: FRONTEND_MODULES.CLUBS,
-  [BACKEND_MODULES.SEMINAR_HALLS]: FRONTEND_MODULES.SEMINAR_HALLS
+  [BACKEND_MODULES.SEMINAR_HALLS]: FRONTEND_MODULES.SEMINAR_HALLS,
+  [BACKEND_MODULES.MAKER_SPACE]: FRONTEND_MODULES.MAKER_SPACE
 };
 
 // Route map for navigation
@@ -331,6 +342,7 @@ export const MODULE_ROUTE_MAP = {
   [FRONTEND_MODULES.FACULTY_MANAGEMENT]: '/faculty-management',
   [FRONTEND_MODULES.CLUBS]: '/clubs',
   [FRONTEND_MODULES.SEMINAR_HALLS]: '/seminar-halls',
+  [FRONTEND_MODULES.MAKER_SPACE]: '/maker-space',
   attendance_monitoring: '/attendance-monitoring'
 };
 
@@ -354,6 +366,7 @@ export const getModuleKeyForPath = (path = '/') => {
   if (path.startsWith('/services')) return FRONTEND_MODULES.SERVICES;
   if (path.startsWith('/faculty-management')) return FRONTEND_MODULES.FACULTY_MANAGEMENT;
   if (path.startsWith('/seminar-halls') || path.startsWith('/clubs/seminar-halls')) return FRONTEND_MODULES.SEMINAR_HALLS;
+  if (path.startsWith('/maker-space')) return FRONTEND_MODULES.MAKER_SPACE;
   if (path.startsWith('/clubs')) return FRONTEND_MODULES.CLUBS;
   if (path.startsWith('/attendance-monitoring')) return FRONTEND_MODULES.ATTENDANCE;
   return null;

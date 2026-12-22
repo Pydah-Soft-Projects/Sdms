@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="440" viewBox="0 0 440 220" fill="none">
+  <defs>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#25415F"/>
+    </pattern>
+    <linearGradient id="wall" x1="0" y1="0" x2="440" y2="220" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#112E4D"/>
+      <stop offset="1" stop-color="#0B1E36"/>
+    </linearGradient>
+    <linearGradient id="bench" x1="0" y1="0" x2="0" y2="34" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8B4A2D"/>
+      <stop offset="1" stop-color="#542D24"/>
+    </linearGradient>
+  </defs>
+  <rect width="440" height="220" rx="24" fill="url(#wall)"/>
+  <rect width="440" height="190" rx="24" fill="url(#dots)" opacity=".62"/>
+  <path d="M40 24v54" stroke="#FB7C23" stroke-width="4" stroke-linecap="round"/>
+  <rect x="30" y="20" width="20" height="17" rx="5" fill="#FB7C23"/>
+  <path d="M83 24v59" stroke="#F7C948" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="83" cy="20" r="8" fill="#F7C948"/>
+  <circle cx="134" cy="52" r="21" stroke="#42E2D2" stroke-width="3"/>
+  <path d="M134 31a21 21 0 0 1 20 14" stroke="#0B1E36" stroke-width="5"/>
+  <path d="M191 56h83v75h-83z" fill="#0A1425" stroke="#D4E2F2" stroke-width="7"/>
+  <path d="M199 65h67v11h-67z" fill="#D4E2F2"/>
+  <path d="M205 78v46h55V78" stroke="#8DA5BD" stroke-width="2"/>
+  <path d="M229 83v15" stroke="#F97316" stroke-width="5" stroke-linecap="round"/>
+  <rect x="221" y="77" width="17" height="12" rx="3" fill="#FB7C23"/>
+  <path d="M221 98h18l9 21c1 4-2 7-6 7h-23c-4 0-7-4-5-8z" fill="#2DD4BF"/>
+  <path d="M52 130h60v24H52z" fill="#0E7490"/>
+  <path d="M59 137h34v3H59zM59 144h42v3H59z" fill="#67E8F9" opacity=".7"/>
+  <rect x="325" y="103" width="76" height="47" rx="4" fill="#0F766E"/>
+  <rect x="331" y="109" width="64" height="3" rx="1.5" fill="#5EEAD4"/>
+  <rect x="331" y="117" width="53" height="3" rx="1.5" fill="#5EEAD4" opacity=".8"/>
+  <rect x="331" y="125" width="59" height="3" rx="1.5" fill="#5EEAD4" opacity=".7"/>
+  <rect x="331" y="133" width="43" height="3" rx="1.5" fill="#5EEAD4" opacity=".6"/>
+  <path d="M0 158h440v19H0z" fill="url(#bench)"/>
+  <path d="M14 177h12v43H14zM414 177h12v43h-12z" fill="#542D24"/>
+  <path d="M142 119c0-7 5-12 12-12s12 5 12 12v11h-24z" fill="#172033"/>
+  <path d="M146 130h15v16h-15z" fill="#D9A178"/>
+  <path d="M136 145c0-6 5-10 11-10h13c6 0 11 5 11 11v32h-35z" fill="#EC64A6"/>
+  <path d="M397 121c0-7 5-12 12-12s12 5 12 12v11h-24z" fill="#172033"/>
+  <path d="M401 132h15v14h-15z" fill="#D9A178"/>
+  <path d="M392 147c0-6 5-10 11-10h13c6 0 11 5 11 11v29h-35z" fill="#FACC15"/>
+</svg>

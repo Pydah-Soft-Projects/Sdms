@@ -50,7 +50,7 @@ import {
     RiBuilding4Line,
     RiBuilding4Fill
 } from 'react-icons/ri';
-import { Home, CalendarCheck, CreditCard, Bell, User } from 'lucide-react';
+import { Home, CalendarCheck, CreditCard, GraduationCap, User } from 'lucide-react';
 import useAuthStore from '../../store/authStore';
 import useNotificationStore from '../../store/notificationStore';
 import api from '../../config/api';
@@ -78,7 +78,6 @@ const StudentLayout = ({ children }) => {
     const [regOptionalStages, setRegOptionalStages] = useState([]);
     const [registrationStageConfig, setRegistrationStageConfig] = useState({});
     const [moreMenuOpen, setMoreMenuOpen] = useState(false); // New: For mobile "More" menu
-    const [hasInternship, setHasInternship] = useState(false);
     const [hasTransportPass, setHasTransportPass] = useState(false);
     const [hasHostelAccount, setHasHostelAccount] = useState(false);
     const [layoutSettings, setLayoutSettings] = useState(null);
@@ -91,23 +90,15 @@ const StudentLayout = ({ children }) => {
     const { unreadCount } = useNotificationStore();
 
     const rawMobileTabs = [
-        { key: 'home', layoutKey: 'dashboard', label: 'Home', path: '/student/dashboard', icon: Home, alwaysShow: true },
-        { key: 'attendance', layoutKey: 'attendance', label: 'Attendance', path: '/student/attendance', icon: CalendarCheck },
-        { key: 'fees', layoutKey: 'fees', label: 'Fees', path: '/student/fees', icon: CreditCard },
-        { key: 'announcements', layoutKey: 'announcements', label: 'Events', path: '/student/announcements', icon: Bell, showBadge: true },
-        { key: 'profile', layoutKey: 'profile', label: 'Profile', path: '/student/profile', icon: User, alwaysShow: true },
+        { key: 'home', layoutKey: 'dashboard', label: 'Home', path: '/student/dashboard', icon: Home },
+        { key: 'classes', layoutKey: 'classes', label: 'Classes', path: '/student/attendance', icon: CalendarCheck },
+        { key: 'fees', layoutKey: 'pay', label: 'Pay', path: '/student/fees', icon: CreditCard },
+        { key: 'exams', layoutKey: 'exams', label: 'Exams', path: '/student/examinations', icon: GraduationCap },
+        { key: 'profile', layoutKey: 'me', label: 'Me', path: '/student/profile', icon: User },
     ];
-    const mobileTabs = rawMobileTabs.filter((tab) => {
-        if (tab.alwaysShow || !layoutSettings) return true;
-        if (tab.key === 'announcements') {
-            return !(
-                layoutSettings.announcements === false &&
-                layoutSettings.events === false &&
-                layoutSettings.polls === false
-            );
-        }
-        return layoutSettings[tab.layoutKey] !== false;
-    });
+    const mobileTabs = rawMobileTabs.filter(
+        (tab) => !layoutSettings || layoutSettings[tab.layoutKey] !== false
+    );
     const activeMobileTabIndex = mobileTabs.findIndex(
         (tab) => location.pathname === tab.path || location.pathname.startsWith(`${tab.path}/`)
     );
@@ -195,23 +186,6 @@ const StudentLayout = ({ children }) => {
         document.addEventListener('visibilitychange', handleVisibilityChange);
         return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
     }, [user?.admission_number]);
-
-    // Check Internship Status
-    useEffect(() => {
-        const checkInternship = async () => {
-            try {
-                const res = await api.get('/internship/my-assignment');
-                if (res.data.success && res.data.assignment) {
-                    setHasInternship(true);
-                } else {
-                    setHasInternship(false);
-                }
-            } catch (error) {
-                console.error("Failed to check internship status", error);
-            }
-        };
-        checkInternship();
-    }, []);
 
     // Check Transport Pass Active State (from Transport DB directly, NOT student accommodation)
     useEffect(() => {
@@ -381,24 +355,51 @@ const StudentLayout = ({ children }) => {
         }
     }, [location.pathname, isPending]);
 
-    // Block direct URL access for any module disabled in Student Portal Layout settings
+    // Keep direct student URLs within the supported student-page set.
     useEffect(() => {
         if (!layoutSettings) return;
         const path = location.pathname;
+        if (path === '/crt-portal') {
+            if (layoutSettings.placements === false) navigate('/student/dashboard', { replace: true });
+            return;
+        }
         if (!path.startsWith('/student/')) return;
         const slug = path.replace('/student/', '').split('/')[0];
-        if (!slug || slug === 'dashboard' || slug === 'profile' || slug === 'notifications') return;
-
-        const keyMap = {
-            'academic-content': 'academic',
+        const corePageKeys = {
+            dashboard: 'dashboard',
+            attendance: 'classes',
+            fees: 'pay',
+            examinations: 'exams',
+            profile: 'me',
         };
-        const layoutKey = keyMap[slug] || slug;
+        if (corePageKeys[slug]) {
+            if (layoutSettings[corePageKeys[slug]] === false) {
+                const fallback = [
+                    ['dashboard', '/student/dashboard'],
+                    ['classes', '/student/attendance'],
+                    ['pay', '/student/fees'],
+                    ['exams', '/student/examinations'],
+                    ['me', '/student/profile'],
+                ].find(([key]) => layoutSettings[key] !== false);
+                if (fallback) navigate(fallback[1], { replace: true });
+            }
+            return;
+        }
+        if (!slug || slug === 'notifications' || slug === 'semester-registration') return;
 
-        const isDisabled =
-            layoutSettings[layoutKey] === false ||
-            (layoutKey === 'ai-assistant' && layoutSettings.ai_assistant === false);
-
-        if (isDisabled) {
+        const studentPageKeys = {
+            announcements: 'newsletter',
+            events: 'events',
+            transport: 'live-bus',
+            hostel: 'hostel',
+            library: 'library',
+            feedback: 'feedback',
+            'my-tickets': 'requests',
+            services: 'certificates',
+            'maker-space': 'maker-space',
+        };
+        const layoutKey = studentPageKeys[slug];
+        if (!layoutKey || layoutSettings[layoutKey] === false) {
             navigate('/student/dashboard', { replace: true });
         }
     }, [location.pathname, layoutSettings, navigate]);
@@ -455,47 +456,30 @@ const StudentLayout = ({ children }) => {
     };
 
     const navItems = [
-        { icon: RiHome4Line, activeIcon: RiHome4Fill, label: 'Dashboard', path: '/student/dashboard' },
-        { icon: RiMegaphoneLine, activeIcon: RiMegaphoneFill, label: 'Announcements', path: '/student/announcements' },
-        { icon: RiGroupLine, activeIcon: RiGroupFill, label: 'Clubs', path: '/student/clubs' },
-        { icon: RiCalendarEventLine, activeIcon: RiCalendarEventFill, label: 'Events', path: '/student/events' },
-        { icon: RiCheckboxCircleLine, activeIcon: RiCheckboxCircleFill, label: 'Attendance', path: '/student/attendance' },
-        { icon: RiBookOpenLine, activeIcon: RiBookOpenFill, label: 'CRT Training Portal', path: '/crt-portal', isCrtApp: true },
-        { icon: RiMapPinLine, activeIcon: RiMapPinFill, label: 'Internship', path: '/student/internship' },
-        { icon: RiCalendar2Line, activeIcon: RiCalendar2Fill, label: 'Time Table', path: '/student/timetable' },
-        { icon: RiFileList3Line, activeIcon: RiFileList3Fill, label: 'Sem Registration', path: '/student/semester-registration' },
-        { icon: RiServiceLine, activeIcon: RiServiceFill, label: 'Services', path: '/student/services' },
-        { icon: RiBook2Line, activeIcon: RiBook2Fill, label: 'Library', path: '/student/library' },
-        { icon: RiTicketLine, activeIcon: RiTicketFill, label: 'Maintenance', path: '/student/my-tickets' },
-        { icon: RiBuilding4Line, activeIcon: RiBuilding4Fill, label: 'Hostel', path: '/student/hostel' },
-        { icon: RiBusLine, activeIcon: RiBusFill, label: 'Transport', path: '/student/transport' },
-        { icon: RiFileList3Line, activeIcon: RiFileList3Fill, label: 'Examinations', path: '/student/examinations' },
-        { icon: RiWallet3Line, activeIcon: RiWallet3Fill, label: 'Fee Management', path: '/student/fees' },
-        { icon: RiAwardLine, activeIcon: RiAwardFill, label: 'Scholarship', path: '/student/scholarship' },
-        { icon: RiQuestionAnswerLine, activeIcon: RiQuestionAnswerFill, label: 'Feed Back', path: '/student/feedback' }
+        { icon: RiMegaphoneLine, activeIcon: RiMegaphoneFill, label: 'Newsletter', path: '/student/announcements', layoutKey: 'newsletter' },
+        { icon: RiCalendarEventLine, activeIcon: RiCalendarEventFill, label: 'Events', path: '/student/events', layoutKey: 'events' },
+        { icon: RiBookOpenLine, activeIcon: RiBookOpenFill, label: 'Placements', path: '/crt-portal', layoutKey: 'placements', isCrtApp: true },
+        { icon: RiServiceLine, activeIcon: RiServiceFill, label: 'Certificates', path: '/student/services', layoutKey: 'certificates' },
+        { icon: RiBook2Line, activeIcon: RiBook2Fill, label: 'Library', path: '/student/library', layoutKey: 'library' },
+        { icon: RiTicketLine, activeIcon: RiTicketFill, label: 'Requests', path: '/student/my-tickets', layoutKey: 'requests' },
+        { icon: RiBuilding4Line, activeIcon: RiBuilding4Fill, label: 'Hostel', path: '/student/hostel', layoutKey: 'hostel' },
+        { icon: RiBusLine, activeIcon: RiBusFill, label: 'Live Bus', path: '/student/transport', layoutKey: 'live-bus' },
     ].filter(item => {
-        if (item.label === 'Internship' && !hasInternship) return false;
-        if (item.label === 'Transport' && !hasTransportPass) return false;
+        if (item.layoutKey === 'live-bus' && !hasTransportPass) return false;
         if (item.label === 'Hostel' && !hasHostelAccount) return false;
 
         if (layoutSettings) {
-            const key = item.path.replace('/student/', '');
-            if (item.isCrtApp) {
-                if (layoutSettings.crt === false) return false;
-            } else {
-                if (layoutSettings[key] === false) return false;
-                if (key === 'ai-assistant' && layoutSettings.ai_assistant === false) return false;
-            }
+            if (layoutSettings[item.layoutKey] === false) return false;
         }
 
         return true;
     });
 
     // Split items for Mobile Navigation
-    // Primary: Dashboard, Attendance, Fees, Services (or Registration if pending)
+    // The core tabs remain available; student page visibility is controlled separately.
     const mobilePrimaryPaths = isPending
         ? ['/student/dashboard', '/student/attendance', '/student/fees', '/student/semester-registration']
-        : ['/student/dashboard', '/student/attendance', '/student/fees', '/student/services'];
+        : ['/student/dashboard', '/student/attendance', '/student/fees', '/student/examinations'];
 
     // Helper to find item by path
     const findItem = (path) => navItems.find(item => item.path === path);

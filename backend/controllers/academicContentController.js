@@ -21,6 +21,19 @@ function buildScopeCondition(scope) {
   return { condition: parts.join(' AND '), params };
 }
 
+async function resolveStudentId(user) {
+  if (!user) return null;
+  const identity = user.admission_number || user.admissionNumber || user.pin_no || user.pinNo || user.studentId || user.id;
+  if (!identity) return null;
+  const [rows] = await masterPool.query(
+    `SELECT id FROM students
+     WHERE id = ? OR admission_number = ? OR admission_no = ? OR pin_no = ?
+     LIMIT 1`,
+    [identity, identity, identity, identity]
+  );
+  return rows?.[0]?.id || null;
+}
+
 exports.list = async (req, res) => {
   try {
     const { type, college_id, course_id, subject_id, student_id } = req.query;
@@ -42,10 +55,12 @@ exports.list = async (req, res) => {
     const [rows] = await masterPool.query(sql, queryParams);
     let data = rows || [];
 
-    if (student_id) {
+    const isStudent = String(req.user?.role || '').toLowerCase() === 'student';
+    const submissionStudentId = isStudent ? await resolveStudentId(req.user) : student_id;
+    if (submissionStudentId) {
       const [subs] = await masterPool.query(
-        'SELECT content_id, marks, max_marks, submitted_at FROM content_submissions WHERE student_id = ?',
-        [student_id]
+        'SELECT content_id, file_url, marks, max_marks, submitted_at FROM content_submissions WHERE student_id = ?',
+        [submissionStudentId]
       );
       const byContent = {};
       subs.forEach((r) => { byContent[r.content_id] = r; });
@@ -341,32 +356,60 @@ exports.remove = async (req, res) => {
 };
 
 exports.submit = async (req, res) => {
+  let uploadedFilePath = req.file?.path;
+  const removeUpload = () => {
+    if (!uploadedFilePath || !fs.existsSync(uploadedFilePath)) return;
+    try {
+      fs.unlinkSync(uploadedFilePath);
+    } catch (cleanupError) {
+      console.error('Failed to remove unsubmitted assignment file:', cleanupError.message);
+    }
+  };
   try {
     const { id } = req.params;
-    const { file_url, marks } = req.body || {};
+    const { file_url } = req.body || {};
     const user = req.user || req.admin;
-    if (user?.role !== 'student' && !user?.admission_number) {
+    if (String(user?.role || '').toLowerCase() !== 'student') {
+      removeUpload();
       return res.status(403).json({ success: false, message: 'Student only' });
     }
-    const [students] = await masterPool.query(
-      'SELECT id FROM students WHERE admission_number = ? OR admission_no = ? LIMIT 1',
-      [user.admission_number || user.admissionNumber, user.admission_number || user.admissionNo]
-    );
-    if (!students.length) return res.status(403).json({ success: false, message: 'Student not found' });
-    const student_id = students[0].id;
+    const student_id = await resolveStudentId(user);
+    if (!student_id) {
+      removeUpload();
+      return res.status(403).json({ success: false, message: 'Student not found' });
+    }
+    const { condition, params } = buildScopeCondition(req.userScope || {});
     const [content] = await masterPool.query(
-      'SELECT id, type, max_marks FROM academic_content WHERE id = ? AND is_published = 1',
-      [id]
+      `SELECT ac.id, ac.type, ac.max_marks FROM academic_content ac
+       WHERE ac.id = ? AND ac.is_published = 1 AND (${condition})`,
+      [id, ...(params || [])]
     );
-    if (!content.length) return res.status(404).json({ success: false, message: 'Content not found' });
+    if (!content.length) {
+      removeUpload();
+      return res.status(404).json({ success: false, message: 'Content not found' });
+    }
+    if (!['assignment', 'test'].includes(String(content[0].type).toLowerCase())) {
+      removeUpload();
+      return res.status(400).json({ success: false, message: 'Only assignments and tests accept submissions' });
+    }
+    const submittedFileUrl = req.file
+      ? `/uploads/assignment-submissions/${req.file.filename}`
+      : typeof file_url === 'string'
+        ? file_url.trim()
+        : '';
+    if (!submittedFileUrl) {
+      removeUpload();
+      return res.status(400).json({ success: false, message: 'An assignment file is required' });
+    }
     const submission_type = content[0].type === 'test' ? 'test' : 'assignment';
     await masterPool.query(
       `INSERT INTO content_submissions (content_id, student_id, submission_type, file_url, marks, max_marks)
-       VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE file_url = COALESCE(VALUES(file_url), file_url), marks = COALESCE(VALUES(marks), marks)`,
-      [id, student_id, submission_type, file_url || null, marks || null, content[0].max_marks || null]
+       VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE file_url = VALUES(file_url), submitted_at = NOW(), marks = COALESCE(VALUES(marks), marks)`,
+      [id, student_id, submission_type, submittedFileUrl, null, content[0].max_marks || null]
     );
     res.json({ success: true, message: 'Submitted' });
   } catch (error) {
+    removeUpload();
     console.error('academicContent submit error:', error);
     res.status(500).json({ success: false, message: 'Failed to submit' });
   }

@@ -314,6 +314,13 @@ const NAV_ITEMS = [
     section: "OPERATIONS",
   },
   {
+    path: "/maker-space",
+    icon: Wrench,
+    label: "Maker Space",
+    permission: FRONTEND_MODULES.MAKER_SPACE,
+    section: "OPERATIONS",
+  },
+  {
     path: "/users",
     icon: ShieldCheck,
     label: "User Management",

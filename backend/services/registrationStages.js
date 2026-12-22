@@ -61,12 +61,7 @@ const parseStudentData = (student) => {
     const raw = student.student_data || '';
     const studentVerMatch = raw.match(/"is_student_mobile_verified"\s*:\s*(true|false)/);
     const parentVerMatch = raw.match(/"is_parent_mobile_verified"\s*:\s*(true|false)/);
-    const baseStagesReadyWithoutFee = verifSatisfied && promotionSatisfied;
-  const portalUnlockedWithoutFee = Boolean(
-    baseStagesReadyWithoutFee && certTemporarySatisfied && scholarTempEligible
-  );
-
-  return {
+    return {
       is_student_mobile_verified: studentVerMatch ? studentVerMatch[1] === 'true' : false,
       is_parent_mobile_verified: parentVerMatch ? parentVerMatch[1] === 'true' : false
     };
@@ -350,12 +345,7 @@ const enrichRegistrationAbstractRows = (sqlRows, groupAggregates, stageConfig) =
 
     const total = parseInt(row.total || 0, 10);
     const scholarshipAssigned = bucket.scholarship_assigned;
-    const baseStagesReadyWithoutFee = verifSatisfied && promotionSatisfied;
-  const portalUnlockedWithoutFee = Boolean(
-    baseStagesReadyWithoutFee && certTemporarySatisfied && scholarTempEligible
-  );
-
-  return {
+    return {
       ...row,
       overall_completed: bucket.overall_completed,
       overall_temporary: bucket.overall_temporary,
@@ -378,12 +368,7 @@ const loadRegistrationStageConfig = async (pool) => {
     );
     return rows.length ? JSON.parse(rows[0].value || '{}') : {};
   } catch {
-    const baseStagesReadyWithoutFee = verifSatisfied && promotionSatisfied;
-  const portalUnlockedWithoutFee = Boolean(
-    baseStagesReadyWithoutFee && certTemporarySatisfied && scholarTempEligible
-  );
-
-  return {};
+    return {};
   }
 };
 

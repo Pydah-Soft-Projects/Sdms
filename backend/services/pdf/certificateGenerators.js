@@ -1660,6 +1660,7 @@ const generateTemplatedCertificate = async (
     const fontSize = overrides.fontSize ?? effectiveFontSize;
     const lineGap = overrides.lineGap ?? effectiveLineGap;
     const emptyLineHeight = overrides.emptyLineHeight ?? effectiveEmptyLineHeight;
+    const allowPageBreak = overrides.allowPageBreak !== false;
 
     let inTable = false;
     let tableRows = [];
@@ -1834,7 +1835,7 @@ const generateTemplatedCertificate = async (
           .replace(/\[\/?(?:b|bold|size(?::\d+)?|color(?::[^\]]+)?|font(?::[^\]]+)?)\]/gi, "")
           .trim();
 
-        if (y + sigHeight + 4 > maxContentY) {
+        if (allowPageBreak && y + sigHeight + 4 > maxContentY) {
           doc.addPage({
             size: [pageWidth, pageHeight],
             margins: { top: paddingTop, bottom: paddingBottom, left: paddingLeft, right: paddingRight },
@@ -2057,7 +2058,7 @@ const generateTemplatedCertificate = async (
           doc.font(measureFont).fontSize(maxSz).heightOfString(leftPart, { width: contentWidth / 2 }),
           doc.font(measureFont).fontSize(maxSz).heightOfString(rightPart, { width: contentWidth / 2 }),
         );
-        if (y + lh > maxContentY) {
+        if (allowPageBreak && y + lh > maxContentY) {
           doc.addPage({
             size: [pageWidth, pageHeight],
             margins: { top: paddingTop, bottom: paddingBottom, left: paddingLeft, right: paddingRight },
@@ -2087,15 +2088,16 @@ const generateTemplatedCertificate = async (
           lineGap: lineGap,
         });
 
-      if (y + lineHeight > maxContentY) {
+      if (allowPageBreak && y + lineHeight > maxContentY) {
         doc.addPage({ size: [pageWidth, pageHeight], margins: { top: paddingTop, bottom: paddingBottom, left: paddingLeft, right: paddingRight } });
         y = paddingTop + 10;
       }
 
       // 7. Render clean, perfectly aligned rich text
-      renderFormattedText(cleanLine, paddingLeft, y, contentWidth, lineAlignment);
+      const drawY = allowPageBreak ? y : Math.min(y, Math.max(paddingTop, maxContentY - lineHeight));
+      renderFormattedText(cleanLine, paddingLeft, drawY, contentWidth, lineAlignment);
 
-      y += lineHeight;
+      y = drawY + lineHeight;
     });
 
     return y + additionalSpacing;
@@ -2131,8 +2133,9 @@ const generateTemplatedCertificate = async (
   }
 
   // Compute anchored bottom Y for Principal / signature block (just above footer)
+  effectiveBottom = effectiveBottom.trim();
   let bottomStartY = maxContentY;
-  if (effectiveBottom.trim()) {
+  if (effectiveBottom) {
     const bm = measureSectionMetrics(
       effectiveBottom,
       effectiveFontSize,
@@ -2142,7 +2145,7 @@ const generateTemplatedCertificate = async (
     );
     const bottomTotalH = bm.height + bm.emptyLines * effectiveEmptyLineHeight;
     if (currentY + bottomTotalH + 24 < maxContentY) {
-      bottomStartY = maxContentY - bottomTotalH - 6;
+      bottomStartY = maxContentY - bottomTotalH - 12;
     }
   }
 
@@ -2234,10 +2237,10 @@ const generateTemplatedCertificate = async (
     }
   }
 
-  // Render bottom section anchored at bottom (above footer)
-  if (effectiveBottom.trim()) {
-    const drawBottomY = Math.max(currentY + 8, bottomStartY);
-    renderSection(effectiveBottom, drawBottomY, 0);
+  // Render bottom section anchored at bottom (above footer) without creating a blank trailing page
+  if (effectiveBottom) {
+    const drawBottomY = Math.min(Math.max(currentY + 6, bottomStartY), maxContentY - 16);
+    renderSection(effectiveBottom, drawBottomY, 0, { allowPageBreak: false });
   }
 
   doc.end();

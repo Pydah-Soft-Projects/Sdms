@@ -2969,6 +2969,17 @@ const AddServiceWizard = () => {
       (templateData.page_orientation || "portrait").toLowerCase() === "landscape";
     const canvasSheetWidth = isLandscape ? activeSheet.height : activeSheet.width;
     const canvasSheetHeight = isLandscape ? activeSheet.width : activeSheet.height;
+    const bodyCanvasMinHeight = Math.max(
+      80,
+      Math.round(
+        (canvasSheetHeight * zoomLevel) / 100 -
+          (templateData.header_height || 80) -
+          (templateData.padding_top || 40) -
+          (templateData.padding_bottom || 40) -
+          (templateData.middle_section_padding || 20) * 2 -
+          (selectedCollege?.footer_image_url ? 95 : 24)
+      )
+    );
 
     // Mention style for autocomplete with whitespace preservation
     const getMentionStyle = (alignment = "center") => {
@@ -5420,7 +5431,7 @@ const AddServiceWizard = () => {
                     if (editingSection !== "body") setEditingSection("body");
                   }}
                 >
-                  <div className="relative w-full min-h-[520px]">
+                  <div className="relative w-full" style={{ minHeight: `${bodyCanvasMinHeight}px` }}>
                     {isInsideTable && (
                       <div className="absolute -top-7 right-2 z-20 flex items-center gap-2 bg-surface border border-[var(--danger-light)] shadow-md px-2.5 py-1 rounded-full text-xs text-danger font-semibold">
                         <Table size={13} className="text-primary" />
@@ -5581,8 +5592,9 @@ const AddServiceWizard = () => {
                           }
                         }
                       }}
-                      className="w-full min-h-[520px] outline-none text-main leading-relaxed font-sans word-editor-canvas"
+                      className="w-full outline-none text-main leading-relaxed font-sans word-editor-canvas"
                       style={{
+                        minHeight: `${bodyCanvasMinHeight}px`,
                         fontFamily: templateData.font_family || "Calibri, 'Segoe UI', Arial, sans-serif",
                         fontSize: `${templateData.font_size || 12}px`,
                         lineHeight: templateData.line_spacing || 1.6,
@@ -5614,7 +5626,8 @@ const AddServiceWizard = () => {
                 <div
                   className="w-full bg-surface border border-border-strong rounded shadow-lg p-6 flex flex-col"
                   style={{
-                    minHeight: "750px",
+                    maxWidth: `${Math.round(canvasSheetWidth * 0.72)}px`,
+                    minHeight: `${Math.round(canvasSheetHeight * 0.72)}px`,
                     paddingLeft: `${templateData.padding_left || 40}px`,
                     paddingRight: `${templateData.padding_right || 40}px`,
                     paddingTop: `${templateData.padding_top || 40}px`,
@@ -5722,7 +5735,7 @@ const AddServiceWizard = () => {
                         control: {
                           ...getMentionStyle(templateData.middle_alignment || "left")
                             .control,
-                          minHeight: 460,
+                          minHeight: Math.max(120, Math.round(bodyCanvasMinHeight * 0.72)),
                         },
                       }}
                       placeholder={`Type certificate text here directly on this Word page.\n\nTips:\n• Type @ to autocomplete student variables (e.g. @student_name, @father_name, @admission_number, @principal_signature)\n• Type ___ (three underscores) to create fillable blanks\n• Click any Line Alignment button in the toolbar to align that specific line`}
@@ -5747,7 +5760,8 @@ const AddServiceWizard = () => {
                 <div
                   className="w-full bg-surface border border-border-strong rounded shadow-lg overflow-hidden flex flex-col"
                   style={{
-                    minHeight: "750px",
+                    maxWidth: `${Math.round(canvasSheetWidth * 0.72)}px`,
+                    minHeight: `${Math.round(canvasSheetHeight * 0.72)}px`,
                     paddingLeft: `${templateData.padding_left || 40}px`,
                     paddingRight: `${templateData.padding_right || 40}px`,
                     paddingTop: `${templateData.padding_top || 40}px`,
@@ -6029,35 +6043,63 @@ const AddServiceWizard = () => {
         </div>
 
         <div className="lg:col-span-2 space-y-4">
-          <div className="bg-surface p-4 rounded-2xl shadow-2xl border-2 border-border-strong aspect-[1/1.414] overflow-hidden flex flex-col">
-            <div className="px-4 py-3 border-b-2 border-border bg-gradient-to-r from-[var(--primary-light)] to-[var(--primary-light)] flex justify-between items-center rounded-t-xl">
-              <span className="text-base font-bold text-main flex items-center gap-2">
-                <Eye size={20} />
-                Certificate Preview
-              </span>
-              <button
-                onClick={generatePreview}
-                className="px-3 py-1.5 bg-primary text-white rounded-lg hover:bg-primary-hover text-xs font-bold uppercase transition-all hover:shadow-md flex items-center gap-1"
+          {(() => {
+            const step3Sheets = {
+              A4: { label: "A4", width: 794, height: 1123, mm: "210 × 297 mm" },
+              A5: { label: "A5", width: 559, height: 794, mm: "148 × 210 mm" },
+              A3: { label: "A3", width: 1123, height: 1587, mm: "297 × 420 mm" },
+              Letter: { label: "Letter", width: 816, height: 1056, mm: "8.5 × 11 in" },
+              Legal: { label: "Legal", width: 816, height: 1344, mm: "8.5 × 14 in" },
+            };
+            const sKey = Object.keys(step3Sheets).find(
+              (k) => k.toLowerCase() === String(templateData.page_size || "A4").toLowerCase()
+            ) || "A4";
+            const sCfg = step3Sheets[sKey];
+            const sLand = String(templateData.page_orientation || "portrait").toLowerCase() === "landscape";
+            const sW = sLand ? sCfg.height : sCfg.width;
+            const sH = sLand ? sCfg.width : sCfg.height;
+            const widthRatioPct = Math.min(100, Math.round((sW / 794) * 100));
+            return (
+              <div
+                className="bg-surface p-4 rounded-2xl shadow-2xl border-2 border-border-strong overflow-hidden flex flex-col mx-auto transition-all"
+                style={{
+                  width: `${widthRatioPct}%`,
+                  aspectRatio: `${sW} / ${sH}`,
+                }}
               >
-                <ArrowRight size={14} />
-                Refresh
-              </button>
-            </div>
-            <div className="flex-1 bg-background rounded-b-xl overflow-hidden">
-              {finalPreviewJson ? (
-                <iframe
-                  src={finalPreviewJson}
-                  className="w-full h-full bg-surface"
-                  title="Final Step Preview"
-                />
-              ) : (
-                <div className="flex h-full items-center justify-center text-muted-text flex-col gap-3">
-                  <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-primary"></div>
-                  <p className="font-semibold">Generating Preview...</p>
+                <div className="px-4 py-3 border-b-2 border-border bg-gradient-to-r from-[var(--primary-light)] to-[var(--primary-light)] flex justify-between items-center rounded-t-xl">
+                  <span className="text-base font-bold text-main flex items-center gap-2">
+                    <Eye size={20} />
+                    Certificate Preview
+                    <span className="text-xs font-semibold px-2 py-0.5 rounded bg-surface/80 text-primary border border-border">
+                      {sCfg.label} • {sLand ? "Landscape" : "Portrait"} ({sCfg.mm})
+                    </span>
+                  </span>
+                  <button
+                    onClick={generatePreview}
+                    className="px-3 py-1.5 bg-primary text-white rounded-lg hover:bg-primary-hover text-xs font-bold uppercase transition-all hover:shadow-md flex items-center gap-1"
+                  >
+                    <ArrowRight size={14} />
+                    Refresh
+                  </button>
                 </div>
-              )}
-            </div>
-          </div>
+                <div className="flex-1 bg-background rounded-b-xl overflow-hidden">
+                  {finalPreviewJson ? (
+                    <iframe
+                      src={finalPreviewJson}
+                      className="w-full h-full bg-surface"
+                      title="Final Step Preview"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-muted-text flex-col gap-3">
+                      <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-primary"></div>
+                      <p className="font-semibold">Generating Preview...</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 

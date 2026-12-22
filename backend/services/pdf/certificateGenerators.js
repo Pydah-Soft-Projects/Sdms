@@ -12,7 +12,11 @@ const measureSegmentsWidth = (doc, segments) => {
     seg.safeText = text;
     if (text.length > 0) {
       doc.font(seg.font || "Helvetica").fontSize(seg.fontSize || 12);
-      const w = doc.widthOfString(text);
+      let w = doc.widthOfString(text);
+      if ((w === 0 || isNaN(w)) && /^ +$/.test(text)) {
+        const singleSpaceW = doc.widthOfString("a a") - doc.widthOfString("aa");
+        w = singleSpaceW * text.length;
+      }
       seg.measuredWidth = isNaN(w) ? 0 : w;
       totalWidth += seg.measuredWidth;
     } else {
@@ -24,20 +28,12 @@ const measureSegmentsWidth = (doc, segments) => {
 
 // Wrap segments onto multiple lines so every line stays strictly inside [marginX, pageWidth - marginX]
 const wrapSegmentsToWidth = (doc, segments, maxWidth) => {
-  const fullWidth = measureSegmentsWidth(
-    doc,
-    segments.map((s) => ({ ...s }))
-  );
-  if (fullWidth <= maxWidth) {
-    return [segments.map((s) => ({ ...s }))];
-  }
-
-  // Tokenize into words and whitespace while keeping segment styles intact
+  // Tokenize into words (preserving non-breaking padding spaces \u00A0) and breakable ASCII spaces
   const tokens = [];
   segments.forEach((seg) => {
     const raw =
       seg.text !== undefined && seg.text !== null ? String(seg.text) : "";
-    const parts = raw.match(/\S+|\s+/g) || [];
+    const parts = raw.match(/[^ \t\r\n]+| +/g) || [];
     parts.forEach((part) => {
       tokens.push({ ...seg, text: part });
     });
@@ -49,12 +45,12 @@ const wrapSegmentsToWidth = (doc, segments, maxWidth) => {
 
   const trimLineEdges = (lineSegs) => {
     const trimmed = [...lineSegs];
-    while (trimmed.length > 0 && /^\s+$/.test(trimmed[0].text)) {
+    while (trimmed.length > 0 && /^ +$/.test(trimmed[0].text)) {
       trimmed.shift();
     }
     while (
       trimmed.length > 0 &&
-      /^\s+$/.test(trimmed[trimmed.length - 1].text)
+      /^ +$/.test(trimmed[trimmed.length - 1].text)
     ) {
       trimmed.pop();
     }
@@ -62,13 +58,17 @@ const wrapSegmentsToWidth = (doc, segments, maxWidth) => {
   };
 
   tokens.forEach((token) => {
-    const isSpace = /^\s+$/.test(token.text);
+    const isSpace = /^ +$/.test(token.text);
     if (currentLine.length === 0 && isSpace) {
       return;
     }
 
     doc.font(token.font || "Helvetica").fontSize(token.fontSize || 12);
-    const tokenWidth = doc.widthOfString(token.text) || 0;
+    let tokenWidth = doc.widthOfString(token.text);
+    if ((tokenWidth === 0 || isNaN(tokenWidth)) && isSpace) {
+      tokenWidth = (doc.widthOfString("a a") - doc.widthOfString("aa")) * token.text.length;
+    }
+    tokenWidth = tokenWidth || 0;
 
     if (currentLine.length > 0 && currentWidth + tokenWidth > maxWidth && !isSpace) {
       const finalized = trimLineEdges(currentLine);
@@ -89,6 +89,85 @@ const wrapSegmentsToWidth = (doc, segments, maxWidth) => {
   }
 
   return lines.length > 0 ? lines : [segments.map((s) => ({ ...s }))];
+};
+
+// Draw a left-aligned or full-justified line of mixed-style segments between [startX, startX + maxWidth]
+const drawJustifiedLine = (doc, y, segments, startX, maxWidth, justify = false) => {
+  let totalWidth = measureSegmentsWidth(doc, segments);
+
+  // Scale down slightly only if an unbreakable single line exceeds maxWidth
+  if (totalWidth > maxWidth && totalWidth > 0) {
+    const fontScale = maxWidth / totalWidth;
+    segments.forEach((seg) => {
+      seg.fontSize = Math.max(8, (seg.fontSize || 12) * fontScale);
+    });
+    totalWidth = measureSegmentsWidth(doc, segments);
+  }
+
+  let extraPerSpace = 0;
+  if (justify && totalWidth < maxWidth && totalWidth >= maxWidth * 0.65) {
+    const spaceCount = segments.reduce(
+      (cnt, seg) => cnt + (/^ +$/.test(seg.safeText) ? 1 : 0),
+      0
+    );
+    if (spaceCount > 0) {
+      extraPerSpace = (maxWidth - totalWidth) / spaceCount;
+    }
+  }
+
+  let currentX = startX;
+  let ulStartX = null;
+  let ulColor = "#000000";
+  let ulFontSize = 12;
+
+  const flushUnderline = (endX) => {
+    if (ulStartX !== null && endX > ulStartX) {
+      const underlineY = y + ulFontSize + 2;
+      doc.save();
+      doc
+        .strokeColor(ulColor)
+        .lineWidth(1)
+        .moveTo(ulStartX, underlineY)
+        .lineTo(endX, underlineY)
+        .stroke();
+      doc.restore();
+    }
+    ulStartX = null;
+  };
+
+  segments.forEach((seg) => {
+    const text = seg.safeText;
+    const isStretchSpace = /^ +$/.test(text);
+    const drawWidth = seg.measuredWidth + (isStretchSpace ? extraPerSpace : 0);
+    const segFontSize = seg.fontSize || 12;
+
+    if (text.length > 0) {
+      if (!isStretchSpace) {
+        doc
+          .font(seg.font || "Helvetica")
+          .fontSize(segFontSize)
+          .fillColor(seg.color || "#1E40AF");
+
+        doc.text(text, currentX, y, {
+          lineBreak: false,
+          underline: false,
+        });
+      }
+
+      if (seg.underline && drawWidth > 0) {
+        if (ulStartX === null) {
+          ulStartX = currentX;
+          ulColor = seg.color || "#000000";
+          ulFontSize = segFontSize;
+        }
+      } else {
+        flushUnderline(currentX);
+      }
+
+      currentX += drawWidth;
+    }
+  });
+  flushUnderline(currentX);
 };
 
 // Helper to draw a centered line composed of multiple segments with strict horizontal padding (Used in Study Cert)
@@ -184,12 +263,11 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
     } else {
       // LOGO
       const logoPath = path.join(__dirname, "../../../frontend/public/logo.png");
-      const logoWidth = 90;
-      const logoX = pageWidth - 130; // Right side
+      const logoWidth = 60;
+      const logoX = pageWidth - 40 - logoWidth; // Flush with right content margin, safely above divider
 
-      // Moved logo down to 50 to avoid overlap with College Name
       if (fs.existsSync(logoPath)) {
-        doc.image(logoPath, logoX, 50, { width: logoWidth });
+        doc.image(logoPath, logoX, 42, { fit: [logoWidth, 58] });
       }
 
       // College Name
@@ -237,11 +315,17 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
     }
   }
 
-  // Date
+  // Date (right-aligned to content margin)
   const today = new Date().toLocaleDateString("en-GB"); // DD/MM/YYYY
+  const dateLabel = "Date: ";
+  doc.font("Helvetica-Bold").fontSize(11);
+  const labelW = doc.widthOfString(dateLabel);
+  doc.font("Helvetica").fontSize(11);
+  const valW = doc.widthOfString(today);
+  const dateStartX = Math.max(40, pageWidth - 40 - (labelW + valW));
   doc.font("Helvetica-Bold").fontSize(11).fillColor("#1E40AF");
-  doc.text("Date:", pageWidth - 160, 115, { continued: true });
-  doc.font("Helvetica").text(` ${today}`, { underline: false });
+  doc.text(dateLabel, dateStartX, 115, { continued: true, lineBreak: false });
+  doc.font("Helvetica").text(today, { underline: false, lineBreak: false });
 
   // --- Title ---
   doc.moveDown(2); // roughly y=140
@@ -322,151 +406,148 @@ const generateStudyCertificate = async (student, request, collegeDetails, option
   const purpose = requestData.purpose || "__________________________________";
 
   // Font Config
-  const bodyFont = "Helvetica-Bold";
-  const bodySize = 13;
+  const bodyFont = "Helvetica";
+  const bodySize = 12.5;
   const dataFont = "Helvetica-Bold";
-  const dataSize = 13;
+  const dataSize = 12.5;
   const baseColor = "#1E40AF"; // Blue
   const dataColor = "#000000"; // Black for filled data
 
-  let startY = 190;
+  const startY = 190;
   const horizontalPadding = 40;
   const maxBodyWidth = pageWidth - horizontalPadding * 2;
   const footerY = doc.page.height - 80;
 
-  const logicalLines = [
-    // Line 1: This is to certify that Mr./Ms. [Name] (PIN No. [Pin])
-    [
-      {
-        text: "This is to certify that Mr./Ms. ",
-        font: "Helvetica",
-        color: baseColor,
-      },
-      {
-        text: student.student_name
-          ? pad(formatName(student.student_name).toUpperCase())
-          : "______________",
+  // Build word-level tokens for filled values so multi-word fields wrap cleanly without losing continuous underlines
+  const pushField = (target, rawValue, fallbackBlank, isFilled) => {
+    if (!isFilled) {
+      target.push({
+        text: fallbackBlank,
         font: dataFont,
+        fontSize: dataSize,
         color: dataColor,
-        underline: !!student.student_name,
-      },
-      { text: " (PIN No. ", font: "Helvetica", color: baseColor },
-      {
-        text: (student.pin_no || student.admission_number)
-          ? pad(String(student.pin_no || student.admission_number).toUpperCase())
-          : "__________",
+        underline: false,
+      });
+      return;
+    }
+    const words = String(rawValue).trim().split(/\s+/).filter(Boolean);
+    words.forEach((word, idx) => {
+      const prefix = idx === 0 ? "\u00A0" : "";
+      const suffix = idx === words.length - 1 ? "\u00A0" : "";
+      target.push({
+        text: `${prefix}${word}${suffix}`,
         font: dataFont,
+        fontSize: dataSize,
         color: dataColor,
-        underline: !!(student.pin_no || student.admission_number),
-      },
-      { text: ")", font: "Helvetica", color: baseColor },
-    ],
+        underline: true,
+      });
+      if (idx < words.length - 1) {
+        target.push({
+          text: " ",
+          font: dataFont,
+          fontSize: dataSize,
+          color: dataColor,
+          underline: true,
+        });
+      }
+    });
+  };
 
-    // Line 2: S/o, D/o of Sri [Parent] is studying [Year] year [Sem] sem in [Course]
-    [
-      { text: "S/o, D/o of Sri ", font: "Helvetica", color: baseColor },
-      {
-        text: student.father_name
-          ? pad(student.father_name.toUpperCase())
-          : "______________",
-        font: dataFont,
-        color: dataColor,
-        underline: !!student.father_name,
-      },
-      { text: " is studying ", font: "Helvetica", color: baseColor },
-      {
-        text: year !== "__" ? year : "__",
-        font: dataFont,
-        color: dataColor,
-        underline: year !== "__",
-      },
-      { text: " year ", font: "Helvetica", color: baseColor },
-      {
-        text: sem !== "__" ? sem : "__",
-        font: dataFont,
-        color: dataColor,
-        underline: sem !== "__",
-      },
-      { text: " sem in ", font: "Helvetica", color: baseColor },
-      {
-        text: course !== "_________" ? course : "_________",
-        font: dataFont,
-        color: dataColor,
-        underline: course !== "_________",
-      },
-    ],
+  const bodySegments = [];
+  const pushBody = (text) => {
+    bodySegments.push({
+      text,
+      font: bodyFont,
+      fontSize: bodySize,
+      color: baseColor,
+    });
+  };
 
-    // Line 3: [Branch] Branch during the academic Year [AcadYear] in our college. This is being issued for the
-    [
-      {
-        text: student.branch ? pad(branch) : "________",
-        font: dataFont,
-        color: dataColor,
-        underline: !!student.branch,
-      },
-      {
-        text: "  Branch during the academic Year ",
-        font: "Helvetica",
-        color: baseColor,
-      },
-      {
-        text: academicYear.includes("_") ? academicYear : academicYear,
-        font: dataFont,
-        color: dataColor,
-        underline: !academicYear.includes("_"),
-      },
-      {
-        text: " in our college. This is being issued for the",
-        font: "Helvetica",
-        color: baseColor,
-      },
-    ],
-
-    // Line 4: purpose of getting [Purpose] only.
-    [
-      { text: "purpose of getting  ", font: "Helvetica", color: baseColor },
-      {
-        text:
-          requestData.purpose &&
-          requestData.purpose !== "__________________________________"
-            ? pad(requestData.purpose)
-            : "__________________",
-        font: dataFont,
-        color: dataColor,
-        underline: !!(
-          requestData.purpose &&
-          requestData.purpose !== "__________________________________"
-        ),
-      },
-      { text: "  only.", font: "Helvetica", color: baseColor },
-    ],
-  ];
-
-  const wrappedLines = logicalLines.flatMap((segs) =>
-    wrapSegmentsToWidth(doc, segs, maxBodyWidth)
+  pushBody("This is to certify that Mr./Ms. ");
+  pushField(
+    bodySegments,
+    student.student_name ? formatName(student.student_name).toUpperCase() : "",
+    "______________",
+    Boolean(student.student_name)
   );
+  pushBody(" (PIN No. ");
+  pushField(
+    bodySegments,
+    (student.pin_no || student.admission_number)
+      ? String(student.pin_no || student.admission_number).toUpperCase()
+      : "",
+    "__________",
+    Boolean(student.pin_no || student.admission_number)
+  );
+  pushBody(") S/o, D/o of Sri ");
+  pushField(
+    bodySegments,
+    student.father_name ? student.father_name.toUpperCase() : "",
+    "______________",
+    Boolean(student.father_name)
+  );
+  pushBody(" is studying ");
+  pushField(bodySegments, year, "__", year !== "__");
+  pushBody(" year ");
+  pushField(bodySegments, sem, "__", sem !== "__");
+  pushBody(" sem in ");
+  pushField(bodySegments, course, "_________", course !== "_________");
+  pushBody(" ");
+  pushField(
+    bodySegments,
+    student.branch ? branch : "",
+    "________",
+    Boolean(student.branch)
+  );
+  pushBody(" Branch during the academic Year ");
+  pushField(
+    bodySegments,
+    academicYear,
+    academicYear,
+    !academicYear.includes("_")
+  );
+  pushBody(" in our college. This is being issued for the purpose of getting ");
+  const hasPurpose = Boolean(
+    requestData.purpose &&
+    requestData.purpose !== "__________________________________"
+  );
+  pushField(
+    bodySegments,
+    hasPurpose ? String(requestData.purpose).toUpperCase() : "",
+    "__________________",
+    hasPurpose
+  );
+  pushBody(" only.");
+
+  const wrappedLines = wrapSegmentsToWidth(doc, bodySegments, maxBodyWidth);
   const lineHeight =
     wrappedLines.length <= 4
-      ? 30
+      ? 28
       : Math.min(
-          28,
-          Math.max(20, Math.floor((footerY - startY - 26) / Math.max(wrappedLines.length - 1, 1)))
+          26,
+          Math.max(20, Math.floor((footerY - startY - 24) / Math.max(wrappedLines.length - 1, 1)))
         );
 
   wrappedLines.forEach((lineSegments, idx) => {
-    drawCenteredLine(
+    const isLastLine = idx === wrappedLines.length - 1;
+    drawJustifiedLine(
       doc,
       startY + lineHeight * idx,
       lineSegments,
-      pageWidth,
-      horizontalPadding
+      horizontalPadding,
+      maxBodyWidth,
+      !isLastLine
     );
   });
 
   // --- Footer ---
   doc.font("Helvetica-Bold").fontSize(14).fillColor("#1E40AF");
-  doc.text("Seal :", 60, footerY);
-  doc.text("PRINCIPAL", pageWidth - 160, footerY);
+  doc.text("Seal :", horizontalPadding, footerY, { lineBreak: false });
+  doc.text("PRINCIPAL", horizontalPadding, footerY, {
+    width: maxBodyWidth,
+    align: "right",
+    lineBreak: false,
+  });
 
   if (includeHeader && collegeDetails?.footer_image) {
     try {

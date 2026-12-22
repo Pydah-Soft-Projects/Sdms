@@ -1261,43 +1261,29 @@ exports.downloadCertificate = async (req, res) => {
     const includeHeader = req.query.include_header !== "false" && req.query.include_header !== "0" && req.query.with_header !== "false";
     const genOptions = { includeHeader };
 
-    // Generate PDF based on template type
-    if (
-      request.template_type === "study_certificate" ||
-      request.service_name.toLowerCase().includes("study")
-    ) {
-      filePath = await pdfService.generateStudyCertificate(
-        effectiveStudent,
-        request,
-        collegeDetails,
-        genOptions,
-      );
-    } else if (
-      request.template_type === "refund_application" ||
-      request.service_name.toLowerCase().includes("refund")
-    ) {
-      filePath = await pdfService.generateRefundApplication(
-        effectiveStudent,
-        request,
-        collegeDetails,
-        genOptions,
-      );
-    } else if (request.template_type === "custodian_certificate") {
-      filePath = await pdfService.generateCustodianCertificate(
-        effectiveStudent,
-        request,
-        collegeDetails,
-        genOptions,
-      );
-    } else if (request.template_type === "dynamic" && request.template_config) {
-      let config = request.template_config;
-      if (typeof config === "string") {
-        try {
-          config = JSON.parse(config);
-        } catch (e) {
-          config = {};
-        }
+    let parsedDynamicConfig = request.template_config;
+    if (typeof parsedDynamicConfig === "string") {
+      try {
+        parsedDynamicConfig = JSON.parse(parsedDynamicConfig);
+      } catch (e) {
+        parsedDynamicConfig = null;
       }
+    }
+    const hasCustomDynamicTemplate =
+      request.template_type === "dynamic" &&
+      parsedDynamicConfig &&
+      typeof parsedDynamicConfig === "object" &&
+      Boolean(
+        parsedDynamicConfig.top_content ||
+          parsedDynamicConfig.middle_content ||
+          parsedDynamicConfig.bottom_content ||
+          (Array.isArray(parsedDynamicConfig.elements) &&
+            parsedDynamicConfig.elements.length > 0)
+      );
+
+    // Generate PDF based on template type (prefer custom dynamic templates before name fallbacks, matching previewTemplate)
+    if (hasCustomDynamicTemplate) {
+      const config = parsedDynamicConfig;
 
       // Check if it's the three-section format or element-based format
       if (
@@ -1429,6 +1415,33 @@ exports.downloadCertificate = async (req, res) => {
           genOptions,
         );
       }
+    } else if (
+      request.template_type === "study_certificate" ||
+      request.service_name.toLowerCase().includes("study")
+    ) {
+      filePath = await pdfService.generateStudyCertificate(
+        effectiveStudent,
+        request,
+        collegeDetails,
+        genOptions,
+      );
+    } else if (
+      request.template_type === "refund_application" ||
+      request.service_name.toLowerCase().includes("refund")
+    ) {
+      filePath = await pdfService.generateRefundApplication(
+        effectiveStudent,
+        request,
+        collegeDetails,
+        genOptions,
+      );
+    } else if (request.template_type === "custodian_certificate") {
+      filePath = await pdfService.generateCustodianCertificate(
+        effectiveStudent,
+        request,
+        collegeDetails,
+        genOptions,
+      );
     } else {
       // Default or throw
       return res.status(400).json({

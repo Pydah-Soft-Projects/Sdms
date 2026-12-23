@@ -63,13 +63,13 @@ async function authenticateStudentCredential(username, password) {
   // Optimized UNION query using indexes on sc (username, admission_number) and s (admission_number, admission_no, pin_no)
   // Avoids Cartesian full table scan on student_credentials
   const [credentials] = await masterPool.query(
-    `SELECT sc.id, sc.student_id, sc.admission_number, sc.username, sc.password_hash, sc.updated_at,
+    `SELECT sc.id, sc.student_id, sc.admission_number, sc.username, sc.password_hash, sc.is_active, sc.updated_at,
             s.admission_number AS s_admission_number, s.admission_no, s.pin_no
      FROM student_credentials sc
      JOIN students s ON s.id = sc.student_id
      WHERE sc.username = ? OR sc.admission_number = ?
      UNION
-     SELECT sc.id, sc.student_id, sc.admission_number, sc.username, sc.password_hash, sc.updated_at,
+     SELECT sc.id, sc.student_id, sc.admission_number, sc.username, sc.password_hash, sc.is_active, sc.updated_at,
             s.admission_number AS s_admission_number, s.admission_no, s.pin_no
      FROM students s
      JOIN student_credentials sc ON sc.student_id = s.id
@@ -88,6 +88,9 @@ async function authenticateStudentCredential(username, password) {
   });
 
   for (const candidate of ranked) {
+    if (candidate.is_active === 0 || candidate.is_active === false) {
+      continue;
+    }
     if (candidate.password_hash && await bcrypt.compare(password, candidate.password_hash)) {
       return candidate;
     }

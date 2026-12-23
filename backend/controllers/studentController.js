@@ -8694,6 +8694,23 @@ const findStudentForForgotPassword = async (rawPin) => {
   }
 
   const student = students[0];
+
+  const [credRows] = await masterPool.query(
+    `SELECT is_active
+     FROM student_credentials
+     WHERE student_id = ?
+     ORDER BY updated_at DESC, id DESC
+     LIMIT 1`,
+    [student.id]
+  );
+
+  if (credRows.length > 0 && (credRows[0].is_active === 0 || credRows[0].is_active === false)) {
+    return {
+      status: 403,
+      message: 'Student login credentials have been disabled. Please contact admin.'
+    };
+  }
+
   const cleanMobile = String(student.student_mobile || '').replace(/\D/g, '');
 
   if (cleanMobile.length < 10) {

@@ -2617,6 +2617,19 @@ const Students = () => {
     setPermitEndingDate(formatDateToLocalISO(student.permit_ending_date) || '');
     setPermitRemarks(student.permit_remarks || '');
     setShowModal(true);
+    if (sAdm) {
+      api.get(`/students/${sAdm}`).then((res) => {
+        const fresh = res.data?.data;
+        if (!fresh) return;
+        setSelectedStudent((prev) => (prev && (prev.admission_number === fresh.admission_number || prev.id === fresh.id) ? { ...prev, ...fresh } : prev));
+        setEditRegistrationStatus(fresh.registration_status || 'pending');
+        setEditFeeStatus(fresh.fee_status || 'pending');
+        setPermitEndingDate(formatDateToLocalISO(fresh.permit_ending_date) || '');
+        setPermitRemarks(fresh.permit_remarks || '');
+      }).catch(() => {
+        // Non-fatal: keep list row data if single-student refresh fails
+      });
+    }
     const dupCheck = hasDuplicateStudentParentMobile(stageSyncedStudent);
     if (dupCheck.hasDuplicate) {
       toast(`⚠️ Student mobile and ${dupCheck.matchedLabel} are identical. Please update them.`, {

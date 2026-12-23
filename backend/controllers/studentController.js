@@ -3232,7 +3232,21 @@ exports.getAllStudents = async (req, res) => {
     if (cacheKey) {
       const cachedResponse = studentsCache.get(cacheKey);
       if (cachedResponse) {
-        return res.json(cachedResponse);
+        let cacheStillValid = true;
+        try {
+          const [auditRows] = await masterPool.query('SELECT MAX(id) AS maxId FROM audit_logs');
+          const latestAuditId = auditRows?.[0]?.maxId ?? null;
+          if (latestAuditId !== null && studentsCache._lastAuditId !== latestAuditId) {
+            studentsCache.clear();
+            studentsCache._lastAuditId = latestAuditId;
+            cacheStillValid = false;
+          }
+        } catch (_auditCheckErr) {
+          // Non-fatal: fall back to serving cached response
+        }
+        if (cacheStillValid) {
+          return res.json(cachedResponse);
+        }
       }
     }
 
@@ -3913,6 +3927,12 @@ exports.getAllStudents = async (req, res) => {
     };
 
     if (cacheKey) {
+      try {
+        const [auditRows] = await masterPool.query('SELECT MAX(id) AS maxId FROM audit_logs');
+        studentsCache._lastAuditId = auditRows?.[0]?.maxId ?? null;
+      } catch (_auditCheckErr) {
+        // Non-fatal
+      }
       studentsCache.set(cacheKey, responsePayload);
     }
 

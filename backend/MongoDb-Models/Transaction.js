@@ -64,6 +64,15 @@ const transactionSchema = mongoose.Schema({
   semester: {
     type: String, // e.g., "1", "2"
   },
+  paymentPurpose: {
+    type: String,
+  },
+  examId: {
+    type: String,
+  },
+  examType: {
+    type: String,
+  },
   studentYear: {
     type: String, // e.g., "1", "2", "3", "4"
   },

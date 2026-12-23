@@ -16,6 +16,33 @@ const getPpgConfig = () => ({
   appSecret: process.env.PPG_APP_SECRET || '',
 });
 
+function getCollectedByLabel(paymentPurpose) {
+  return String(paymentPurpose || '').trim().toUpperCase() === 'EXAM'
+    ? 'paid through student app'
+    : 'Paid through UPI';
+}
+
+exports.getCollectedByLabel = getCollectedByLabel;
+
+async function getOrCreateExamFeeHead() {
+  const feeHeadQuery = { $or: [{ code: 'EXAM' }, { name: 'Exam Fee' }] };
+  const existingFeeHead = await FeeHead.findOne(feeHeadQuery);
+  if (existingFeeHead) return existingFeeHead;
+
+  try {
+    return await FeeHead.create({
+      name: 'Exam Fee',
+      code: 'EXAM',
+      description: 'Examination fee payments',
+    });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    const feeHeadAfterConflict = await FeeHead.findOne(feeHeadQuery);
+    if (feeHeadAfterConflict) return feeHeadAfterConflict;
+    throw error;
+  }
+}
+
 /**
  * Helper to communicate with Pydah Payment Gateway (PPG)
  */
@@ -150,6 +177,9 @@ exports.createOrder = async (req, res) => {
       customerEmail,
       customerPhone,
       serviceRequestId,
+      paymentPurpose,
+      examId,
+      examType,
       returnUrl,
     } = req.body;
 
@@ -262,6 +292,9 @@ exports.createOrder = async (req, res) => {
           semester: semester ? String(semester) : '',
           serviceRequestId: serviceRequestId ? String(serviceRequestId) : '',
           remarks: remarks ? String(remarks) : '',
+          paymentPurpose: paymentPurpose ? String(paymentPurpose) : '',
+          examId: examId ? String(examId) : '',
+          examType: examType ? String(examType) : '',
         },
         idempotencyKey,
       };
@@ -351,6 +384,9 @@ exports.createOrder = async (req, res) => {
         semester: semester || '',
         serviceRequestId: serviceRequestId || '',
         remarks: remarks || 'Online Fee Payment',
+        paymentPurpose: paymentPurpose || '',
+        examId: examId || '',
+        examType: examType || '',
       },
     };
 
@@ -423,7 +459,13 @@ exports.confirmPayment = async (req, res) => {
     // 3. Extract metadata stored in notes
     const notes = payment.notes || {};
     const studentId = notes.studentId;
-    const finalFeeHeadId = notes.feeHeadId || null;
+    const paymentPurpose = notes.paymentPurpose || '';
+    const examId = notes.examId || '';
+    const examType = notes.examType || '';
+    const finalFeeHeadId =
+      paymentPurpose === 'EXAM' && examId
+        ? (await getOrCreateExamFeeHead())._id
+        : notes.feeHeadId || null;
     const studentYear = notes.studentYear;
     const semester = notes.semester;
     const serviceRequestId = notes.serviceRequestId;
@@ -471,11 +513,14 @@ exports.confirmPayment = async (req, res) => {
       receiptNumber: receiptNumber || undefined,
       remarks,
       feeHead: finalFeeHeadId,
+      paymentPurpose,
+      examId,
+      examType,
       studentYear: (studentYear || studentRecord?.current_year)?.toString(),
       semester: (semester || studentRecord?.current_semester)?.toString(),
       paymentDate: payment.paidAt ? new Date(payment.paidAt) : new Date(),
-      collectedBy: 'Paid through UPI',
-      collectedByName: 'Paid through UPI',
+      collectedBy: getCollectedByLabel(paymentPurpose),
+      collectedByName: getCollectedByLabel(paymentPurpose),
     });
 
     await newTx.save();
@@ -528,6 +573,9 @@ exports.verifyPayment = async (req, res) => {
       semester,
       remarks,
       serviceRequestId,
+      paymentPurpose,
+      examId,
+      examType,
     } = req.body;
 
     const activePaymentId = paramPaymentId || bodyPaymentId || ppgPaymentId;
@@ -653,8 +701,15 @@ exports.verifyPayment = async (req, res) => {
       }
     }
 
-    // 5. Link Service Request Fee Head (SSF) if applicable
+    // 5. Link the fee head after verified payment, and preserve service-fee behavior.
+    const verifiedNotes = ppgVerifiedData?.notes || {};
+    const finalPaymentPurpose = verifiedNotes.paymentPurpose || paymentPurpose || '';
+    const finalExamId = verifiedNotes.examId || examId || '';
+    const finalExamType = verifiedNotes.examType || examType || '';
     let finalFeeHeadId = feeHeadId || null;
+    if (finalPaymentPurpose === 'EXAM' && finalExamId) {
+      finalFeeHeadId = (await getOrCreateExamFeeHead())._id;
+    }
     let finalRemarks = remarks || `Online Payment via PPG (${rzpPaymentId})`;
     const activeServiceReqId = serviceRequestId || req.body.service_request_id;
 
@@ -700,11 +755,14 @@ exports.verifyPayment = async (req, res) => {
       receiptNumber: receiptNumber || undefined,
       remarks: finalRemarks,
       feeHead: finalFeeHeadId,
+      paymentPurpose: finalPaymentPurpose,
+      examId: finalExamId,
+      examType: finalExamType,
       studentYear: (studentYear || studentRecord?.current_year)?.toString(),
       semester: (semester || studentRecord?.current_semester)?.toString(),
       paymentDate: new Date(),
-      collectedBy: 'Paid through UPI',
-      collectedByName: 'Paid through UPI',
+      collectedBy: getCollectedByLabel(finalPaymentPurpose),
+      collectedByName: getCollectedByLabel(finalPaymentPurpose),
     });
 
     await newTransaction.save();
@@ -780,6 +838,13 @@ exports.handleWebhook = async (req, res) => {
 
         if (!existingTx && notes?.studentId) {
           console.log(`[PPG Webhook] Auto-reconciling unrecorded transaction: ${providerPaymentId || paymentId}`);
+          const paymentPurpose = notes.paymentPurpose || '';
+          const examId = notes.examId || '';
+          const examType = notes.examType || '';
+          const finalFeeHeadId =
+            paymentPurpose === 'EXAM' && examId
+              ? (await getOrCreateExamFeeHead())._id
+              : notes.feeHeadId || null;
           let webhookStudentName = '';
           let studentRecord = null;
           try {
@@ -794,7 +859,7 @@ exports.handleWebhook = async (req, res) => {
           try {
             webhookReceiptNumber = await allocateReceiptNumber({
               studentId: notes.studentId,
-              feeHeadId: notes.feeHeadId || null,
+              feeHeadId: finalFeeHeadId,
               allocate: true,
             });
           } catch (e) {}
@@ -810,17 +875,20 @@ exports.handleWebhook = async (req, res) => {
             ppgPaymentId: paymentId || null,
             receiptNumber: webhookReceiptNumber || undefined,
             remarks: notes.remarks || description || 'PPG Asynchronous Webhook Settlement',
-            feeHead: notes.feeHeadId || null,
+            feeHead: finalFeeHeadId,
+            paymentPurpose,
+            examId,
+            examType,
             studentYear: notes.studentYear || undefined,
             semester: notes.semester || undefined,
             paymentDate: new Date(),
-            collectedBy: 'Paid through UPI',
-            collectedByName: 'Paid through UPI',
+            collectedBy: getCollectedByLabel(paymentPurpose),
+            collectedByName: getCollectedByLabel(paymentPurpose),
           });
           await newTx.save();
 
           await postPaymentSync({
-            finalFeeHeadId: notes.feeHeadId || null,
+            finalFeeHeadId,
             remarks: notes.remarks || description,
             studentId: notes.studentId,
             studentRecord,

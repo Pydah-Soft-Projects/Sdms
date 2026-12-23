@@ -1,10 +1,11 @@
 /**
  * Examination Controller
- * Fetches student internal and external examination marks directly from EMS database in read-only mode.
+ * Fetches released student results and assessment marks directly from EMS in read-only mode.
  */
 
 const { masterPool, examPool } = require('../config/database');
 const emsIntegrationService = require('../services/emsIntegrationService');
+const Transaction = require('../MongoDb-Models/Transaction');
 
 /**
  * Helper to extract student candidate roll numbers/PINs from SDMS record
@@ -45,7 +46,7 @@ function getStudentIdentifiers(student, user) {
 }
 
 /**
- * Core Helper: Fetch all exams given to student and where marks are posted
+ * Build released result rows and assessment summaries for a student
  */
 async function fetchStudentExamData(identifiers, { semester, category }) {
   if (!identifiers || identifiers.length === 0) {
@@ -57,9 +58,34 @@ async function fetchStudentExamData(identifiers, { semester, category }) {
     };
   }
 
-  // 1. Fetch raw marks for student from EMS database (read-only)
+  // EMS publishes student results through subject_results; student_marks also
+  // contains working/internal marks and is not a result-release signal.
+  const [releasedResultRows] = await examPool.query(`
+    SELECT
+      sr.*,
+      sub.name AS subName,
+      sr.credits AS subCredits,
+      sub.internalMarks AS maxInternalMarks,
+      sub.externalMarks AS maxExternalMarks,
+      sub.totalMarks AS maxTotalMarks,
+      sub.yearOfStudy AS subYear,
+      sub.semester AS subSem,
+      CASE WHEN sr.passed = 1 THEN 'PASS' ELSE 'FAIL' END AS result
+    FROM subject_results sr
+    JOIN exams e ON e.id = sr.examId
+    JOIN subjects sub ON (
+      sub.regulationId = e.regulationId
+      AND UPPER(TRIM(sub.code)) = UPPER(TRIM(sr.subjectCode))
+      AND sub.yearOfStudy = sr.yearOfStudy
+      AND sub.semester = sr.semester
+    )
+    WHERE sr.studentRollNumber IN (?)
+    ORDER BY sr.yearOfStudy DESC, sr.semester DESC, sr.attemptNumber DESC, sr.examId DESC, sr.subjectCode ASC
+  `, [identifiers]);
+
+  // Keep the existing internal-marks feed for the assessment matrix/notifications.
   const [rawMarksRows] = await examPool.query(`
-    SELECT 
+    SELECT
       sm.*,
       sub.name AS subName,
       sub.credits AS subCredits,
@@ -69,15 +95,12 @@ async function fetchStudentExamData(identifiers, { semester, category }) {
       sub.yearOfStudy AS subYear,
       sub.semester AS subSem
     FROM student_marks sm
-    LEFT JOIN subjects sub ON (
-      (sm.subjectId IS NOT NULL AND sm.subjectId = sub.id)
-      OR (sm.subjectId IS NULL AND sm.subjectCode = sub.code)
-    )
+    LEFT JOIN subjects sub ON sm.subjectCode = sub.code
     WHERE sm.studentRollNumber IN (?)
     ORDER BY sm.examId DESC, sm.subjectCode ASC
   `, [identifiers]);
 
-  // Deduplicate by student_marks.id in case subjects.code matched multiple rows
+  // Deduplicate mark rows in case a subject code matches multiple subject rows.
   const seenMarkIds = new Set();
   const marksRows = rawMarksRows.filter((row) => {
     if (row.id != null) {
@@ -87,11 +110,9 @@ async function fetchStudentExamData(identifiers, { semester, category }) {
     return true;
   });
 
-  // 2. Determine all exam IDs that are given / applicable to the student:
-  // a) Explicitly referenced in student_marks
+  // Determine exams used by the existing assessment matrix and notifications.
   const explicitExamIds = marksRows.map(m => m.examId).filter(Boolean);
 
-  // b) Referenced in exam_applications (if student submitted exam forms)
   let appExamIds = [];
   try {
     const [apps] = await examPool.query(
@@ -101,13 +122,12 @@ async function fetchStudentExamData(identifiers, { semester, category }) {
     appExamIds = apps.map(a => a.examId).filter(Boolean);
   } catch (e) { }
 
-  // c) Exams containing the student's evaluated subjects
   const studentSubCodes = [...new Set(marksRows.map(m => m.subjectCode).filter(Boolean))];
   let subjectExamIds = [];
   if (studentSubCodes.length > 0) {
     try {
       const [esRows] = await examPool.query(`
-        SELECT DISTINCT es.examId 
+        SELECT DISTINCT es.examId
         FROM exam_subjects es
         JOIN subjects s ON es.subjectId = s.id
         JOIN exams e ON es.examId = e.id
@@ -482,7 +502,7 @@ async function fetchStudentExamData(identifiers, { semester, category }) {
   };
 
   return {
-    rows: allMasterRows,
+    rows: releasedResultRows,
     notifications: filteredNotifications,
     matrix,
     semesters: Array.from(semestersSet),
@@ -498,7 +518,7 @@ async function fetchStudentExamData(identifiers, { semester, category }) {
 
 /**
  * GET /api/examinations/my-marks
- * Retrieves internal and external marks directly from EMS database for the logged-in student.
+ * Returns released result rows plus assessment summaries for the logged-in student.
  */
 exports.getMyMarks = async (req, res) => {
   try {
@@ -638,13 +658,266 @@ async function resolveIdentifierForLoggedInStudent(user) {
   return identifiers[0] || null;
 }
 
+async function resolveAllIdentifiersForLoggedInStudent(user) {
+  let student = null;
+  if (user.id || user.admission_number || user.admissionNumber || user.pinNo || user.pin_no) {
+    const searchId = user.admission_number || user.admissionNumber || user.pinNo || user.pin_no || user.id;
+    const [students] = await masterPool.query(
+      `SELECT id, student_name, admission_number, pin_no, student_data
+       FROM students
+       WHERE id = ? OR admission_number = ? OR pin_no = ? LIMIT 1`,
+      [user.id || searchId, searchId, searchId],
+    );
+    if (students && students.length > 0) {
+      student = students[0];
+    }
+  }
+  return {
+    identifiers: getStudentIdentifiers(student, user),
+    studentId: student?.id || null,
+  };
+}
+
+function evaluateExamEligibilityOverride(row, student) {
+  const studentData = (() => {
+    if (!student?.student_data) return {};
+    try {
+      return typeof student.student_data === 'string'
+        ? JSON.parse(student.student_data)
+        : student.student_data;
+    } catch (error) {
+      console.error('[SDMS] Failed to parse student data for exam eligibility:', error.message);
+      return {};
+    }
+  })();
+  const rawStatus = String(row?.eligibility_status || '').trim();
+  const condonationEnabled = Boolean(Number(row?.condonationEnabled));
+  const condonationPaid = Boolean(Number(row?.condonationPaid));
+  const condonationAmount =
+    row?.condonationAmount != null ? Number(row.condonationAmount) : 0;
+  const feeStatus = String(
+    student?.fee_status ||
+    studentData.fee_status ||
+    studentData['Fee Status'] ||
+    '',
+  ).trim();
+  const normalizedFeeStatus = feeStatus.toLowerCase();
+  const permitEndingDate =
+    studentData.permit_ending_date ||
+    studentData['Permit Ending Date'] ||
+    null;
+  const permitRemarks =
+    studentData.permit_remarks ||
+    studentData['Permit Remarks'] ||
+    null;
+  const positiveStatuses = new Set(['ELIGIBLE', 'PERMITTED', 'CLEARED', 'APPROVED', 'ALLOW', 'ALLOWED']);
+  let isEligible = rawStatus
+    ? positiveStatuses.has(rawStatus.toUpperCase())
+    : true;
+  let blockedReason = null;
+
+  if (condonationEnabled && !condonationPaid && condonationAmount > 0) {
+    isEligible = false;
+    blockedReason = `Pending condonation fee of ₹${condonationAmount}. Please contact the Administration.`;
+  } else if (normalizedFeeStatus === 'no due') {
+    isEligible = true;
+  } else if (normalizedFeeStatus === 'permitted') {
+    isEligible = true;
+    if (permitEndingDate) {
+      const permitDate = new Date(permitEndingDate);
+      if (
+        !Number.isNaN(permitDate.getTime()) &&
+        permitDate.toISOString().slice(0, 10) < new Date().toISOString().slice(0, 10)
+      ) {
+        isEligible = false;
+        blockedReason = `Your exam permit expired on ${String(permitEndingDate).slice(0, 10)}. Please contact the Administration.`;
+      }
+    }
+  } else if (normalizedFeeStatus) {
+    isEligible = false;
+    blockedReason = `Fee status is "${feeStatus}". Please contact the Administration.`;
+  }
+
+  if (!isEligible && !blockedReason) {
+    blockedReason = permitRemarks && String(permitRemarks).trim()
+      ? String(permitRemarks).trim()
+      : `Eligibility status is "${rawStatus || 'Not Eligible'}".Please contact the Administration.`;
+  }
+
+  return {
+    found: Boolean(row || normalizedFeeStatus),
+    eligibilityStatus: isEligible ? 'ELIGIBLE' : 'BLOCKED',
+    isEligible,
+    feeStatus: feeStatus || null,
+    permitEndingDate,
+    permitRemarks,
+    condonationEnabled,
+    condonationAmount,
+    condonationPaid,
+    blockedReason,
+    updatedAt: row?.updatedAt || null,
+  };
+}
+
+/**
+ * Fetch and calculate the student's current exam eligibility from SDMS data.
+ */
+async function fetchExamEligibilityOverride(identifiers = [], studentId = null) {
+  const cleanIds = Array.from(
+    new Set((identifiers || []).map((v) => String(v || '').trim()).filter(Boolean)),
+  );
+  if (cleanIds.length === 0 && !studentId) {
+    return { found: false, isEligible: true, eligibilityStatus: null };
+  }
+
+  try {
+    let student = null;
+    if (studentId != null) {
+      const [students] = await masterPool.query(
+        `SELECT id, pin_no, admission_number, fee_status, student_data
+         FROM students
+         WHERE id = ?
+         LIMIT 1`,
+        [studentId],
+      );
+      student = students?.[0] || null;
+    }
+
+    if (!student && cleanIds.length > 0) {
+      const [students] = await masterPool.query(
+        `SELECT id, pin_no, admission_number, fee_status, student_data
+         FROM students
+         WHERE pin_no IN (?) OR admission_number IN (?)
+         LIMIT 1`,
+        [cleanIds, cleanIds],
+      );
+      student = students?.[0] || null;
+    }
+
+    let row = null;
+    const resolvedStudentId = student?.id || studentId;
+    if (resolvedStudentId != null) {
+      const [rows] = await masterPool.query(
+        `SELECT condonationEnabled, condonationAmount, condonationPaid,
+                updatedAt, eligibility_status
+         FROM due_management_overrides
+         WHERE studentId = ?
+         LIMIT 1`,
+        [resolvedStudentId],
+      );
+      row = rows?.[0] || null;
+    }
+
+    if (!row) {
+      const studentIdentifiers = student
+        ? [student.pin_no, student.admission_number].filter(Boolean).map(String)
+        : cleanIds;
+      if (studentIdentifiers.length > 0) {
+        const [rows] = await masterPool.query(
+          `SELECT condonationEnabled, condonationAmount, condonationPaid,
+                  updatedAt, eligibility_status
+           FROM due_management_overrides
+           WHERE pinNo IN (?) OR admissionNumber IN (?)
+           ORDER BY updatedAt DESC, id DESC
+           LIMIT 1`,
+          [studentIdentifiers, studentIdentifiers],
+        );
+        row = rows?.[0] || null;
+      }
+    }
+
+    return evaluateExamEligibilityOverride(row, student);
+  } catch (err) {
+    console.error('[SDMS] Failed to query current exam eligibility:', err.message);
+    throw err;
+  }
+}
+
+exports.evaluateExamEligibilityOverride = evaluateExamEligibilityOverride;
+
+function applyEligibilityToExams(exams, eligibilityOverride) {
+  if (!Array.isArray(exams)) return [];
+  if (!eligibilityOverride || !eligibilityOverride.found) return exams;
+
+  const now = Date.now();
+  return exams.map((exam) => {
+    const endTs = exam?.applicationEndDate
+      ? new Date(exam.applicationEndDate).getTime()
+      : NaN;
+    const windowClosed = !Number.isNaN(endTs) && now > endTs;
+
+    if (!eligibilityOverride.isEligible) {
+      return {
+        ...exam,
+        eligibilityStatus: eligibilityOverride.eligibilityStatus,
+        isEligible: false,
+        canApply: false,
+        canPay: false,
+        applyBlockedReason:
+          eligibilityOverride.blockedReason ||
+          exam.applyBlockedReason ||
+          'You are currently not eligible to apply or pay for this examination.',
+      };
+    }
+
+    const hasOpenTypes =
+      (Array.isArray(exam?.openTypes) && exam.openTypes.length > 0) ||
+      (Array.isArray(exam?.allowedTypes) && exam.allowedTypes.length > 0);
+
+    return {
+      ...exam,
+      eligibilityStatus: eligibilityOverride.eligibilityStatus,
+      isEligible: true,
+      canPay: true,
+      canApply: exam.canApply === true || (hasOpenTypes && !windowClosed),
+    };
+  });
+}
+
+async function applyExamPaymentStatus(exams, identifiers = []) {
+  if (!Array.isArray(exams)) return [];
+  const studentIds = Array.from(
+    new Set((identifiers || []).map((value) => String(value || '').trim()).filter(Boolean)),
+  );
+  if (studentIds.length === 0) {
+    return exams.map((exam) => ({ ...exam, paymentStatus: 'UNPAID' }));
+  }
+
+  const transactions = await Transaction.find({
+    studentId: { $in: studentIds },
+    transactionType: 'DEBIT',
+    status: { $nin: ['cancelled', 'transferred'] },
+    $or: [
+      { paymentPurpose: 'EXAM' },
+      { remarks: { $regex: /^Exam Fee Payment\s*-/i } },
+    ],
+  })
+    .select('examId remarks')
+    .lean();
+
+  return exams.map((exam) => {
+    const examId = String(exam.id || exam.examId || '');
+    const legacyRemarksPrefix = `Exam Fee Payment - ${String(exam.name || '').trim()}`.toLowerCase();
+    const isPaid = transactions.some((transaction) => {
+      if (transaction.examId && String(transaction.examId) === examId) return true;
+      return (
+        !transaction.examId &&
+        legacyRemarksPrefix !== 'exam fee payment -' &&
+        String(transaction.remarks || '').toLowerCase().startsWith(legacyRemarksPrefix)
+      );
+    });
+    return { ...exam, paymentStatus: isPaid ? 'PAID' : 'UNPAID' };
+  });
+}
+
 /**
  * GET /api/examinations/my-exams-and-fees
  * Fetches published exams, subjects, and dynamically calculated fees from EMS API
  */
 exports.getMyExamsAndFees = async (req, res) => {
   try {
-    const identifier = await resolveIdentifierForLoggedInStudent(req.user || {});
+    const { identifiers, studentId } = await resolveAllIdentifiersForLoggedInStudent(req.user || {});
+    const identifier = identifiers[0] || null;
     if (!identifier) {
       return res.status(400).json({
         success: false,
@@ -652,13 +925,22 @@ exports.getMyExamsAndFees = async (req, res) => {
       });
     }
     const asOf = req.query.asOf ? String(req.query.asOf) : undefined;
-    const data = await emsIntegrationService.getStudentExamsAndFees(identifier, { asOf });
-    res.json({ success: true, ...data });
+    const [data, eligibilityOverride] = await Promise.all([
+      emsIntegrationService.getStudentExamsAndFees(identifier, { asOf }),
+      fetchExamEligibilityOverride(identifiers, studentId),
+    ]);
+    const exams = await applyExamPaymentStatus(data?.exams, identifiers);
+    res.json({
+      success: true,
+      ...data,
+      exams: applyEligibilityToExams(exams, eligibilityOverride),
+      eligibilityOverride,
+    });
   } catch (error) {
-    console.error('Error fetching student exams & fees from EMS:', error);
+    console.error('Error fetching student exams & fees:', error);
     res.status(error.statusCode || 500).json({
       success: false,
-      message: error.message || 'Failed to fetch exams and fees from EMS',
+      message: error.message || 'Failed to fetch exams and fees',
     });
   }
 };
@@ -701,16 +983,38 @@ exports.getMyExamFeePreview = async (req, res) => {
 exports.getStudentExamsAndFees = async (req, res) => {
   try {
     const asOf = req.query.asOf ? String(req.query.asOf) : undefined;
-    const data = await emsIntegrationService.getStudentExamsAndFees(
-      req.params.studentId,
-      { asOf },
-    );
-    res.json({ success: true, ...data });
+    const studentIdParam = req.params.studentId;
+    const identifiers = [studentIdParam];
+    let sdmsStudentId = null;
+    try {
+      const [students] = await masterPool.query(
+        `SELECT id, admission_number, pin_no FROM students
+         WHERE id = ? OR admission_number = ? OR pin_no = ? LIMIT 1`,
+        [studentIdParam, studentIdParam, studentIdParam],
+      );
+      if (students && students[0]) {
+        sdmsStudentId = students[0].id || null;
+        if (students[0].pin_no) identifiers.push(String(students[0].pin_no).trim());
+        if (students[0].admission_number) identifiers.push(String(students[0].admission_number).trim());
+      }
+    } catch { }
+
+    const [data, eligibilityOverride] = await Promise.all([
+      emsIntegrationService.getStudentExamsAndFees(studentIdParam, { asOf }),
+      fetchExamEligibilityOverride(identifiers, sdmsStudentId),
+    ]);
+    const exams = await applyExamPaymentStatus(data?.exams, identifiers);
+    res.json({
+      success: true,
+      ...data,
+      exams: applyEligibilityToExams(exams, eligibilityOverride),
+      eligibilityOverride,
+    });
   } catch (error) {
-    console.error('Error fetching student exams & fees from EMS:', error);
+    console.error('Error fetching student exams & fees:', error);
     res.status(error.statusCode || 500).json({
       success: false,
-      message: error.message || 'Failed to fetch exams and fees from EMS',
+      message: error.message || 'Failed to fetch exams and fees',
     });
   }
 };

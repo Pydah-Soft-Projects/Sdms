@@ -427,8 +427,14 @@ const FeeManagement = () => {
         const pendingInvoices = yrInvoices.filter(i => i.balance > 0);
         const firstPending = pendingInvoices[0];
 
+        const headNames = pendingInvoices.map((i) => i.headTitle).filter(Boolean);
+        const feeDescriptionHeads =
+            headNames.length > 3
+                ? 'multiple feeheads'
+                : headNames.join(', ') || 'Academic Fees';
+
         setPaymentTarget({
-            title: `Year ${yr} Dues (${pendingInvoices.map(i => i.headTitle).join(', ') || 'Academic Fees'})`,
+            title: `Year ${yr} Dues (${feeDescriptionHeads})`,
             feeHeadId: firstPending?.feeHead?._id || firstPending?.feeHead,
             studentYear: yr,
             semester: firstPending?.semester || 1,
@@ -1476,7 +1482,7 @@ const FeeManagement = () => {
                                 </div>
                                 <div>
                                     <h3 className="text-sm sm:text-base font-bold leading-tight">Pay Fees Online</h3>
-                                    <p className="text-[10px] sm:text-[11px] text-primary">Pydah Payment Gateway • Hosted Checkout</p>
+                                    <p className="text-[10px] sm:text-[11px] text-primary">Pydah Payment Gateway • Secure Pay</p>
                                 </div>
                             </div>
                             <button
@@ -1594,7 +1600,7 @@ const FeeManagement = () => {
                                 ) : (
                                     <>
                                         <CreditCard size={14} />
-                                        <span>Proceed to Checkout (₹{formatNumber(payAmountInput || 0)})</span>
+                                        <span>Proceed to Pay (₹{formatNumber(payAmountInput || 0)})</span>
                                     </>
                                 )}
                             </button>

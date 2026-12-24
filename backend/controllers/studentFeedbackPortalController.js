@@ -98,18 +98,11 @@ const branchesMatch = (b1, b2) => {
     const c2 = cleanBranchStr(b2);
     if (!c1 || !c2) return false;
     if (c1 === c2) return true;
-    if (c1.includes(c2) || c2.includes(c1)) return true;
 
-    // Check alias sets
+    // Check exact alias group membership (avoid substring matches like 'CSE' matching 'CSE AI ML' or 'CS')
     for (const group of BRANCH_ALIASES) {
-        const matches1 = group.aliases.some(a => {
-            const ca = cleanBranchStr(a);
-            return c1 === ca || c1.startsWith(ca + ' ') || c1.endsWith(' ' + ca) || c1.includes(ca);
-        });
-        const matches2 = group.aliases.some(a => {
-            const ca = cleanBranchStr(a);
-            return c2 === ca || c2.startsWith(ca + ' ') || c2.endsWith(' ' + ca) || c2.includes(ca);
-        });
+        const matches1 = group.aliases.some(a => cleanBranchStr(a) === c1);
+        const matches2 = group.aliases.some(a => cleanBranchStr(a) === c2);
         if (matches1 && matches2) return true;
     }
 
@@ -262,6 +255,17 @@ exports.getActivePublications = async (req, res) => {
                         return false;
                     }
                 }
+                if (Array.isArray(targetAudience.semesters) && targetAudience.semesters.length > 0 && (studentAbsoluteSem !== null || studentWithinYearSem !== null)) {
+                    const semNums = targetAudience.semesters.map(Number).filter(n => !Number.isNaN(n));
+                    if (semNums.length > 0) {
+                        const semOk = semNums.some(pSem =>
+                            pSem > 2
+                                ? (studentAbsoluteSem !== null && pSem === studentAbsoluteSem)
+                                : ((studentWithinYearSem !== null && pSem === studentWithinYearSem) || (studentAbsoluteSem !== null && pSem === studentAbsoluteSem))
+                        );
+                        if (!semOk) return false;
+                    }
+                }
                 if (Array.isArray(targetAudience.batches) && targetAudience.batches.length > 0 && studentBatch) {
                     const batchMatch = targetAudience.batches.some(b => {
                         const bStr = String(b || '').trim();
@@ -355,41 +359,45 @@ exports.getActivePublications = async (req, res) => {
                 }
 
                 // Year of Study Match (prevents subjects from other years)
-                const sy = (s.yearOfStudy != null && s.yearOfStudy !== '') ? Number(s.yearOfStudy) : null;
-                if (sy !== null && studentCalculatedYear !== null && sy !== studentCalculatedYear) {
+                const rawYear = s.yearOfStudy ?? s.year_of_study ?? s.year ?? null;
+                const sy = (rawYear != null && rawYear !== '') ? Number(rawYear) : null;
+                if (sy !== null && !Number.isNaN(sy) && studentCalculatedYear !== null && sy !== studentCalculatedYear) {
                     return false;
                 }
 
-                // Semester Match (match absolute, within-year, or inferred year)
-                const sm = (s.semester != null && s.semester !== '') ? Number(s.semester) : null;
-                if (sm !== null) {
+                // Semester Match (strictly match student's current class semester)
+                const rawSem = s.semester ?? s.semester_number ?? s.semesterNumber ?? s.sem ?? null;
+                const sm = (rawSem != null && rawSem !== '') ? Number(rawSem) : null;
+                if (sm !== null && !Number.isNaN(sm)) {
                     let semMatches = false;
-                    if (studentAbsoluteSem !== null && sm === studentAbsoluteSem) {
-                        semMatches = true;
-                    } else if (sy !== null && studentCalculatedYear !== null && sy === studentCalculatedYear) {
-                        if (studentWithinYearSem !== null && sm === studentWithinYearSem) {
+                    if (sm > 2) {
+                        // Absolute semester (e.g. 3..8)
+                        if (studentAbsoluteSem !== null) {
+                            semMatches = sm === studentAbsoluteSem;
+                        } else if (studentCalculatedYear !== null) {
+                            semMatches = Math.ceil(sm / 2) === studentCalculatedYear;
+                        }
+                    } else if (sm >= 1) {
+                        // Within-year semester (1 or 2)
+                        if (studentWithinYearSem !== null) {
+                            semMatches = sm === studentWithinYearSem;
+                        } else if (studentCalculatedYear !== null && (!sy || sy === studentCalculatedYear)) {
                             semMatches = true;
-                        } else if (studentSemRaw === null) {
+                        } else if (studentCalculatedYear === null && studentSemRaw === null) {
                             semMatches = true;
                         }
-                    } else if (studentSemRaw !== null && sm === studentSemRaw) {
-                        semMatches = true;
-                    } else if (studentSemRaw === null && studentCalculatedYear !== null && (!sy || sy === studentCalculatedYear)) {
-                        semMatches = true;
-                    } else if (studentSemRaw === null && studentCalculatedYear === null) {
-                        semMatches = true;
                     }
 
                     if (!semMatches) return false;
                 }
 
-                // Section match (allow empty/ALL or matching section letter)
+                // Section match (allow empty/ALL or exact matching section letter/token)
                 const sSec = normSec(s.sectionName || s.section);
                 const stSec = normSec(studentSection);
                 if (sSec && sSec !== 'ALL' && stSec && stSec !== 'ALL') {
                     const sToken = extractSecToken(sSec);
                     const stToken = extractSecToken(stSec);
-                    const secMatched = sSec === stSec || sSec.includes(stSec) || stSec.includes(sSec) || sToken === stToken;
+                    const secMatched = sSec === stSec || (Boolean(sToken) && Boolean(stToken) && sToken === stToken);
                     if (!secMatched) return false;
                 }
 
@@ -412,9 +420,9 @@ exports.getActivePublications = async (req, res) => {
             let relevant = subjects.filter(filterSubjectForStudent);
 
             // DYNAMIC TIMETABLE ENRICHMENT / FALLBACK:
-            // If the publication's pre-mapped subjects didn't have entries for this student's branch/class,
-            // query the academic timetable database directly for live faculty allocations!
-            if (relevant.length === 0) {
+            // Only query the live academic timetable when the publication has NO pre-mapped subjects.
+            // If pre-mapped subjects exist and none matched this student, this publication is for another class.
+            if (subjects.length === 0 && relevant.length === 0) {
                 try {
                     const ttConds = [
                         "te.subject_name IS NOT NULL",
@@ -423,7 +431,7 @@ exports.getActivePublications = async (req, res) => {
                         "sl.display_name IS NOT NULL",
                         "TRIM(sl.display_name) != ''",
                         "sl.display_name != 'null'",
-                        "(tp.status IN ('published', 'active', 'draft', 'in_review') OR tp.status IS NULL)"
+                        "tp.status IN ('published', 'active')"
                     ];
                     const ttParams = [];
 
@@ -431,9 +439,28 @@ exports.getActivePublications = async (req, res) => {
                         ttConds.push("tp.branch_id = ?");
                         ttParams.push(studentBranchId);
                     }
+                    if (studentCourseId) {
+                        ttConds.push("(tp.course_id = ? OR tp.course_id IS NULL)");
+                        ttParams.push(studentCourseId);
+                    }
                     if (studentCollegeId) {
                         ttConds.push("(tp.college_id = ? OR tp.college_id IS NULL)");
                         ttParams.push(studentCollegeId);
+                    }
+                    if (studentCalculatedYear) {
+                        ttConds.push("tp.year_of_study = ?");
+                        ttParams.push(studentCalculatedYear);
+                    }
+                    if (studentWithinYearSem && studentAbsoluteSem && studentAbsoluteSem !== studentWithinYearSem) {
+                        ttConds.push("tp.semester_number IN (?, ?)");
+                        ttParams.push(studentWithinYearSem, studentAbsoluteSem);
+                    } else if (studentWithinYearSem) {
+                        ttConds.push("tp.semester_number = ?");
+                        ttParams.push(studentWithinYearSem);
+                    }
+                    if (studentSection && studentSection !== 'ALL') {
+                        ttConds.push("(UPPER(TRIM(tp.section_name)) = ? OR tp.section_name IS NULL OR TRIM(tp.section_name) = '' OR UPPER(TRIM(tp.section_name)) = 'ALL')");
+                        ttParams.push(studentSection);
                     }
                     if (pub.academic_year) {
                         ttConds.push("(tp.academic_year_label = ? OR tp.academic_year_label LIKE ?)");
@@ -478,13 +505,22 @@ exports.getActivePublications = async (req, res) => {
                 }
             }
 
-            // Deduplicate mapped subjects within this publication so each subject & faculty appears once
+            // Prioritize entries matching the student's section, then deduplicate by normalized subjectName
+            // (submission tokens are keyed by subjectName, so each subject must appear at most once per round).
+            const stSecNorm = normSec(studentSection);
+            const sortedRelevant = [...relevant].sort((a, b) => {
+                const aExact = stSecNorm && normSec(a.sectionName || a.section) === stSecNorm ? 0 : 1;
+                const bExact = stSecNorm && normSec(b.sectionName || b.section) === stSecNorm ? 0 : 1;
+                return aExact - bExact;
+            });
+
             const dedupedSubjects = [];
             const seenSubj = new Set();
-            for (const sub of relevant) {
-                const subKey = `${(sub.subjectCode || '').trim().toLowerCase()}_${(sub.subjectName || '').trim().toLowerCase()}_${(sub.facultyName || '').trim().toLowerCase()}_${normSec(sub.sectionName || sub.section)}`;
-                if (!seenSubj.has(subKey)) {
-                    seenSubj.add(subKey);
+            for (const sub of sortedRelevant) {
+                const subjNameKey = (sub.subjectName || '').trim().toLowerCase();
+                if (!subjNameKey) continue;
+                if (!seenSubj.has(subjNameKey)) {
+                    seenSubj.add(subjNameKey);
                     dedupedSubjects.push(sub);
                 }
             }

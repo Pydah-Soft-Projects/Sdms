@@ -2,6 +2,13 @@ const FeeHead = require('../MongoDb-Models/FeeHead');
 const StudentFee = require('../MongoDb-Models/StudentFee');
 const FeeStructure = require('../MongoDb-Models/FeeStructure'); // Added FeeStructure
 const Transaction = require('../MongoDb-Models/Transaction');
+const DefaultLateFeeConfig = require('../MongoDb-Models/DefaultLateFeeConfig');
+const ServiceLateFeeConfig = require('../MongoDb-Models/ServiceLateFeeConfig');
+const {
+  isDeclarationConcessionTxn,
+  resolveEffectiveTerms,
+  allocateTermBalances
+} = require('../utils/termConcessionAllocation');
 const mongoose = require('mongoose');
 const { masterPool } = require('../config/database'); // Import MySQL pool
 const { buildStructureFromDbRow } = require('../utils/courseAcademicStructure');
@@ -475,10 +482,45 @@ exports.getStudentFeeDetails = async (req, res) => {
       }
     }
 
-    // 4. Fetch Transactions across all student identifiers
-    const rawTransactions = await Transaction.find({
-      studentId: { $in: studentIdRegexes }
-    }).sort({ paymentDate: -1 }).populate('feeHead').lean();
+    // 4. Fetch Transactions, Individual Fees, Term Configs, and Semester Start Dates
+    const [rawTransactions, rawIndividualFees, serviceConfigs, defaultConfigs] = await Promise.all([
+      Transaction.find({
+        studentId: { $in: studentIdRegexes }
+      }).sort({ paymentDate: -1 }).populate('feeHead').lean(),
+      StudentFee.find({
+        studentId: { $in: studentIdRegexes },
+        status: { $nin: ['inactive', 'cancelled'] }
+      }).populate('feeHead').lean(),
+      ServiceLateFeeConfig.find({ isActive: true }).lean(),
+      DefaultLateFeeConfig.find({ isActive: true }).lean()
+    ]);
+
+    const resolvedCollege = student.college_name || student.college || (collegeName !== 'Pydah Group' ? collegeName : null);
+    let semesterRows = [];
+    try {
+      const batchKey = batchMatch ? batchMatch[1] : String(student.batch || '').split('-')[0].trim();
+      if (courseVariants.length > 0) {
+        let semQuery = `
+          SELECT s.semester_number, s.start_date, s.year_of_study, c.name AS course_name, cl.name AS college_name, s.batch
+          FROM semesters s
+          JOIN courses c ON s.course_id = c.id
+          JOIN colleges cl ON s.college_id = cl.id
+          WHERE s.start_date IS NOT NULL AND c.name IN (${courseVariants.map(() => '?').join(',')})
+        `;
+        const semParams = [...courseVariants];
+        if (resolvedCollege) {
+          semQuery += ' AND cl.name = ?';
+          semParams.push(resolvedCollege);
+        }
+        if (batchKey) {
+          semQuery += ' AND s.batch = ?';
+          semParams.push(batchKey);
+        }
+        [semesterRows] = await masterPool.query(semQuery, semParams);
+      }
+    } catch (semErr) {
+      console.warn('[FeeDetails] Unable to load semesters start_date:', semErr.message);
+    }
 
     const transactions = rawTransactions.map((t) => {
       const normalizedYear = parseStudentYearNumber(t.studentYear, t.academicYear, student.batch);
@@ -488,15 +530,6 @@ exports.getStudentFeeDetails = async (req, res) => {
       };
     });
 
-    // 5. Fetch Individual Fees & Merge with FeeStructures
-    let totalFee = 0;
-    const feesList = [];
-
-    const rawIndividualFees = await StudentFee.find({
-      studentId: { $in: studentIdRegexes },
-      status: { $nin: ['inactive', 'cancelled'] }
-    }).populate('feeHead').lean();
-
     const individualFees = rawIndividualFees.map((f) => {
       const normalizedYear = parseStudentYearNumber(f.studentYear, f.academicYear, student.batch) || activeYear;
       return {
@@ -505,57 +538,341 @@ exports.getStudentFeeDetails = async (req, res) => {
       };
     });
 
-    // Key format: feeHeadId-studentYear-semester
+    // Build lookup maps for structures and service term configs
+    const structureMap = {};
+    feeStructures.forEach((fs) => {
+      if (!fs.feeHead || !fs.feeHead._id) return;
+      const yr = parseStudentYearNumber(fs.studentYear, fs.academicYear, student.batch) || fs.studentYear;
+      const key = `${fs.feeHead._id.toString()}-${yr}-${fs.semester || 'null'}`;
+      if (!structureMap[key]) structureMap[key] = fs;
+    });
+
+    const serviceTermsMap = {};
+    (serviceConfigs || []).forEach((cfg) => {
+      if (!cfg.applicableFeeHead || !cfg.academicYear) return;
+      const termsCount = Number(cfg.defaultTermsCount) || (cfg.defaultTerms || []).length || 1;
+      const rule = (cfg.lateFeeRules || []).find((r) => Number(r.termsCount) === termsCount);
+      const fallbackDefault = (defaultConfigs || []).find((c) => Number(c.termsCount) === termsCount);
+      const terms = (cfg.defaultTerms || [])
+        .filter((t) => t && Number(t.percentage) > 0)
+        .map((t, idx) => {
+          const termNum = Number(t.termNumber) || idx + 1;
+          const rt = rule?.terms?.find((item) => Number(item.termNumber) === termNum);
+          const dt = fallbackDefault?.terms?.find((item) => Number(item.termNumber) === termNum);
+          return {
+            termNumber: termNum,
+            percentage: Number(t.percentage) || 0,
+            dueDateMode: rt?.dueDateMode || dt?.dueDateMode || 'offset',
+            referenceSemester: rt?.referenceSemester || dt?.referenceSemester || 1,
+            dueOffsetDays: (rt?.dueOffsetDays !== undefined && rt?.dueOffsetDays !== null)
+              ? Number(rt.dueOffsetDays)
+              : (Number(dt?.dueOffsetDays) || 0),
+            fixedDueDate: rt?.fixedDueDate || dt?.fixedDueDate || null,
+            dueDescription: rt?.dueDescription || dt?.dueDescription || `Term ${termNum}`
+          };
+        });
+      if (terms.length > 0) {
+        serviceTermsMap[`${cfg.applicableFeeHead.toString()}|${String(cfg.academicYear).trim()}`] = terms;
+      }
+    });
+
+    const formatLocalDate = (d) => {
+      if (!d) return null;
+      const dt = new Date(d);
+      if (isNaN(dt.getTime())) return null;
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const day = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+
+    const resolveTermDueDate = (term, isServiceRule, studentYear, struct) => {
+      if (isServiceRule && !term.dueDateMode) return null;
+      const mode = term.dueDateMode === 'fixed' ? 'fixed' : 'offset';
+      if (mode === 'fixed') {
+        return term.fixedDueDate || null;
+      }
+      const batchVal = struct ? struct.batch : student.batch;
+      const batchKey = String(batchVal || '').split('-')[0].trim();
+      if (!batchKey) return null;
+      const targetSem = isServiceRule
+        ? (Number(term.referenceSemester) || 1)
+        : (Number(term.referenceSemester) || Number(struct?.semester) || 1);
+
+      const semMatch = (semesterRows || []).find((s) =>
+        Number(s.semester_number) === targetSem &&
+        (!resolvedCollege || s.college_name === resolvedCollege) &&
+        courseVariants.some((cv) => cv.toLowerCase() === String(s.course_name || '').toLowerCase()) &&
+        String(s.batch) === batchKey &&
+        Number(s.year_of_study) === Number(studentYear)
+      );
+      if (!semMatch || !semMatch.start_date) return null;
+      const dueDate = new Date(semMatch.start_date);
+      dueDate.setDate(dueDate.getDate() + (Number(term.dueOffsetDays) || 0));
+      dueDate.setHours(0, 0, 0, 0);
+      return dueDate;
+    };
+
+    // 5. Merge Individual Fees & Deduplicated FeeStructures
     const individualFeeKeys = new Set();
     individualFees.forEach((f) => {
       if (f.feeHead && f.feeHead._id) {
         const sem = f.semester ? f.semester.toString() : '0';
-        const key = `${f.feeHead._id.toString()}-${f.studentYear}-${sem}`;
-        individualFeeKeys.add(key);
+        individualFeeKeys.add(`${f.feeHead._id.toString()}-${f.studentYear}-${sem}`);
       }
     });
 
-    // Deduplicate FeeStructures by feeHead-studentYear-semester in case multiple categories matched
+    const rawFeesList = [];
     const seenStructureKeys = new Set();
     feeStructures.forEach((fs) => {
       if (fs.feeHead && fs.feeHead._id) {
         const yr = parseStudentYearNumber(fs.studentYear, fs.academicYear, student.batch) || fs.studentYear;
         const sem = fs.semester ? fs.semester.toString() : '0';
         const key = `${fs.feeHead._id.toString()}-${yr}-${sem}`;
-
         if (!individualFeeKeys.has(key) && !seenStructureKeys.has(key)) {
           seenStructureKeys.add(key);
-          totalFee += Number(fs.amount) || 0;
-          feesList.push({
+          rawFeesList.push({
             _id: fs._id,
             feeHead: fs.feeHead,
-            amount: fs.amount,
-            studentYear: yr,
-            semester: fs.semester,
+            amount: Number(fs.amount) || 0,
+            academicYear: student.batch,
+            studentYear: Number(yr) || 1,
+            semester: fs.semester || null,
             remarks: fs.description || 'Fee Structure',
-            isStructure: true
+            isActive: true,
+            status: 'active',
+            isStructure: true,
+            terms: fs.terms || []
           });
         }
       }
     });
 
     individualFees.forEach((f) => {
-      totalFee += Number(f.amount) || 0;
-      feesList.push(f);
+      rawFeesList.push({
+        ...f,
+        amount: Number(f.amount) || 0,
+        studentYear: Number(f.studentYear) || 1
+      });
     });
 
-    let totalPaid = 0;
-    transactions.forEach((t) => {
-      if (t.status && t.status !== 'active') return;
-      const amount = Number(t.amount) || 0;
+    // 6. Match active transactions to fee items
+    const itemStats = rawFeesList.map((item) => ({
+      item,
+      totalAmount: Number(item.amount) || 0,
+      paidAmount: 0,
+      concessionAmount: 0,
+      declarationConcessionAmount: 0,
+      applicationConcessionAmount: 0
+    }));
+
+    let globalCreditPool = 0;
+    const activeTxns = transactions.filter((t) => !t.status || t.status === 'active');
+
+    activeTxns.forEach((t) => {
+      const amt = Number(t.amount) || 0;
+      const tHeadId = t.feeHead?._id ? t.feeHead._id.toString() : (t.feeHead ? t.feeHead.toString() : null);
+      if (!tHeadId) {
+        if (t.transactionType === 'CREDIT') {
+          globalCreditPool += amt;
+        }
+        return;
+      }
+
+      const tYear = Number(t.studentYear) || 1;
+      const tSem = t.semester ? Number(t.semester) : null;
+      const tRemarks = String(t.remarks || '').trim();
+
+      let target = itemStats.find((s) => {
+        const sHeadId = s.item.feeHead?._id ? s.item.feeHead._id.toString() : String(s.item.feeHead || '');
+        if (sHeadId !== tHeadId || Number(s.item.studentYear) !== tYear) return false;
+        if (tSem && s.item.semester && Number(s.item.semester) !== tSem) return false;
+        if (tRemarks && s.item.remarks && String(s.item.remarks).trim() === tRemarks) return true;
+        return false;
+      });
+      if (!target) {
+        target = itemStats.find((s) => {
+          const sHeadId = s.item.feeHead?._id ? s.item.feeHead._id.toString() : String(s.item.feeHead || '');
+          return sHeadId === tHeadId && Number(s.item.studentYear) === tYear && (!tSem || !s.item.semester || Number(s.item.semester) === tSem);
+        });
+      }
+      if (!target) {
+        target = itemStats.find((s) => {
+          const sHeadId = s.item.feeHead?._id ? s.item.feeHead._id.toString() : String(s.item.feeHead || '');
+          return sHeadId === tHeadId && Number(s.item.studentYear) === tYear;
+        });
+      }
+      if (!target) return;
+
       if (t.transactionType === 'DEBIT') {
-        totalPaid += amount;
+        if (tRemarks === 'Extra Demand as per declaration') {
+          target.totalAmount += amt;
+        } else {
+          target.paidAmount += amt;
+        }
       } else if (t.transactionType === 'CREDIT') {
-        totalPaid -= amount;
+        target.concessionAmount += amt;
+        if (isDeclarationConcessionTxn(t)) {
+          target.declarationConcessionAmount += amt;
+        } else {
+          target.applicationConcessionAmount += amt;
+        }
       }
     });
 
-    const dueAmount = totalFee - totalPaid;
+    if (globalCreditPool > 0) {
+      const sortedForGlobal = [...itemStats].sort((a, b) => Number(a.item.studentYear) - Number(b.item.studentYear));
+      sortedForGlobal.forEach((s) => {
+        const remDue = Math.max(0, s.totalAmount - s.paidAmount - s.concessionAmount);
+        if (remDue > 0 && globalCreditPool > 0) {
+          const take = Math.min(remDue, globalCreditPool);
+          s.concessionAmount += take;
+          s.applicationConcessionAmount += take;
+          globalCreditPool -= take;
+        }
+      });
+    }
+
+    // 7. Compute termBalances, dueDates, isActiveTerm, activeDue, previousDue
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const asOnDate = formatLocalDate(today);
+
+    let totalFee = 0;
+    let totalPaid = 0;
+    let totalConcession = 0;
+    let totalDueAmount = 0;
+    let previousDue = 0;
+    let currentYearActiveDue = 0;
+    const currentYearTermDuesMap = {};
+    const currentYearTermDatesMap = {};
+
+    const feesList = itemStats.map((s) => {
+      const item = s.item;
+      const headIdStr = item.feeHead?._id ? item.feeHead._id.toString() : String(item.feeHead || '');
+      const headCode = String(item.feeHead?.code || '').toUpperCase();
+      const headName = String(item.feeHead?.name || '').toUpperCase();
+      const isHostel = headCode === 'HST01' || headName.includes('HOSTEL');
+      const isTransport = headCode === 'TRN' || headCode === 'TRN01' || headName.includes('TRANSPORT');
+      const isService = isHostel || isTransport;
+
+      const structKey = `${headIdStr}-${item.studentYear}-${item.semester || 'null'}`;
+      const matchedStructure = structureMap[structKey];
+      const serviceTerms = isService ? serviceTermsMap[`${headIdStr}|${String(item.academicYear || student.batch || '').trim()}`] : null;
+      const rawTerms = serviceTerms || (Array.isArray(item.terms) && item.terms.length > 0 ? item.terms : matchedStructure?.terms);
+      const effectiveTerms = resolveEffectiveTerms(rawTerms, s.totalAmount);
+      const defCfg = (defaultConfigs || []).find((c) => Number(c.termsCount) === effectiveTerms.length);
+
+      const sortedRawTerms = [...effectiveTerms].sort((a, b) => Number(a.termNumber) - Number(b.termNumber));
+      const rawToColMap = {};
+      const semCounts = { 1: 0, 2: 0 };
+      sortedRawTerms.forEach((t) => {
+        const dt = defCfg ? (defCfg.terms || []).find((x) => Number(x.termNumber) === Number(t.termNumber)) : null;
+        const refSem = Number(t.referenceSemester || dt?.referenceSemester || 1);
+        semCounts[refSem] = (semCounts[refSem] || 0) + 1;
+        rawToColMap[Number(t.termNumber)] = refSem === 1 ? semCounts[refSem] : 2 + semCounts[refSem];
+      });
+
+      const resolvedTerms = effectiveTerms.map((st) => {
+        const dt = defCfg ? (defCfg.terms || []).find((t) => Number(t.termNumber) === Number(st.termNumber)) : null;
+        const timingTerm = {
+          ...st,
+          dueDateMode: st.dueDateMode || dt?.dueDateMode || 'offset',
+          referenceSemester: st.referenceSemester || dt?.referenceSemester || 1,
+          dueOffsetDays: (st.dueOffsetDays !== undefined && st.dueOffsetDays !== 0)
+            ? Number(st.dueOffsetDays)
+            : (Number(dt?.dueOffsetDays) || 0),
+          fixedDueDate: st.fixedDueDate || dt?.fixedDueDate || null
+        };
+        const dueDateVal = (isService && !serviceTerms)
+          ? null
+          : resolveTermDueDate(timingTerm, isService, item.studentYear, matchedStructure);
+
+        let isTermActive = false;
+        if (dueDateVal) {
+          const dd = new Date(dueDateVal);
+          dd.setHours(0, 0, 0, 0);
+          isTermActive = today >= dd;
+        }
+
+        return {
+          ...st,
+          termNumber: rawToColMap[Number(st.termNumber)] || Number(st.termNumber) || 1,
+          dueDate: dueDateVal ? formatLocalDate(dueDateVal) : null,
+          isActiveTerm: isTermActive
+        };
+      });
+
+      const allocation = allocateTermBalances({
+        totalAmount: s.totalAmount,
+        terms: resolvedTerms,
+        paidAmount: s.paidAmount,
+        declarationConcession: s.declarationConcessionAmount,
+        applicationConcession: s.applicationConcessionAmount
+      });
+
+      const termBalances = (allocation.terms || []).map((tb) => {
+        const orig = resolvedTerms.find((t) => Number(t.termNumber) === Number(tb.termNumber));
+        return {
+          ...tb,
+          dueDate: orig?.dueDate || null,
+          isActiveTerm: Boolean(orig?.isActiveTerm)
+        };
+      });
+
+      const itemDue = Math.max(0, s.totalAmount - s.paidAmount - s.concessionAmount);
+      const isItemActive = item.isActive !== false && item.status !== 'cancelled';
+
+      if (isItemActive) {
+        totalFee += s.totalAmount;
+        totalPaid += s.paidAmount;
+        totalConcession += s.concessionAmount;
+        totalDueAmount += itemDue;
+
+        const yr = Number(item.studentYear) || 1;
+        if (yr < activeYear) {
+          previousDue += itemDue;
+        } else if (yr === activeYear) {
+          termBalances.forEach((tb) => {
+            const tNum = Number(tb.termNumber) || 1;
+            currentYearTermDuesMap[tNum] = (currentYearTermDuesMap[tNum] || 0) + (Number(tb.balance) || 0);
+            if (tb.dueDate && !currentYearTermDatesMap[tNum]) {
+              currentYearTermDatesMap[tNum] = tb.dueDate;
+            }
+            if (tb.isActiveTerm) {
+              currentYearActiveDue += (Number(tb.balance) || 0);
+            }
+          });
+        }
+      }
+
+      return {
+        ...item,
+        amount: s.totalAmount,
+        totalAmount: s.totalAmount,
+        paidAmount: s.paidAmount,
+        concessionAmount: s.concessionAmount,
+        dueAmount: itemDue,
+        terms: termBalances.map((tb) => ({
+          termNumber: tb.termNumber,
+          percentage: tb.percentage,
+          amount: tb.termTarget,
+          dueDate: tb.dueDate,
+          isActiveTerm: tb.isActiveTerm
+        })),
+        termBalances
+      };
+    });
+
+    const maxTermNum = Math.max(1, ...Object.keys(currentYearTermDuesMap).map(Number));
+    const termDues = [];
+    const termDueDates = [];
+    for (let i = 1; i <= maxTermNum; i++) {
+      termDues.push(currentYearTermDuesMap[i] || 0);
+      termDueDates.push(currentYearTermDatesMap[i] || null);
+    }
+
+    const activeDue = Math.max(0, previousDue + currentYearActiveDue);
 
     res.json({
       success: true,
@@ -581,7 +898,13 @@ exports.getStudentFeeDetails = async (req, res) => {
       summary: {
         totalFee,
         totalPaid,
-        dueAmount
+        totalConcession,
+        dueAmount: totalDueAmount,
+        previousDue,
+        activeDue,
+        termDues,
+        termDueDates,
+        asOnDate
       },
       fees: feesList,
       transactions

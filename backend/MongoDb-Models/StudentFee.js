@@ -40,6 +40,9 @@ const studentFeeSchema = mongoose.Schema({
   semester: {
     type: Number, // 1 or 2. Optional
   },
+  termNumber: {
+    type: Number,
+  },
   amount: {
     type: Number,
     required: true,
@@ -54,6 +57,17 @@ const studentFeeSchema = mongoose.Schema({
     default: 'active',
   },
   remarks: {
+    type: String,
+  },
+  isScholarshipApplicable: {
+    type: Boolean,
+    default: false
+  },
+  isTermsDivided: {
+    type: Boolean,
+    default: true
+  },
+  stud_type: {
     type: String,
   }
 }, {

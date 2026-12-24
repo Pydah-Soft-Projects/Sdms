@@ -40,6 +40,33 @@ const feeStructureSchema = mongoose.Schema({
   description: {
     type: String,
   },
+  isScholarshipApplicable: {
+    type: Boolean,
+    default: false
+  },
+  isTermsDivided: {
+    type: Boolean,
+    default: true
+  },
+  lateFeeHead: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'FeeHead',
+  },
+  isGroupWiseLateFee: {
+    type: Boolean,
+    default: false
+  },
+  terms: [{
+    termNumber: { type: Number, required: true },
+    percentage: { type: Number, required: true },
+    amount: { type: Number, required: true },
+    lateFeeAmount: { type: Number, default: 0 },
+    dueDateMode: { type: String, enum: ['offset', 'fixed'], default: 'offset' },
+    referenceSemester: { type: Number },
+    dueOffsetDays: { type: Number, default: 0 },
+    fixedDueDate: { type: Date },
+    dueDescription: { type: String, default: '' }
+  }],
   history: [{
     updatedBy: String,
     updatedAt: { type: Date, default: Date.now },

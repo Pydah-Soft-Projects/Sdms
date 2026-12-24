@@ -747,6 +747,14 @@ exports.getStudentFeeDetails = async (req, res) => {
     const currentYearTermDuesMap = {};
     const currentYearTermDatesMap = {};
 
+    const batchStartYr = batchMatch ? Number(batchMatch[1]) : null;
+    const resolveAcademicYearForStudentYear = (yr) => {
+      const y = Number(yr) || 1;
+      if (y === activeYear && activeSession) return activeSession;
+      if (batchStartYr) return `${batchStartYr + y - 1}-${batchStartYr + y}`;
+      return activeSession || String(student.batch || '').trim();
+    };
+
     const feesList = itemStats.map((s) => {
       const item = s.item;
       const headIdStr = item.feeHead?._id ? item.feeHead._id.toString() : String(item.feeHead || '');
@@ -758,50 +766,50 @@ exports.getStudentFeeDetails = async (req, res) => {
 
       const structKey = `${headIdStr}-${item.studentYear}-${item.semester || 'null'}`;
       const matchedStructure = structureMap[structKey];
-      const serviceTerms = isService ? serviceTermsMap[`${headIdStr}|${String(item.academicYear || student.batch || '').trim()}`] : null;
+      const itemSessionAY = /^\d{4}-\d{4}$/.test(String(item.academicYear || '').trim())
+        ? String(item.academicYear).trim()
+        : resolveAcademicYearForStudentYear(item.studentYear);
+      const serviceTerms = isService
+        ? (serviceTermsMap[`${headIdStr}|${itemSessionAY}`] ||
+           (Number(item.studentYear) === activeYear && activeSession
+             ? serviceTermsMap[`${headIdStr}|${activeSession}`]
+             : null))
+        : null;
       const rawTerms = serviceTerms || (Array.isArray(item.terms) && item.terms.length > 0 ? item.terms : matchedStructure?.terms);
       const effectiveTerms = resolveEffectiveTerms(rawTerms, s.totalAmount);
       const defCfg = (defaultConfigs || []).find((c) => Number(c.termsCount) === effectiveTerms.length);
 
-      const sortedRawTerms = [...effectiveTerms].sort((a, b) => Number(a.termNumber) - Number(b.termNumber));
-      const rawToColMap = {};
-      const semCounts = { 1: 0, 2: 0 };
-      sortedRawTerms.forEach((t) => {
-        const dt = defCfg ? (defCfg.terms || []).find((x) => Number(x.termNumber) === Number(t.termNumber)) : null;
-        const refSem = Number(t.referenceSemester || dt?.referenceSemester || 1);
-        semCounts[refSem] = (semCounts[refSem] || 0) + 1;
-        rawToColMap[Number(t.termNumber)] = refSem === 1 ? semCounts[refSem] : 2 + semCounts[refSem];
-      });
+      const resolvedTerms = [...effectiveTerms]
+        .sort((a, b) => Number(a.termNumber) - Number(b.termNumber))
+        .map((st, idx) => {
+          const dt = defCfg ? (defCfg.terms || []).find((t) => Number(t.termNumber) === Number(st.termNumber)) : null;
+          const timingTerm = {
+            ...st,
+            dueDateMode: st.dueDateMode || dt?.dueDateMode || 'offset',
+            referenceSemester: st.referenceSemester || dt?.referenceSemester || 1,
+            dueOffsetDays: (st.dueOffsetDays !== undefined && st.dueOffsetDays !== 0)
+              ? Number(st.dueOffsetDays)
+              : (Number(dt?.dueOffsetDays) || 0),
+            fixedDueDate: st.fixedDueDate || dt?.fixedDueDate || null
+          };
+          const dueDateVal = (isService && !serviceTerms)
+            ? null
+            : resolveTermDueDate(timingTerm, isService, item.studentYear, matchedStructure);
 
-      const resolvedTerms = effectiveTerms.map((st) => {
-        const dt = defCfg ? (defCfg.terms || []).find((t) => Number(t.termNumber) === Number(st.termNumber)) : null;
-        const timingTerm = {
-          ...st,
-          dueDateMode: st.dueDateMode || dt?.dueDateMode || 'offset',
-          referenceSemester: st.referenceSemester || dt?.referenceSemester || 1,
-          dueOffsetDays: (st.dueOffsetDays !== undefined && st.dueOffsetDays !== 0)
-            ? Number(st.dueOffsetDays)
-            : (Number(dt?.dueOffsetDays) || 0),
-          fixedDueDate: st.fixedDueDate || dt?.fixedDueDate || null
-        };
-        const dueDateVal = (isService && !serviceTerms)
-          ? null
-          : resolveTermDueDate(timingTerm, isService, item.studentYear, matchedStructure);
+          let isTermActive = false;
+          if (dueDateVal) {
+            const dd = new Date(dueDateVal);
+            dd.setHours(0, 0, 0, 0);
+            isTermActive = today >= dd;
+          }
 
-        let isTermActive = false;
-        if (dueDateVal) {
-          const dd = new Date(dueDateVal);
-          dd.setHours(0, 0, 0, 0);
-          isTermActive = today >= dd;
-        }
-
-        return {
-          ...st,
-          termNumber: rawToColMap[Number(st.termNumber)] || Number(st.termNumber) || 1,
-          dueDate: dueDateVal ? formatLocalDate(dueDateVal) : null,
-          isActiveTerm: isTermActive
-        };
-      });
+          return {
+            ...st,
+            termNumber: Number(st.termNumber) || idx + 1,
+            dueDate: dueDateVal ? formatLocalDate(dueDateVal) : null,
+            isActiveTerm: isTermActive
+          };
+        });
 
       const allocation = allocateTermBalances({
         totalAmount: s.totalAmount,

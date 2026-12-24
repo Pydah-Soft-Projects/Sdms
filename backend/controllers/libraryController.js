@@ -711,12 +711,12 @@ exports.getStudentBookHistory = async (req, res) => {
       });
     }
 
-    const conn = await ensureLibraryConnection();
+    const { conn, error: connError } = await ensureLibraryConnection();
     if (!conn || !conn.db) {
       return res.json({
         success: true,
         isConnected: false,
-        message: 'Library database connection is not configured in .env (LIBRARY_MONGO_URI)',
+        message: connError || 'Library database connection is not configured in .env (LIBRARY_MONGO_URI)',
         data: { history: [] }
       });
     }

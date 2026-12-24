@@ -8479,13 +8479,20 @@ exports.updateFeeStatus = async (req, res) => {
     await checkAndAutoCompleteRegistration(admissionNumber);
 
     // Audit Log for Fee Status Update
+    const actor = req.user || req.admin;
     await writeAuditLog(masterPool, {
       actionType: 'UPDATE_FEE_STATUS',
       entityType: 'STUDENT',
       entityId: admissionNumber,
-      actor: req.user || req.admin,
+      actor,
       details: {
+        source: 'sdms_portal',
+        portal: 'SDMS',
+        portal_label: 'SDMS Portal',
         fee_status,
+        updated_by: actor?.name || actor?.username || null,
+        updated_by_name: actor?.name || actor?.username || null,
+        updated_by_role: actor?.role || null,
         permit_ending_date: permit_ending_date || null,
         permit_remarks: permit_remarks || null,
         registration_auto_check: true

@@ -78,13 +78,39 @@ const internshipAuditKey = (details) => {
     return null;
 };
 
-const mapAuditRow = (row) => ({
-    ...row,
-    admin_full_name: row.performed_by_name,
-    admin_role: row.performed_by_role,
-    admin_username: row.rbac_username || row.admin_username,
-    details: safeParseJson(row.details)
-});
+const mapAuditRow = (row) => {
+    const details = safeParseJson(row.details);
+    const detailObj = details && typeof details === 'object' ? details : null;
+    const detailPerformerName =
+        detailObj?.updated_by_name ||
+        detailObj?.updated_by ||
+        detailObj?.updated_by_email ||
+        null;
+    const detailPerformerRole = detailObj?.updated_by_role || null;
+    const source = detailObj?.source || null;
+    const portalLabel =
+        detailObj?.portal_label ||
+        detailObj?.portal ||
+        (source === 'ems_portal'
+            ? 'EMS Portal'
+            : source === 'fee_portal'
+                ? 'Fee Portal'
+                : source === 'sdms_portal'
+                    ? 'SDMS Portal'
+                    : (row.admin_id || row.rbac_user_id ? 'SDMS Portal' : null));
+
+    return {
+        ...row,
+        admin_full_name: row.performed_by_name || detailPerformerName,
+        admin_role: row.performed_by_role || detailPerformerRole,
+        admin_username: row.rbac_username || row.admin_username || detailObj?.updated_by_email || null,
+        performed_by_name: row.performed_by_name || detailPerformerName,
+        performed_by_role: row.performed_by_role || detailPerformerRole,
+        portal_source: source || (row.admin_id || row.rbac_user_id ? 'sdms_portal' : null),
+        portal_label: portalLabel,
+        details
+    };
+};
 
 // Helper to determine category from role
 const getCategoryFromRole = (role) => {

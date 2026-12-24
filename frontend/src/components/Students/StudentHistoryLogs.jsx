@@ -152,13 +152,26 @@ const LogDetails = ({ log }) => {
 
     // UPDATE_FEE_STATUS
     if (type === 'UPDATE_FEE_STATUS') {
+        const portalInfo = resolvePortalInfo(log);
+        const performerLabel = resolvePerformerDisplay(log);
+        const prevStatus = d.previous_fee_status;
+        const statusBadgeClass = (val) =>
+            ['no due', 'no_due', 'permitted', 'completed'].includes(String(val || '').toLowerCase())
+                ? 'bg-[var(--success-light)] text-success border border-[var(--success-light)]'
+                : 'bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]';
+
         return (
             <div className="mt-3 space-y-2">
-                <div className="flex items-center gap-2">
-                    <span className={`px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider ${['no due', 'no_due', 'permitted', 'completed'].includes(d.fee_status?.toLowerCase())
-                        ? 'bg-[var(--success-light)] text-success border border-[var(--success-light)]'
-                        : 'bg-[var(--danger-light)] text-danger border border-[var(--danger-light)]'
-                        }`}>
+                <div className="flex flex-wrap items-center gap-2">
+                    {prevStatus && String(prevStatus).toLowerCase() !== String(d.fee_status || '').toLowerCase() && (
+                        <>
+                            <span className={`px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider opacity-80 ${statusBadgeClass(prevStatus)}`}>
+                                {prevStatus}
+                            </span>
+                            <ArrowRight className="w-3.5 h-3.5 text-muted-text" />
+                        </>
+                    )}
+                    <span className={`px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider ${statusBadgeClass(d.fee_status)}`}>
                         {d.fee_status}
                     </span>
                     {d.permit_ending_date && (
@@ -167,6 +180,12 @@ const LogDetails = ({ log }) => {
                         </span>
                     )}
                 </div>
+                {(portalInfo || performerLabel !== 'System') && (
+                    <p className="text-xs text-sub">
+                        Updated{portalInfo ? <> via <span className="font-semibold text-main">{portalInfo.label}</span></> : null}
+                        {performerLabel && performerLabel !== 'System' ? <> by <span className="font-semibold text-main">{performerLabel}</span></> : null}
+                    </p>
+                )}
                 {d.permit_remarks && (
                     <p className="text-xs text-sub bg-background p-2 rounded-lg border border-border italic">
                         "{d.permit_remarks}"
@@ -529,10 +548,53 @@ const ROLE_LABELS = {
     manager: 'Manager',
 };
 
+const parseDetailsObject = (raw) => {
+    if (!raw) return null;
+    if (typeof raw === 'object') return raw;
+    if (typeof raw === 'string') {
+        try {
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' ? parsed : null;
+        } catch {
+            return null;
+        }
+    }
+    return null;
+};
+
+const resolvePortalInfo = (log) => {
+    const details = parseDetailsObject(log?.details);
+    const source = log?.portal_source || details?.source || null;
+    const rawLabel = log?.portal_label || details?.portal_label || details?.portal || null;
+
+    if (source === 'ems_portal' || String(rawLabel || '').toUpperCase() === 'EMS') {
+        return { source: 'ems_portal', label: 'EMS Portal' };
+    }
+    if (source === 'fee_portal' || String(rawLabel || '').toUpperCase() === 'FEES') {
+        return { source: 'fee_portal', label: 'Fee Portal' };
+    }
+    if (source === 'sdms_portal' || String(rawLabel || '').toUpperCase() === 'SDMS' || log?.admin_id || log?.rbac_user_id) {
+        return { source: 'sdms_portal', label: 'SDMS Portal' };
+    }
+    if (rawLabel || source) {
+        return { source: source || 'external', label: rawLabel || source };
+    }
+    return null;
+};
+
 const formatPerformerLabel = (log) => {
-    const name = log.performed_by_name || log.admin_full_name || log.rbac_user_name;
-    const username = log.rbac_username || log.admin_username;
-    if (name && username && name !== username) {
+    const details = parseDetailsObject(log?.details);
+    const name =
+        log.performed_by_name ||
+        log.admin_full_name ||
+        log.rbac_user_name ||
+        details?.updated_by_name ||
+        details?.updated_by;
+    const username =
+        log.rbac_username ||
+        log.admin_username ||
+        details?.updated_by_email;
+    if (name && username && name !== username && !String(name).includes(String(username))) {
         return `${name} (@${username})`;
     }
     return name || username || null;
@@ -543,6 +605,25 @@ const resolvePerformerDisplay = (log) => {
     if (label) return label;
     if (log.admin_id || log.rbac_user_id) return 'Unknown user';
     return 'System';
+};
+
+const PortalBadge = ({ portal }) => {
+    if (!portal?.label) return null;
+    const isEms = portal.source === 'ems_portal';
+    const isFee = portal.source === 'fee_portal';
+    return (
+        <span
+            className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium border ${
+                isEms
+                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800'
+                    : isFee
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                        : 'bg-background text-sub border-border'
+            }`}
+        >
+            {portal.label}
+        </span>
+    );
 };
 
 const RoleBadge = ({ role }) => {
@@ -705,7 +786,10 @@ const StudentHistoryLogs = ({ student }) => {
                             const performerName = isProfileChange
                                 ? (log.reviewed_by ? `Reviewed by ${String(log.reviewed_by).replace(/\s*\([^)]*(?:emp|hrms)[^)]*\)/gi, '').trim() || log.reviewed_by}` : 'Awaiting review')
                                 : resolvePerformerDisplay(log);
-                            const performerRole = isProfileChange ? null : (log.performed_by_role || log.admin_role);
+                            const performerRole = isProfileChange
+                                ? null
+                                : (log.performed_by_role || log.admin_role || parseDetailsObject(log.details)?.updated_by_role);
+                            const portalInfo = isProfileChange ? null : resolvePortalInfo(log);
 
                             return (
                                 <div key={log.id} className="flex gap-3 group">
@@ -743,12 +827,13 @@ const StudentHistoryLogs = ({ student }) => {
                                             </div>
 
                                             {/* Performer row */}
-                                            <div className="flex items-center gap-2 mt-2.5">
+                                            <div className="flex flex-wrap items-center gap-2 mt-2.5">
                                                 <div className="w-6 h-6 rounded-full bg-gradient-to-br from-[var(--background)] to-[var(--background)] flex items-center justify-center flex-shrink-0">
                                                     <User className="w-3.5 h-3.5 text-sub" />
                                                 </div>
                                                 <span className="text-sm font-semibold text-main">{performerName}</span>
                                                 {performerRole && <RoleBadge role={performerRole} />}
+                                                {portalInfo && <PortalBadge portal={portalInfo} />}
                                             </div>
 
                                             {/* Details */}

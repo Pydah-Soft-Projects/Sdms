@@ -261,21 +261,26 @@ exports.createOrder = async (req, res) => {
            LEFT JOIN colleges col ON (s.college_id = col.id OR s.college COLLATE utf8mb4_unicode_ci = col.name COLLATE utf8mb4_unicode_ci)
            LEFT JOIN courses c ON (s.course_id = c.id OR (s.course COLLATE utf8mb4_unicode_ci = c.name COLLATE utf8mb4_unicode_ci AND (c.college_id = col.id OR c.college_id IS NULL)))
            LEFT JOIN course_branches cb ON (s.branch_id = cb.id OR (s.branch COLLATE utf8mb4_unicode_ci = cb.name COLLATE utf8mb4_unicode_ci AND cb.course_id = c.id))
-           WHERE s.admission_number = ? OR s.admission_no = ?
+           WHERE s.admission_number = ? OR s.admission_no = ? OR s.pin_no = ?
            LIMIT 1`,
-          [studentId, studentId]
+          [studentId, studentId, studentId]
         );
 
         if (students && students.length > 0) {
           student = students[0];
           studentName = studentName || student.student_name || '';
 
-          // Dynamically resolve college & course codes for PPG dynamic routing
-          if (!resolvedCollege) {
-            resolvedCollege = student.college_code || student.resolved_college_id;
+          // Prefer authoritative college & course codes from MySQL for PPG dynamic routing
+          // (client may pass display names like "B.Tech" instead of course_code)
+          if (student.college_code) {
+            resolvedCollege = student.college_code;
+          } else if (!resolvedCollege) {
+            resolvedCollege = student.resolved_college_id;
           }
-          if (!resolvedCourse) {
-            resolvedCourse = student.course_code || student.resolved_course_id;
+          if (student.course_code) {
+            resolvedCourse = student.course_code;
+          } else if (!resolvedCourse) {
+            resolvedCourse = student.resolved_course_id;
           }
 
           if (student.college_name) collegeName = student.college_name;

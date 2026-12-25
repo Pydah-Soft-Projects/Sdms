@@ -82,8 +82,19 @@ async function applyForStudentExam(identifier, examId, payload = {}) {
   );
 }
 
+async function recordExamPaymentInEms(identifier, examId, payload = {}) {
+  return requestEms(
+    `/students/${encodeURIComponent(identifier)}/exams/${encodeURIComponent(examId)}/record-payment`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+}
+
 module.exports = {
   getStudentExamsAndFees,
   getStudentExamFeePreview,
   applyForStudentExam,
+  recordExamPaymentInEms,
 };

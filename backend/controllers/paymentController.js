@@ -8,6 +8,7 @@ const { masterPool } = require('../config/database');
 const mongoose = require('mongoose');
 const { allocateReceiptNumber } = require('../services/receiptService');
 const { getDynamicServiceFeeHead } = require('../services/serviceFeeConfig');
+const emsIntegrationService = require('../services/emsIntegrationService');
 
 // PPG Gateway Settings
 const getPpgConfig = () => ({
@@ -67,9 +68,19 @@ async function callPpg(path, options = {}) {
 }
 
 /**
- * Helper: Post-payment synchronizations (Club fees & Service requests)
+ * Helper: Post-payment synchronizations (Club fees, Service requests & EMS Exam payments)
  */
-async function postPaymentSync({ finalFeeHeadId, remarks, studentId, studentRecord, serviceRequestId }) {
+async function postPaymentSync({
+  finalFeeHeadId,
+  remarks,
+  studentId,
+  studentRecord,
+  serviceRequestId,
+  transaction,
+  paymentPurpose,
+  examId,
+  examType,
+}) {
   // 1. Update Club Membership Status if this is a Club Fee payment
   const clubFeeHead = finalFeeHeadId ? await FeeHead.findById(finalFeeHeadId).select('name') : null;
   const clubFeeRemark = String(remarks || '').match(/^\s*Club Fee\s*[:\-–]\s*(.+)$/i);
@@ -147,6 +158,39 @@ async function postPaymentSync({ finalFeeHeadId, remarks, studentId, studentReco
         console.log(`[PAYMENT] Updated Service Request #${match[1]} to PAID from remarks`);
       } catch (e) {
         console.error('[PAYMENT] Error updating service request from remarks:', e);
+      }
+    }
+  }
+
+  // 3. Sync Exam Fee Payment back to EMS MySQL (`payments` + `exam_fee_records`)
+  const normalizedPurpose = String(paymentPurpose || transaction?.paymentPurpose || '')
+    .trim()
+    .toUpperCase();
+  const resolvedExamId = examId || transaction?.examId;
+  if (normalizedPurpose === 'EXAM' && resolvedExamId) {
+    const identifier =
+      studentRecord?.pin_no ||
+      studentRecord?.admission_number ||
+      studentId ||
+      transaction?.studentId;
+    if (identifier) {
+      try {
+        await emsIntegrationService.recordExamPaymentInEms(identifier, resolvedExamId, {
+          examType: examType || transaction?.examType,
+          amountPaid: transaction?.amount,
+          transactionReference:
+            transaction?.ppgPaymentId || transaction?.gatewayPaymentId || transaction?.referenceNo,
+          receiptNumber: transaction?.receiptNumber,
+          paymentMethod: 'upi',
+          collectedBy: transaction?.collectedBy || 'paid through student app',
+          mongoTransactionId: transaction?._id ? String(transaction._id) : undefined,
+          paidAt: transaction?.paymentDate,
+        });
+        console.log(
+          `[PAYMENT] Synced EXAM payment to EMS for student ${identifier}, examId ${resolvedExamId}`,
+        );
+      } catch (emsErr) {
+        console.error('[PAYMENT] Failed to sync EXAM payment to EMS:', emsErr.message);
       }
     }
   }
@@ -526,13 +570,17 @@ exports.confirmPayment = async (req, res) => {
     await newTx.save();
     console.log(`[CONFIRM PAYMENT] Transaction recorded: ${newTx._id} for student ${studentId} (Amount: ₹${payAmount}, Receipt: ${receiptNumber})`);
 
-    // 7. Update Club Membership Status or Service Request if applicable
+    // 7. Update Club Membership Status, Service Request, or EMS Exam Fee if applicable
     await postPaymentSync({
       finalFeeHeadId,
       remarks,
       studentId,
       studentRecord,
       serviceRequestId,
+      transaction: newTx,
+      paymentPurpose,
+      examId,
+      examType,
     });
 
     return res.json({
@@ -775,6 +823,10 @@ exports.verifyPayment = async (req, res) => {
       studentId,
       studentRecord,
       serviceRequestId: activeServiceReqId,
+      transaction: newTransaction,
+      paymentPurpose: finalPaymentPurpose,
+      examId: finalExamId,
+      examType: finalExamType,
     });
 
     return res.json({
@@ -893,6 +945,10 @@ exports.handleWebhook = async (req, res) => {
             studentId: notes.studentId,
             studentRecord,
             serviceRequestId: notes.serviceRequestId,
+            transaction: newTx,
+            paymentPurpose,
+            examId,
+            examType,
           });
         }
       }

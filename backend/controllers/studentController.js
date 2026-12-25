@@ -8802,6 +8802,55 @@ exports.bulkResendPasswords = async (req, res) => {
 };
 
 // Lookup Student by PIN for Forgot Password confirmation step
+exports.collegeLookup = async (req, res) => {
+  try {
+    const source = { ...(req.query || {}), ...(req.body || {}) };
+    const rawPin = String(
+      source.pinNumber || source.pinNo || source.pin_no || source.pin || source.admissionNumber || ''
+    ).trim();
+
+    if (!rawPin) {
+      return res.status(400).json({
+        success: false,
+        message: 'PIN number is required'
+      });
+    }
+
+    const [rows] = await masterPool.query(
+      `SELECT COALESCE(colleges.name, s.college) AS college,
+              colleges.code AS collegeCode
+       FROM students s
+       LEFT JOIN colleges ON s.college_id = colleges.id
+       WHERE LOWER(TRIM(s.pin_no)) = LOWER(?)
+          OR LOWER(TRIM(s.admission_number)) = LOWER(?)
+          OR LOWER(TRIM(s.admission_no)) = LOWER(?)
+       LIMIT 1`,
+      [rawPin, rawPin, rawPin]
+    );
+
+    if (rows.length === 0 || !rows[0].college) {
+      return res.status(404).json({
+        success: false,
+        message: 'No student found with this PIN number'
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        college: rows[0].college,
+        collegeCode: rows[0].collegeCode || ''
+      }
+    });
+  } catch (error) {
+    console.error('College lookup error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Server error while looking up college'
+    });
+  }
+};
+
 exports.forgotPasswordLookup = async (req, res) => {
   try {
     const { pinNumber, pinNo, pin_no, pin, admissionNumber } = req.body || {};
@@ -8815,11 +8864,14 @@ exports.forgotPasswordLookup = async (req, res) => {
     }
 
     const [pinRows] = await masterPool.query(
-      `SELECT id, admission_number, admission_no, pin_no, student_name, student_mobile
-       FROM students
-       WHERE LOWER(TRIM(pin_no)) = LOWER(?)
-          OR LOWER(TRIM(admission_number)) = LOWER(?)
-          OR LOWER(TRIM(admission_no)) = LOWER(?)
+      `SELECT s.id, s.admission_number, s.admission_no, s.pin_no, s.student_name, s.student_mobile,
+              COALESCE(colleges.name, s.college) AS college,
+              colleges.code AS collegeCode
+       FROM students s
+       LEFT JOIN colleges ON s.college_id = colleges.id
+       WHERE LOWER(TRIM(s.pin_no)) = LOWER(?)
+          OR LOWER(TRIM(s.admission_number)) = LOWER(?)
+          OR LOWER(TRIM(s.admission_no)) = LOWER(?)
        LIMIT 1`,
       [rawPin, rawPin, rawPin]
     );
@@ -8848,6 +8900,8 @@ exports.forgotPasswordLookup = async (req, res) => {
         studentName: matchedStudent.student_name || 'Student',
         pinNumber: matchedStudent.pin_no || matchedStudent.admission_number || rawPin,
         admissionNumber: matchedStudent.admission_number,
+        college: matchedStudent.college || '',
+        collegeCode: matchedStudent.collegeCode || '',
         maskedMobile
       }
     });

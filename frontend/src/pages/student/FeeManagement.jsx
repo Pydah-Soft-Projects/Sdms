@@ -1144,6 +1144,7 @@ const FeeManagement = () => {
                                     const isCon = tx.transactionType === 'CREDIT' || isCredit(tx);
                                     const isOnline = (tx.paymentMode || '').toLowerCase().includes('upi') ||
                                         (tx.paymentMode || '').toLowerCase().includes('online') ||
+                                        (tx.paymentMode || '').toLowerCase().includes('gateway') ||
                                         tx.gatewayPaymentId;
 
                                     return (

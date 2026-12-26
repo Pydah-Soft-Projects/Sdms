@@ -186,6 +186,7 @@ const MODULE_PERMISSIONS = {
       'view_notifications', 'edit_notifications',
       'view_college_transfer', 'edit_college_transfer',
       'view_student_layout', 'edit_student_layout',
+      'view_mobile_app_privileges', 'edit_mobile_app_privileges',
       'view_qr_config', 'edit_qr_config',
       'view_rtf_amount', 'edit_rtf_amount',
       'view_freeze_database', 'edit_freeze_database'
@@ -209,6 +210,8 @@ const MODULE_PERMISSIONS = {
       edit_college_transfer: 'Edit College Transfer',
       view_student_layout: 'View Student Portal Layout',
       edit_student_layout: 'Edit Student Portal Layout',
+      view_mobile_app_privileges: 'View Mobile App Privileges',
+      edit_mobile_app_privileges: 'Edit Mobile App Privileges',
       view_qr_config: 'View QR Configuration',
       edit_qr_config: 'Edit QR Configuration',
       view_rtf_amount: 'View RTF Amount Setup',

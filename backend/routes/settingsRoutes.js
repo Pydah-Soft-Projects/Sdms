@@ -20,6 +20,10 @@ router.put('/attendance', settingsController.updateAttendanceSettings);
 router.get('/student-layout', settingsController.getStudentLayoutSettings);
 router.put('/student-layout', settingsController.updateStudentLayoutSettings);
 
+// Mobile App Privileges settings routes
+router.get('/mobile-app-privileges', settingsController.getMobileAppPrivileges);
+router.put('/mobile-app-privileges', settingsController.updateMobileAppPrivileges);
+
 // Certificate configuration routes
 router.get('/certificates', settingsController.getCertificateSettings);
 router.put('/certificates', settingsController.updateCertificateSettings);

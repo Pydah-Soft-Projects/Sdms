@@ -31,7 +31,8 @@ import {
   Users,
   Tags,
   Upload,
-  MapPin
+  MapPin,
+  Smartphone
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../config/api';
@@ -43,6 +44,7 @@ import AcademicCalendar from '../components/AcademicCalendar';
 import NotificationSettings from '../components/NotificationSettings';
 import CollegeTransfer from './CollegeTransfer';
 import StudentPortalLayoutSettings from '../components/StudentPortalLayoutSettings';
+import MobileAppPrivilegesSettings from '../components/MobileAppPrivilegesSettings';
 import CasteCategorySettings from '../components/CasteCategorySettings';
 import { isFullAccessRole, hasPermission, BACKEND_MODULES } from '../constants/rbac';
 import { formatDateToLocalISO } from '../utils/dateUtils';
@@ -1857,6 +1859,7 @@ const Settings = () => {
       { section: 'notifications', permission: 'notifications' },
       { section: 'college-transfer', permission: 'college_transfer' },
       { section: 'student-layout', permission: 'student_layout' },
+      { section: 'mobile-app-privileges', permission: 'mobile_app_privileges' },
       { section: 'qr-config', permission: 'qr_config' },
       { section: 'rtf-amount', permission: 'rtf_amount' },
       { section: 'freeze-database', permission: 'freeze_database' },
@@ -3876,6 +3879,27 @@ const Settings = () => {
           </button>
           )}
 
+          {canView('mobile_app_privileges') && (
+          <button
+            onClick={() => setActiveSection('mobile-app-privileges')}
+            className={`rounded-lg border-2 p-3 text-left transition-all ${activeSection === 'mobile-app-privileges'
+              ? 'border-primary bg-[var(--primary-light)] shadow-md'
+              : 'border-border bg-surface hover:border-[var(--primary-light)] hover:shadow-sm'
+              }`}
+          >
+            <div className="flex items-center gap-2">
+              <div className={`rounded-full p-2 ${activeSection === 'mobile-app-privileges' ? 'bg-[var(--primary-light)] text-primary' : 'bg-background text-sub'
+                }`}>
+                <Smartphone size={18} />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-main">Mobile App Privileges</h2>
+                <p className="text-xs text-muted-text">{canEdit('mobile_app_privileges') ? 'Turn mobile app pages ON or OFF' : 'View mobile app page permissions'}</p>
+              </div>
+            </div>
+          </button>
+          )}
+
           {canView('qr_config') && (
           <button
             onClick={() => { setActiveSection('qr-config'); fetchQrConfig(); }}
@@ -5770,6 +5794,12 @@ const Settings = () => {
         {activeSection === 'student-layout' && (
           <div className="rounded-xl border border-border bg-surface shadow-sm p-6 min-h-[500px]">
             <StudentPortalLayoutSettings readOnly={!canEdit('student_layout')} />
+          </div>
+        )}
+
+        {activeSection === 'mobile-app-privileges' && (
+          <div className="rounded-xl border border-border bg-surface shadow-sm p-6 min-h-[500px]">
+            <MobileAppPrivilegesSettings readOnly={!canEdit('mobile_app_privileges')} />
           </div>
         )}
 

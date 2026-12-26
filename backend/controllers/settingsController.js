@@ -78,6 +78,45 @@ const STUDENT_PORTAL_LAYOUT_DEFAULTS = {
   feedback: true
 };
 
+const MOBILE_APP_PRIVILEGES_DEFAULTS = {
+  dashboard: true,
+  classes: true,
+  pay: true,
+  exams: true,
+  me: true,
+  attendance: true,
+  timetable: true,
+  'internal-marks': true,
+  feedback: true,
+  transport: true,
+  hostel: true,
+  library: true,
+  assignments: true,
+  events: true,
+  announcements: true,
+  newsletter: true,
+  achievements: true,
+  'maker-space': true,
+  clubs: true,
+  internship: true,
+  placements: true,
+  requests: true,
+  certificates: true,
+  'my-documents': true,
+  scholarship: true,
+  'semester-registration': true,
+  polls: true
+};
+
+const withMobilePrivilegeAliases = (priv) => ({
+  ...priv,
+  'live-bus': priv.transport,
+  fees: priv.pay,
+  services: priv.requests,
+  'my-tickets': priv.requests,
+  crt: priv.placements
+});
+
 /**
  * GET /api/settings/notifications
  * Get all notification settings
@@ -483,6 +522,103 @@ exports.updateStudentLayoutSettings = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Server error while updating student layout settings'
+    });
+  }
+};
+
+/**
+ * GET /api/settings/mobile-app-privileges
+ * Get mobile app page visibility / privileges settings
+ */
+exports.getMobileAppPrivileges = async (req, res) => {
+  try {
+    const [settings] = await masterPool.query(
+      'SELECT `key`, value FROM settings WHERE `key` IN (?, ?)',
+      ['mobile_app_privileges', 'student_portal_layout']
+    );
+
+    const byKey = new Map((settings || []).map((row) => [row.key, row.value]));
+    let privileges = { ...MOBILE_APP_PRIVILEGES_DEFAULTS };
+
+    // Inherit from student_portal_layout if mobile_app_privileges is not yet saved
+    const rawSource = byKey.get('mobile_app_privileges') || byKey.get('student_portal_layout');
+    if (rawSource) {
+      try {
+        const parsed = JSON.parse(rawSource);
+        Object.keys(MOBILE_APP_PRIVILEGES_DEFAULTS).forEach((key) => {
+          if (typeof parsed?.[key] === 'boolean') {
+            privileges[key] = parsed[key];
+          }
+        });
+      } catch (e) {
+        console.error('Error parsing mobile app privileges settings:', e);
+      }
+    }
+
+    res.json({
+      success: true,
+      data: withMobilePrivilegeAliases(privileges)
+    });
+  } catch (error) {
+    console.error('Get mobile app privileges error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while fetching mobile app privileges'
+    });
+  }
+};
+
+/**
+ * PUT /api/settings/mobile-app-privileges
+ * Update mobile app page visibility / privileges settings
+ */
+exports.updateMobileAppPrivileges = async (req, res) => {
+  try {
+    const { privileges } = req.body;
+
+    if (!privileges || typeof privileges !== 'object') {
+      return res.status(400).json({
+        success: false,
+        message: 'Privileges object is required'
+      });
+    }
+
+    const sanitized = {};
+    Object.keys(MOBILE_APP_PRIVILEGES_DEFAULTS).forEach((key) => {
+      sanitized[key] =
+        typeof privileges[key] === 'boolean'
+          ? privileges[key]
+          : MOBILE_APP_PRIVILEGES_DEFAULTS[key];
+    });
+
+    if (!['dashboard', 'classes', 'pay', 'exams', 'me'].some((key) => sanitized[key])) {
+      return res.status(400).json({
+        success: false,
+        message: 'At least one mobile bottom-bar tab must remain enabled'
+      });
+    }
+
+    const value = JSON.stringify(sanitized);
+
+    await masterPool.query(
+      `INSERT INTO settings (\`key\`, value, updated_at)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE value = ?, updated_at = ?`,
+      ['mobile_app_privileges', value, new Date(), value, new Date()]
+    );
+
+    auditSettingChange(req, 'mobile_app_privileges', { privilegeKeys: Object.keys(sanitized) });
+
+    res.json({
+      success: true,
+      message: 'Mobile app privileges saved successfully',
+      data: withMobilePrivilegeAliases(sanitized)
+    });
+  } catch (error) {
+    console.error('Update mobile app privileges error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while updating mobile app privileges'
     });
   }
 };

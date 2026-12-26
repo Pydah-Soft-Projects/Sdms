@@ -178,7 +178,7 @@ export default function StudentExamsAndFees() {
       return;
     }
 
-    api.post('/payments/confirm', { paymentId })
+    api.post('/payments/confirm', { paymentId, paymentPurpose: 'EXAM' })
       .then(({ data: result }) => {
         if (result?.success && result?.status === 'SUCCEEDED') {
           toast.success('Exam payment confirmed.');

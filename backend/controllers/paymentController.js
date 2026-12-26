@@ -11,11 +11,33 @@ const { getDynamicServiceFeeHead } = require('../services/serviceFeeConfig');
 const emsIntegrationService = require('../services/emsIntegrationService');
 
 // PPG Gateway Settings
-const getPpgConfig = () => ({
-  baseUrl: (process.env.PPG_BASE_URL || 'http://localhost:5000/api/v1').replace(/\/+$/, ''),
-  appKey: process.env.PPG_APP_KEY || '',
-  appSecret: process.env.PPG_APP_SECRET || '',
-});
+const isExamPurpose = (paymentPurpose) =>
+  String(paymentPurpose || '').trim().toUpperCase() === 'EXAM';
+
+const getPpgConfig = (paymentPurpose = '') => {
+  const baseUrl = (process.env.PPG_BASE_URL || 'http://localhost:5000/api/v1').replace(/\/+$/, '');
+  if (isExamPurpose(paymentPurpose)) {
+    const examKey = (process.env.PPG_EXAM_APP_KEY || '').trim();
+    const examSecret = (process.env.PPG_EXAM_APP_SECRET || '').trim();
+    if (examKey && examSecret) {
+      return {
+        baseUrl,
+        appKey: examKey,
+        appSecret: examSecret,
+        isExamApp: true,
+      };
+    }
+    console.warn('[PAYMENT -> PPG] PPG_EXAM_APP_KEY/SECRET not configured; falling back to default PPG_APP_KEY/SECRET for EXAM payment.');
+  }
+  return {
+    baseUrl,
+    appKey: (process.env.PPG_APP_KEY || '').trim(),
+    appSecret: (process.env.PPG_APP_SECRET || '').trim(),
+    isExamApp: false,
+  };
+};
+
+exports.getPpgConfig = getPpgConfig;
 
 function getCollectedByLabel(paymentPurpose) {
   return String(paymentPurpose || '').trim().toUpperCase() === 'EXAM'
@@ -47,24 +69,51 @@ async function getOrCreateExamFeeHead() {
 /**
  * Helper to communicate with Pydah Payment Gateway (PPG)
  */
-async function callPpg(path, options = {}) {
-  const { baseUrl, appKey, appSecret } = getPpgConfig();
+async function callPpg(path, options = {}, ppgConfig = null) {
+  const { paymentPurpose, headers: extraHeaders, ...fetchOptions } = options;
+  const { baseUrl, appKey, appSecret } = ppgConfig || getPpgConfig(paymentPurpose);
   const url = `${baseUrl}/${path.replace(/^\/+/, '')}`;
   const headers = {
     'Content-Type': 'application/json',
     'X-App-Key': appKey,
     'X-App-Secret': appSecret,
-    ...(options.headers || {}),
+    ...(extraHeaders || {}),
   };
 
   const response = await fetch(url, {
-    ...options,
+    ...fetchOptions,
     headers,
     signal: AbortSignal.timeout(10000),
   });
 
   const data = await response.json().catch(() => null);
   return { ok: response.ok, status: response.status, data };
+}
+
+/**
+ * Helper for PPG payment lookups/verifications where PPG scopes records by applicationId.
+ * Tries the expected app credentials first, and on 404 falls back to the alternate app
+ * (Exam vs SDMS) if configured so callers without paymentPurpose still resolve cleanly.
+ */
+async function callPpgForLookup(path, options = {}, paymentPurpose = '') {
+  const primaryConfig = getPpgConfig(paymentPurpose);
+  const primaryRes = await callPpg(path, options, primaryConfig);
+
+  if (!primaryRes.ok && primaryRes.status === 404) {
+    const alternateConfig = primaryConfig.isExamApp
+      ? getPpgConfig('')
+      : getPpgConfig('EXAM');
+
+    if (
+      alternateConfig.appKey &&
+      alternateConfig.appSecret &&
+      alternateConfig.appKey !== primaryConfig.appKey
+    ) {
+      return callPpg(path, options, alternateConfig);
+    }
+  }
+
+  return primaryRes;
 }
 
 /**
@@ -298,7 +347,7 @@ exports.createOrder = async (req, res) => {
       }
     }
 
-    const { appKey, appSecret } = getPpgConfig();
+    const { appKey, appSecret } = getPpgConfig(paymentPurpose);
 
     // 2. PRIMARY FLOW: Pydah Payment Gateway (PPG) Multi-Tenant Hosted Checkout Integration
     if (appKey && appSecret) {
@@ -358,6 +407,7 @@ exports.createOrder = async (req, res) => {
 
       const ppgResponse = await callPpg('payments', {
         method: 'POST',
+        paymentPurpose,
         headers: {
           'X-Idempotency-Key': idempotencyKey,
         },
@@ -465,6 +515,7 @@ exports.createOrder = async (req, res) => {
 exports.confirmPayment = async (req, res) => {
   try {
     const paymentId = req.params.paymentId || req.body.paymentId;
+    const requestedPurpose = req.body?.paymentPurpose || req.query?.paymentPurpose || '';
     if (!paymentId) {
       return res.status(400).json({ success: false, error: 'Payment ID is required' });
     }
@@ -488,7 +539,7 @@ exports.confirmPayment = async (req, res) => {
     }
 
     // 2. Fetch authoritative payment details from PPG
-    const ppgRes = await callPpg(`payments/${paymentId}`);
+    const ppgRes = await callPpgForLookup(`payments/${paymentId}`, {}, requestedPurpose);
     if (!ppgRes.ok || !ppgRes.data?.success) {
       return res.status(ppgRes.status || 400).json({
         success: false,
@@ -661,7 +712,7 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
-    const { appKey, appSecret } = getPpgConfig();
+    const { appKey, appSecret } = getPpgConfig(paymentPurpose);
     let verifiedViaPpg = false;
     let ppgVerifiedData = null;
 
@@ -669,14 +720,18 @@ exports.verifyPayment = async (req, res) => {
     if (appKey && appSecret && activePaymentId) {
       console.log(`[PAYMENT -> PPG] Verifying payment ${activePaymentId} with PPG gateway...`);
 
-      const verifyResponse = await callPpg(`payments/${activePaymentId}/verify`, {
-        method: 'POST',
-        body: JSON.stringify({
-          razorpayOrderId: rzpOrderId,
-          razorpayPaymentId: rzpPaymentId,
-          razorpaySignature: rzpSignature,
-        }),
-      });
+      const verifyResponse = await callPpgForLookup(
+        `payments/${activePaymentId}/verify`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            razorpayOrderId: rzpOrderId,
+            razorpayPaymentId: rzpPaymentId,
+            razorpaySignature: rzpSignature,
+          }),
+        },
+        paymentPurpose
+      );
 
       if (!verifyResponse.ok || !verifyResponse.data?.success) {
         console.error('[PAYMENT -> PPG] Gateway verification rejected:', verifyResponse.data || verifyResponse.status);
@@ -854,16 +909,17 @@ exports.verifyPayment = async (req, res) => {
 exports.getPaymentStatus = async (req, res) => {
   try {
     const { paymentId } = req.params;
+    const requestedPurpose = req.query?.paymentPurpose || '';
     if (!paymentId) {
       return res.status(400).json({ success: false, error: 'Payment ID is required' });
     }
 
-    const { appKey, appSecret } = getPpgConfig();
+    const { appKey, appSecret } = getPpgConfig(requestedPurpose);
     if (!appKey || !appSecret) {
       return res.status(400).json({ success: false, error: 'PPG credentials are not configured in environment' });
     }
 
-    const ppgRes = await callPpg(`payments/${paymentId}`);
+    const ppgRes = await callPpgForLookup(`payments/${paymentId}`, {}, requestedPurpose);
     return res.status(ppgRes.status).json(ppgRes.data || { success: false, error: 'Failed to retrieve payment status' });
   } catch (err) {
     console.error('[PAYMENT] Status lookup error:', err);

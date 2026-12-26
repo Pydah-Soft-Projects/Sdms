@@ -557,6 +557,34 @@ const StudentClubs = () => {
                                                 </p>
                                             </div>
 
+                                            {/* Club Officers & Dynamic Admin Roles */}
+                                            {(() => {
+                                                const officers = (Array.isArray(activeClub.clubAdmins) && activeClub.clubAdmins.length > 0)
+                                                    ? activeClub.clubAdmins
+                                                    : (Array.isArray(activeClub.admin_roles) ? activeClub.admin_roles : []);
+                                                if (officers.length === 0) return null;
+                                                return (
+                                                    <div className="bg-surface rounded-xl sm:rounded-2xl border border-border p-4 sm:p-7 shadow-xs space-y-3 sm:space-y-4">
+                                                        <div className="flex items-center gap-2 text-primary border-b border-border pb-2.5 sm:pb-3">
+                                                            <ShieldCheck size={18} className="sm:w-5 sm:h-5 text-primary shrink-0" />
+                                                            <h3 className="text-sm sm:text-lg font-black tracking-tight">Club Officers &amp; Dynamic Admin Roles</h3>
+                                                        </div>
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                                            {officers.map((officer, idx) => (
+                                                                <div key={idx} className="p-3.5 rounded-xl border border-border bg-background/40 space-y-1">
+                                                                    <p className="text-xs font-bold text-primary">
+                                                                        {officer.roleName || officer.roleCode || 'Club Admin'}
+                                                                    </p>
+                                                                    <p className="text-sm font-bold text-main truncate">
+                                                                        {officer.name || officer.empNo || 'Assigned Officer'}
+                                                                    </p>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })()}
+
                                             {/* Eligibility & Target Audience */}
                                             {(() => {
                                                 const audience = typeof activeClub.target_audience === 'string'

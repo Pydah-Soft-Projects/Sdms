@@ -62,6 +62,7 @@ import RegistrationPendingModal from '../RegistrationPendingModal';
 import { resolveRegistrationBranchYear } from '../../config/registrationBranchYear';
 import { computeRegistrationStageDisplays, isRegistrationPortalUnlocked, resolveRegistrationOverallStatus } from '../../config/registrationStages.jsx';
 import TopHeaderBar from '../student/TopHeaderBar';
+import MobileAppInstallGate from '../student/MobileAppInstallGate';
 import LogoutConfirmModal from '../LogoutConfirmModal';
 import { WifiOff, RefreshCw } from 'lucide-react';
 import useNetworkStatus from '../../utils/useNetworkStatus';
@@ -82,7 +83,26 @@ const StudentLayout = ({ children }) => {
     const [hasHostelAccount, setHasHostelAccount] = useState(false);
     const [layoutSettings, setLayoutSettings] = useState(null);
     const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
+    const [isMobileViewport, setIsMobileViewport] = useState(() => {
+        if (typeof window === 'undefined') return false;
+        if (window.ReactNativeWebView) return false;
+        return window.innerWidth < 768;
+    });
     const { isOffline, retry: retryNetwork } = useNetworkStatus();
+
+    useEffect(() => {
+        const handleResize = () => {
+            if (typeof window === 'undefined') return;
+            if (window.ReactNativeWebView) {
+                setIsMobileViewport(false);
+                return;
+            }
+            setIsMobileViewport(window.innerWidth < 768);
+        };
+        handleResize();
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
 
     const navigate = useNavigate();
     const location = useLocation();
@@ -487,6 +507,17 @@ const StudentLayout = ({ children }) => {
     const mobilePrimaryItems = mobilePrimaryPaths.map(path => findItem(path)).filter(Boolean);
     const mobileSecondaryItems = navItems.filter(item => !mobilePrimaryPaths.includes(item.path));
 
+    if (isMobileViewport) {
+        return (
+            <>
+                <MobileAppInstallGate user={user} onLogout={handleLogout} />
+                <LogoutConfirmModal
+                    isOpen={isLogoutModalOpen}
+                    onClose={() => setIsLogoutModalOpen(false)}
+                />
+            </>
+        );
+    }
 
     return (
         <div data-student-portal="true" className={`flex h-screen overflow-hidden transition-colors duration-500 ${isBirthday ? 'bg-gradient-to-br from-[var(--warning-light)] via-[var(--warning-light)] to-[var(--primary-light)]' : 'bg-background'}`}>

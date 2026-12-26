@@ -266,14 +266,27 @@ const getClubs = async (req, res) => {
             const canReadSettings = !pagePermissions || pagePermissions.settings?.read;
             const canReadActivities = role === 'student' ? userStatus === 'approved' : canReadManagement;
             const activities = canReadActivities ? safeParse(club.activities) : [];
+            const parsedAdminRoles = safeParse(club.admin_roles);
+            const clubAdmins = (Array.isArray(parsedAdminRoles) ? parsedAdminRoles : [])
+                .filter(Boolean)
+                .map((a) => ({
+                    name: a.name || a.fullName || a.displayName || a.username || a.email || 'Club Coordinator',
+                    roleName: a.roleName || a.roleLabel || a.role || a.roleCode || 'Club Admin',
+                    roleCode: a.roleCode || '',
+                    empNo: a.empNo || a.pinNo || '',
+                    email: a.email || '',
+                    phone: a.phone || a.mobile || '',
+                    designation: a.designation || a.department || ''
+                }));
 
             return {
                 ...club,
                 image_url: club.has_image ? `${baseUrl}/api/clubs/${club.id}/image` : null,
                 form_fields: safeParse(club.form_fields),
                 admin_roles: role !== 'student' && canReadSettings
-                    ? applyFullAccessClubPages(safeParse(club.admin_roles), fullAccessUserKeys, true)
+                    ? applyFullAccessClubPages(parsedAdminRoles, fullAccessUserKeys, true)
                     : [],
+                clubAdmins,
                 members: new Array(count).fill({}),
                 memberCount: count,
                 activities,
@@ -898,12 +911,26 @@ const getClubDetails = async (req, res) => {
             members = [];
         }
 
+        const parsedDetailAdminRoles = safeParse(club.admin_roles);
+        const detailClubAdmins = (Array.isArray(parsedDetailAdminRoles) ? parsedDetailAdminRoles : [])
+            .filter(Boolean)
+            .map((a) => ({
+                name: a.name || a.fullName || a.displayName || a.username || a.email || 'Club Coordinator',
+                roleName: a.roleName || a.roleLabel || a.role || a.roleCode || 'Club Admin',
+                roleCode: a.roleCode || '',
+                empNo: a.empNo || a.pinNo || '',
+                email: a.email || '',
+                phone: a.phone || a.mobile || '',
+                designation: a.designation || a.department || ''
+            }));
+
         const parsedClub = {
             ...club,
             form_fields: safeParse(club.form_fields),
             admin_roles: !req.clubPagePermissions || req.clubPagePermissions.settings.read
-                ? applyFullAccessClubPages(safeParse(club.admin_roles), await getFullAccessUserKeys(), true)
+                ? applyFullAccessClubPages(parsedDetailAdminRoles, await getFullAccessUserKeys(), true)
                 : [],
+            clubAdmins: detailClubAdmins,
             members: req.clubPagePermissions?.students?.read || !req.clubPagePermissions ? members : [],
             activities: req.clubPagePermissions?.management?.read || !req.clubPagePermissions
                 ? safeParse(club.activities)

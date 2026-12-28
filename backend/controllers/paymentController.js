@@ -228,7 +228,7 @@ async function postPaymentSync({
           examType: examType || transaction?.examType,
           amountPaid: transaction?.amount,
           transactionReference:
-            transaction?.ppgPaymentId || transaction?.gatewayPaymentId || transaction?.referenceNo,
+            transaction?.referenceNo || transaction?.gatewayPaymentId || transaction?.ppgPaymentId,
           receiptNumber: transaction?.receiptNumber,
           paymentMethod: 'payment_gateway',
           collectedBy: transaction?.collectedBy || 'paid through student app',

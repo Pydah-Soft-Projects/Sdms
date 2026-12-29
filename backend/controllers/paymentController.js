@@ -40,9 +40,7 @@ const getPpgConfig = (paymentPurpose = '') => {
 exports.getPpgConfig = getPpgConfig;
 
 function getCollectedByLabel(paymentPurpose) {
-  return String(paymentPurpose || '').trim().toUpperCase() === 'EXAM'
-    ? 'paid through student app'
-    : 'Paid through UPI';
+  return 'paid through student app';
 }
 
 exports.getCollectedByLabel = getCollectedByLabel;

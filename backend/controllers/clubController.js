@@ -56,6 +56,134 @@ const getAssignmentIdentityKeys = (assignment) => [
     assignment.empNo && `username_${String(assignment.empNo).trim().toLowerCase()}`,
     assignment.hrmsId && `hrms_${String(assignment.hrmsId).trim().toLowerCase()}`
 ].filter(Boolean);
+
+const enrichClubAdminsBatch = async (adminRolesLists) => {
+    const allAssignments = adminRolesLists.flat().filter(Boolean);
+    const studentIds = new Set();
+    const admissionNumbers = new Set();
+    const rbacUserIds = new Set();
+    const rbacUsernames = new Set();
+
+    for (const a of allAssignments) {
+        if (a.studentId) studentIds.add(Number(a.studentId));
+        if (a.isStudent && (a.empNo || a.userId)) {
+            admissionNumbers.add(String(a.empNo || a.userId).trim());
+        } else if (a.empNo) {
+            admissionNumbers.add(String(a.empNo).trim());
+            rbacUsernames.add(String(a.empNo).trim());
+        }
+        if (a.userId && !Number.isNaN(Number(a.userId))) {
+            rbacUserIds.add(Number(a.userId));
+        }
+    }
+
+    const studentById = new Map();
+    const studentByAdm = new Map();
+    if (studentIds.size > 0 || admissionNumbers.size > 0) {
+        try {
+            const conds = [];
+            const params = [];
+            if (studentIds.size > 0) {
+                const ids = Array.from(studentIds);
+                conds.push(`s.id IN (${ids.map(() => '?').join(',')})`);
+                params.push(...ids);
+            }
+            if (admissionNumbers.size > 0) {
+                const adms = Array.from(admissionNumbers);
+                conds.push(`s.admission_number IN (${adms.map(() => '?').join(',')})`);
+                params.push(...adms);
+            }
+            const [sRows] = await masterPool.query(
+                `SELECT s.id, s.admission_number, s.student_name,
+                        COALESCE(co.name, s.course) AS course_name,
+                        COALESCE(cb.name, s.branch) AS branch_name,
+                        s.current_year, s.current_semester
+                 FROM students s
+                 LEFT JOIN courses co ON co.id = s.course_id
+                 LEFT JOIN course_branches cb ON cb.id = s.branch_id
+                 WHERE ${conds.join(' OR ')}`,
+                params
+            );
+            for (const row of sRows || []) {
+                studentById.set(String(row.id), row);
+                if (row.admission_number) {
+                    studentByAdm.set(String(row.admission_number).trim().toLowerCase(), row);
+                }
+            }
+        } catch (err) {
+            console.warn('Could not enrich student club officers:', err.message);
+        }
+    }
+
+    const userById = new Map();
+    const userByUsername = new Map();
+    if (rbacUserIds.size > 0 || rbacUsernames.size > 0) {
+        try {
+            const conds = [];
+            const params = [];
+            if (rbacUserIds.size > 0) {
+                const ids = Array.from(rbacUserIds);
+                conds.push(`u.id IN (${ids.map(() => '?').join(',')})`);
+                params.push(...ids);
+            }
+            if (rbacUsernames.size > 0) {
+                const unames = Array.from(rbacUsernames);
+                conds.push(`u.username IN (${unames.map(() => '?').join(',')})`);
+                params.push(...unames);
+            }
+            const [uRows] = await masterPool.query(
+                `SELECT u.id, u.username, u.name, u.role,
+                        cb.name AS branch_name, co.name AS course_name
+                 FROM rbac_users u
+                 LEFT JOIN course_branches cb ON cb.id = u.branch_id
+                 LEFT JOIN courses co ON co.id = cb.course_id
+                 WHERE ${conds.join(' OR ')}`,
+                params
+            );
+            for (const row of uRows || []) {
+                userById.set(String(row.id), row);
+                if (row.username) {
+                    userByUsername.set(String(row.username).trim().toLowerCase(), row);
+                }
+            }
+        } catch (err) {
+            console.warn('Could not enrich faculty club officers:', err.message);
+        }
+    }
+
+    return adminRolesLists.map((list) =>
+        (Array.isArray(list) ? list : []).filter(Boolean).map((a) => {
+            const matchedStudent =
+                (a.studentId && studentById.get(String(a.studentId))) ||
+                (a.empNo && studentByAdm.get(String(a.empNo).trim().toLowerCase())) ||
+                (a.userId && studentByAdm.get(String(a.userId).trim().toLowerCase())) ||
+                null;
+            const matchedUser =
+                (!matchedStudent && a.userId && userById.get(String(a.userId))) ||
+                (!matchedStudent && a.empNo && userByUsername.get(String(a.empNo).trim().toLowerCase())) ||
+                null;
+
+            return {
+                name:
+                    matchedStudent?.student_name ||
+                    a.name ||
+                    a.fullName ||
+                    a.displayName ||
+                    matchedUser?.name ||
+                    a.username ||
+                    a.empNo ||
+                    'Club Coordinator',
+                roleName: a.roleName || a.roleLabel || a.role || a.roleCode || 'Club Admin',
+                roleCode: a.roleCode || '',
+                isStudent: Boolean(a.isStudent || matchedStudent),
+                course: matchedStudent?.course_name || matchedUser?.course_name || a.course || '',
+                programme: matchedStudent?.branch_name || matchedUser?.branch_name || a.branch || a.department || a.designation || '',
+                year: matchedStudent?.current_year ?? a.year ?? null,
+                semester: matchedStudent?.current_semester ?? a.semester ?? null,
+            };
+        })
+    );
+};
 const applyFullAccessClubPages = (assignments, fullAccessUserKeys, includeRoleFlag = false) =>
     (assignments || []).map(assignment => {
         if (!assignment) return assignment;
@@ -231,8 +359,10 @@ const getClubs = async (req, res) => {
         const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
         const baseUrl = `${protocol}://${req.get('host')}`;
         const fullAccessUserKeys = await getFullAccessUserKeys();
+        const parsedAdminRolesPerClub = clubs.map(c => safeParse(c.admin_roles));
+        const enrichedAdminsPerClub = await enrichClubAdminsBatch(parsedAdminRolesPerClub);
 
-        const enrichedClubs = clubs.map(club => {
+        const enrichedClubs = clubs.map((club, clubIndex) => {
             const pagePermissions = req.clubPagePermissionsByClubId?.[club.id] || req.clubPagePermissions;
             const canReadMembers = role === 'student' || !pagePermissions || pagePermissions.students?.read;
             const count = canReadMembers ? (memberCountMap[club.id] || 0) : 0;
@@ -266,18 +396,8 @@ const getClubs = async (req, res) => {
             const canReadSettings = !pagePermissions || pagePermissions.settings?.read;
             const canReadActivities = role === 'student' ? userStatus === 'approved' : canReadManagement;
             const activities = canReadActivities ? safeParse(club.activities) : [];
-            const parsedAdminRoles = safeParse(club.admin_roles);
-            const clubAdmins = (Array.isArray(parsedAdminRoles) ? parsedAdminRoles : [])
-                .filter(Boolean)
-                .map((a) => ({
-                    name: a.name || a.fullName || a.displayName || a.username || a.email || 'Club Coordinator',
-                    roleName: a.roleName || a.roleLabel || a.role || a.roleCode || 'Club Admin',
-                    roleCode: a.roleCode || '',
-                    empNo: a.empNo || a.pinNo || '',
-                    email: a.email || '',
-                    phone: a.phone || a.mobile || '',
-                    designation: a.designation || a.department || ''
-                }));
+            const parsedAdminRoles = parsedAdminRolesPerClub[clubIndex];
+            const clubAdmins = enrichedAdminsPerClub[clubIndex] || [];
 
             return {
                 ...club,
@@ -912,17 +1032,7 @@ const getClubDetails = async (req, res) => {
         }
 
         const parsedDetailAdminRoles = safeParse(club.admin_roles);
-        const detailClubAdmins = (Array.isArray(parsedDetailAdminRoles) ? parsedDetailAdminRoles : [])
-            .filter(Boolean)
-            .map((a) => ({
-                name: a.name || a.fullName || a.displayName || a.username || a.email || 'Club Coordinator',
-                roleName: a.roleName || a.roleLabel || a.role || a.roleCode || 'Club Admin',
-                roleCode: a.roleCode || '',
-                empNo: a.empNo || a.pinNo || '',
-                email: a.email || '',
-                phone: a.phone || a.mobile || '',
-                designation: a.designation || a.department || ''
-            }));
+        const [detailClubAdmins] = await enrichClubAdminsBatch([parsedDetailAdminRoles]);
 
         const parsedClub = {
             ...club,

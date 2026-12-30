@@ -937,13 +937,23 @@ exports.handleWebhook = async (req, res) => {
     console.log(`[PPG Webhook] Event received: ${event?.event}`, event?.data);
 
     if (event?.event === 'payment.succeeded') {
-      const { paymentId, providerPaymentId, amount, notes, description } = event.data || {};
+      const { paymentId, providerPaymentId, businessReference, amount, notes, description } = event.data || {};
+
+      // Skip payments that originated from EMS (they are verified and posted to fee-management by EMS itself)
+      const isEmsOrder =
+        String(businessReference || '').startsWith('EMS-FEE-') ||
+        Boolean(notes?.feeRecordId || notes?.fee_record_id) ||
+        String(notes?.source || '').trim().toLowerCase() === 'ems';
+      if (isEmsOrder) {
+        console.log(`[PPG Webhook] Skipping EMS-originated order: ${businessReference || paymentId}`);
+        return res.status(200).json({ received: true, skipped: 'ems_order' });
+      }
 
       if (providerPaymentId || paymentId) {
         const existingTx = await Transaction.findOne({
           $or: [
             ...(providerPaymentId ? [{ gatewayPaymentId: providerPaymentId }] : []),
-            ...(paymentId ? [{ ppgPaymentId: paymentId }] : []),
+            ...(paymentId ? [{ ppgPaymentId: paymentId }, { gatewayPaymentId: paymentId }] : []),
           ],
         });
 

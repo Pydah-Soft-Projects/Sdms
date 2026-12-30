@@ -106,6 +106,10 @@ jobs:
 
             echo "==> Backend install"
             cd "$APP/backend"
+            if [ -f .env ]; then
+              sed -i 's|^CRT_APP_URL=.*crt\.pydahsoft\.in.*|CRT_APP_URL=https://crt.pydah.edu.in|' .env
+              grep -q '^CRT_APP_URL=' .env || echo 'CRT_APP_URL=https://crt.pydah.edu.in' >> .env
+            fi
             npm ci --omit=dev
 
             echo "==> PM2 restart ($PM2_APP)"

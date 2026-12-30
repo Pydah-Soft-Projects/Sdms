@@ -1411,7 +1411,10 @@ exports.getCrtSsoUrl = async (req, res) => {
       expiresIn: expiresInSeconds
     });
 
-    const crtBaseUrl = (process.env.CRT_APP_URL || 'https://crt.pydah.edu.in').replace(/\/$/, '');
+    const rawCrtBaseUrl = (process.env.CRT_APP_URL || 'https://crt.pydah.edu.in').replace(/\/$/, '');
+    const crtBaseUrl = rawCrtBaseUrl.includes('crt.pydahsoft.in')
+      ? 'https://crt.pydah.edu.in'
+      : rawCrtBaseUrl;
     // CRT redirect path per their spec: /sso-login?token=<jwt>
     const url = `${crtBaseUrl}/sso-login?token=${encodeURIComponent(token)}`;
 

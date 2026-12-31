@@ -14,7 +14,8 @@ import {
     Bus,
     Award,
     BookMarked,
-    Building2
+    Building2,
+    MapPin
 } from 'lucide-react';
 import api from '../config/api';
 
@@ -34,7 +35,8 @@ const DEFAULT_LAYOUT = {
     certificates: true,
     newsletter: true,
     achievements: true,
-    feedback: true
+    feedback: true,
+    'internship-attendance': true
 };
 
 const StudentPortalLayoutSettings = ({ readOnly = false }) => {
@@ -108,6 +110,7 @@ const StudentPortalLayoutSettings = ({ readOnly = false }) => {
         { key: 'newsletter', label: 'Newsletter', icon: Megaphone, description: 'Official college notices and circulars' },
         { key: 'achievements', label: 'Achievements', icon: Award, description: 'Student achievement and recognition posts' },
         { key: 'feedback', label: 'Feedback in Classes', icon: MessageSquare, description: 'Feedback surveys available from the Classes page' },
+        { key: 'internship-attendance', label: 'Internship Attendance', icon: MapPin, description: 'Daily internship check-in, check-out, and location attendance' },
     ];
 
     if (loading) {

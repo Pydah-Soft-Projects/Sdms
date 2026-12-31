@@ -938,7 +938,7 @@ const Dashboard = () => {
                 icon: RiMapPinLine,
                 iconBg: 'bg-[var(--primary-light)]',
                 iconColor: 'text-[var(--primary)]',
-                enabled: hasInternship && isEnabled('internship')
+                enabled: hasInternship && isEnabled('internship-attendance')
             },
             {
                 key: 'transport',
@@ -988,7 +988,7 @@ const Dashboard = () => {
             { key: 'crt-portal', label: 'CRT Portal', isCrt: true, image: '/mobile-screen-dashbaord-pngs/crt-portal.webp', enabled: isEnabled('crt') },
             { key: 'services', label: 'Services', path: '/student/services', image: '/mobile-screen-dashbaord-pngs/services.webp', enabled: isEnabled('services') },
             { key: 'my-tickets', label: 'Complaints', path: '/student/my-tickets', image: '/mobile-screen-dashbaord-pngs/my-tickets.webp', enabled: isEnabled('my-tickets') },
-            { key: 'internship', label: 'Internship', path: '/student/internship', image: '/mobile-screen-dashbaord-pngs/internship.webp', enabled: hasInternship && isEnabled('internship') },
+            { key: 'internship', label: 'Internship', path: '/student/internship', image: '/mobile-screen-dashbaord-pngs/internship.webp', enabled: hasInternship && isEnabled('internship-attendance') },
             { key: 'transport', label: 'Transport', path: '/student/transport', image: '/mobile-screen-dashbaord-pngs/transport.webp', enabled: hasTransportPass && isEnabled('transport') },
             { key: 'hostel', label: 'Hostel', path: '/student/hostel', image: '/mobile-screen-dashbaord-pngs/hostel.webp', enabled: hasHostelAccount && isEnabled('hostel') },
             { key: 'scholarship', label: 'Scholarship', path: '/student/scholarship', image: '/mobile-screen-dashbaord-pngs/scholarship.webp', enabled: isEnabled('scholarship') },

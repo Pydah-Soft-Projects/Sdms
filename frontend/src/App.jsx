@@ -394,6 +394,7 @@ React.useEffect(() => {
 
             <Route path="transport" element={<Transport />} />
             <Route path="internship" element={<InternshipStudent />} />
+            <Route path="internship-attendance" element={<InternshipStudent />} />
             <Route path="feedback" element={<StudentFeedback />} />
             <Route path="profile-requests" element={<MyProfileRequests />} />
             <Route path="my-documents" element={<Navigate to="/student/dashboard" replace />} />

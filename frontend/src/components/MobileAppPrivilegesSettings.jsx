@@ -19,7 +19,8 @@ import {
   GraduationCap,
   TrendingUp,
   Search,
-  CheckSquare
+  CheckSquare,
+  MapPin
 } from 'lucide-react';
 import api from '../config/api';
 
@@ -58,6 +59,7 @@ const MOBILE_PAGE_GROUPS = [
       { key: 'clubs', label: 'Student Clubs', icon: Award, description: 'Browse and join campus student clubs' },
       { key: 'maker-space', label: 'Maker Space', icon: Layout, description: 'Maker Space projects and visit bookings' },
       { key: 'internship', label: 'Startup Factory / Internship', icon: Briefcase, description: 'Startup Factory and internship applications' },
+      { key: 'internship-attendance', label: 'Internship Attendance', icon: MapPin, description: 'Daily internship check-in, check-out, and location attendance' },
       { key: 'placements', label: 'Placements & CRT', icon: TrendingUp, description: 'Placement portal and CRT training updates' },
       { key: 'polls', label: 'Campus Polls', icon: MessageSquare, description: 'Interactive student polls and voting' },
       { key: 'transport', label: 'Live Bus / Transport', icon: Bus, description: 'Live bus GPS map, stops, ETA, and route tracking' },

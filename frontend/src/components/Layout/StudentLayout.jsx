@@ -417,6 +417,8 @@ const StudentLayout = ({ children }) => {
             'my-tickets': 'requests',
             services: 'certificates',
             'maker-space': 'maker-space',
+            internship: 'internship-attendance',
+            'internship-attendance': 'internship-attendance',
         };
         const layoutKey = studentPageKeys[slug];
         if (!layoutKey || layoutSettings[layoutKey] === false) {

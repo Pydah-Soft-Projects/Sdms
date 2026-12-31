@@ -75,7 +75,8 @@ const STUDENT_PORTAL_LAYOUT_DEFAULTS = {
   certificates: true,
   newsletter: true,
   achievements: true,
-  feedback: true
+  feedback: true,
+  'internship-attendance': true
 };
 
 const MOBILE_APP_PRIVILEGES_DEFAULTS = {
@@ -99,6 +100,7 @@ const MOBILE_APP_PRIVILEGES_DEFAULTS = {
   'maker-space': true,
   clubs: true,
   internship: true,
+  'internship-attendance': true,
   placements: true,
   requests: true,
   certificates: true,

@@ -436,6 +436,9 @@ const ServiceRequests = () => {
             if (detectedVars.has('academic_year')) {
                 academicFields.push({ name: 'academic_year', label: 'Academic Year', type: 'text', placeholder: 'e.g. 2024-2025' });
             }
+            if (detectedVars.has('university')) {
+                academicFields.push({ name: 'university', label: 'University', type: 'text', placeholder: 'e.g. JNTU Kakinada' });
+            }
 
             if (academicFields.length > 0) {
                 sections.push({

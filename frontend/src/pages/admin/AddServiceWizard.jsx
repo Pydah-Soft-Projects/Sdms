@@ -86,6 +86,7 @@ const DEFAULT_SYSTEM_VARIABLES = [
   { name: "ref_no", label: "Reference Number", fixedChars: 12, minWidth: 100, example: "SR-2026-0001" },
   { name: "certificate_no", label: "Certificate Number", fixedChars: 12, minWidth: 100, example: "SR-2026-0001" },
   { name: "college_name", label: "College Name", fixedChars: 30, minWidth: 180, example: "Pydah College of Engineering" },
+  { name: "university", label: "University", fixedChars: 35, minWidth: 200, example: "JNTU Kakinada" },
   { name: "gender", label: "Gender", fixedChars: 6, minWidth: 50, example: "Male" },
   { name: "caste", label: "Caste", fixedChars: 6, minWidth: 50, example: "OC" },
   { name: "religion", label: "Religion", fixedChars: 8, minWidth: 60, example: "Hindu" },
@@ -2281,8 +2282,21 @@ const AddServiceWizard = () => {
     description: "",
     price: "",
     college_id: "",
+    college_ids: [],
     is_active: true,
   });
+  const [collegeDropdownOpen, setCollegeDropdownOpen] = useState(false);
+  const collegeDropdownRef = React.useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (collegeDropdownRef.current && !collegeDropdownRef.current.contains(e.target)) {
+        setCollegeDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   const [templateData, setTemplateData] = useState({
     top_content: "",
@@ -2477,6 +2491,7 @@ const AddServiceWizard = () => {
         description: service.description || "",
         price: service.price,
         college_id: "", // Will be set from template
+        college_ids: [],
         is_active: !!service.is_active,
       });
 
@@ -2498,12 +2513,16 @@ const AddServiceWizard = () => {
         const template = templatesRes.data[0];
         const templateCollegeId = template.college_id
           ? String(template.college_id)
-          : "";
+          : (parsedServiceConfig?.college_id ? String(parsedServiceConfig.college_id) : "");
+        const loadedCollegeIds = Array.isArray(parsedServiceConfig?.college_ids) && parsedServiceConfig.college_ids.length > 0
+          ? parsedServiceConfig.college_ids.map((cid) => String(cid))
+          : (templateCollegeId ? [templateCollegeId] : []);
 
-        // Update serviceData with college_id from template
+        // Update serviceData with college_id & college_ids from template/config
         setServiceData((prev) => ({
           ...prev,
-          college_id: templateCollegeId,
+          college_id: loadedCollegeIds[0] || templateCollegeId,
+          college_ids: loadedCollegeIds,
         }));
 
         setTemplateData({
@@ -2539,7 +2558,8 @@ const AddServiceWizard = () => {
           blank_variables: template.blank_variables || [],
           page_size: template.page_size || "A4",
           page_orientation: template.page_orientation || "portrait",
-          college_id: templateCollegeId,
+          college_id: loadedCollegeIds[0] || templateCollegeId,
+          college_ids: loadedCollegeIds,
         });
         setActiveFontFamily(normalizeFamily(template.font_family || "Calibri"));
         setActiveFontSize(template.font_size || 12);
@@ -2557,11 +2577,15 @@ const AddServiceWizard = () => {
   };
 
   const handleStep1Submit = () => {
-    if (!serviceData.name || !serviceData.price || !serviceData.college_id) {
-      toast.error("Please fill all required fields");
+    const selectedIds = Array.isArray(serviceData.college_ids) && serviceData.college_ids.length > 0
+      ? serviceData.college_ids
+      : (serviceData.college_id ? [String(serviceData.college_id)] : []);
+    if (!serviceData.name || serviceData.price === "" || selectedIds.length === 0) {
+      toast.error("Please fill all required fields and select at least one college");
       return;
     }
-    const selectedCollege = colleges.find(c => String(c.id) === String(serviceData.college_id));
+    const primaryCollegeId = selectedIds[0];
+    const selectedCollege = colleges.find(c => String(c.id) === String(primaryCollegeId));
     const collegeMeta = selectedCollege?.metadata || {};
     const defaultDynamicHeader =
       collegeMeta.header_content ||
@@ -2570,7 +2594,8 @@ const AddServiceWizard = () => {
     // In wizard, just move to next step, don't save yet
     setTemplateData((prev) => ({
       ...prev,
-      college_id: serviceData.college_id,
+      college_id: primaryCollegeId,
+      college_ids: selectedIds,
       top_content: prev.top_content && prev.top_content.trim() ? prev.top_content : defaultDynamicHeader,
     }));
     setCurrentStep(2);
@@ -2787,29 +2812,109 @@ const AddServiceWizard = () => {
               </p>
             </div>
 
-            <div>
+            <div className="relative" ref={collegeDropdownRef}>
               <label className="block text-sm font-semibold text-sub mb-2">
                 Select College <span className="text-danger">*</span>
               </label>
-              <select
-                value={serviceData.college_id || ""}
-                onChange={(e) =>
-                  setServiceData({ ...serviceData, college_id: e.target.value })
-                }
-                className="w-full px-4 py-2.5 border border-border-strong rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none transition bg-surface"
-              >
-                <option value="">-- Choose a college --</option>
-                {colleges.map((college) => {
-                  const optionValue = String(college.id);
-                  return (
-                    <option key={college.id} value={optionValue}>
-                      {college.name}
-                    </option>
-                  );
-                })}
-              </select>
+              {(() => {
+                const selectedIds = Array.isArray(serviceData.college_ids) && serviceData.college_ids.length > 0
+                  ? serviceData.college_ids.map(String)
+                  : (serviceData.college_id ? [String(serviceData.college_id)] : []);
+                const allSelected = colleges.length > 0 && selectedIds.length === colleges.length;
+                const toggleCollege = (idStr) => {
+                  const next = selectedIds.includes(idStr)
+                    ? selectedIds.filter((x) => x !== idStr)
+                    : [...selectedIds, idStr];
+                  setServiceData({
+                    ...serviceData,
+                    college_ids: next,
+                    college_id: next[0] || "",
+                  });
+                };
+                const toggleAll = () => {
+                  const next = allSelected ? [] : colleges.map((c) => String(c.id));
+                  setServiceData({
+                    ...serviceData,
+                    college_ids: next,
+                    college_id: next[0] || "",
+                  });
+                };
+                const selectedNames = selectedIds
+                  .map((id) => colleges.find((c) => String(c.id) === id)?.name)
+                  .filter(Boolean);
+                const buttonLabel =
+                  selectedNames.length === 0
+                    ? "-- Choose colleges --"
+                    : selectedNames.length === 1
+                      ? selectedNames[0]
+                      : allSelected
+                        ? `All Colleges (${selectedNames.length})`
+                        : `${selectedNames.length} Colleges Selected`;
+
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setCollegeDropdownOpen((o) => !o)}
+                      className="w-full px-4 py-2.5 border border-border-strong rounded-xl focus:ring-2 focus:ring-primary focus:border-primary outline-none transition bg-surface flex items-center justify-between text-left"
+                    >
+                      <span className={`truncate ${selectedNames.length === 0 ? "text-muted-text" : "text-main font-medium"}`}>
+                        {buttonLabel}
+                      </span>
+                      <ChevronDown size={18} className={`text-muted-text transition-transform flex-shrink-0 ${collegeDropdownOpen ? "rotate-180" : ""}`} />
+                    </button>
+
+                    {collegeDropdownOpen && (
+                      <div className="absolute z-30 mt-1.5 w-full bg-surface border border-border-strong rounded-xl shadow-xl max-h-64 overflow-y-auto py-1.5">
+                        {colleges.length > 0 && (
+                          <label className="flex items-center gap-3 px-4 py-2 hover:bg-background cursor-pointer border-b border-border text-sm font-semibold text-primary">
+                            <input
+                              type="checkbox"
+                              checked={allSelected}
+                              onChange={toggleAll}
+                              className="w-4 h-4 rounded border-border-strong text-primary focus:ring-primary cursor-pointer"
+                            />
+                            <span>Select All Colleges</span>
+                          </label>
+                        )}
+                        {colleges.map((college) => {
+                          const idStr = String(college.id);
+                          const isChecked = selectedIds.includes(idStr);
+                          return (
+                            <label
+                              key={college.id}
+                              className={`flex items-center gap-3 px-4 py-2 hover:bg-background cursor-pointer text-sm transition ${isChecked ? "bg-primary/5 text-main font-medium" : "text-sub"}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => toggleCollege(idStr)}
+                                className="w-4 h-4 rounded border-border-strong text-primary focus:ring-primary cursor-pointer"
+                              />
+                              <span className="truncate">{college.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {selectedNames.length > 1 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {selectedNames.map((name, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-primary/10 text-primary border border-primary/20"
+                          >
+                            {name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               <p className="text-xs text-muted-text mt-1.5">
-                The certificate will use this college's dynamic header letterhead
+                Only students from the selected college(s) will see this certificate (uses primary selected college letterhead)
               </p>
             </div>
           </div>
@@ -3460,6 +3565,7 @@ const AddServiceWizard = () => {
     const institutionalVars = filteredVariables.filter((v) =>
       [
         "college_name",
+        "university",
         "current_date",
         "date",
         "principal_signature",
@@ -5996,10 +6102,17 @@ const AddServiceWizard = () => {
               </div>
               <div>
                 <label className="text-xs font-bold text-muted-text uppercase">
-                  College
+                  College(s)
                 </label>
                 <p className="font-semibold text-main border-l-2 border-primary pl-2">
-                  {colleges.find((c) => c.id == serviceData.college_id)?.name}
+                  {(Array.isArray(serviceData.college_ids) && serviceData.college_ids.length > 0
+                    ? serviceData.college_ids
+                    : [serviceData.college_id]
+                  )
+                    .filter(Boolean)
+                    .map((id) => colleges.find((c) => String(c.id) === String(id))?.name)
+                    .filter(Boolean)
+                    .join(", ")}
                 </p>
               </div>
               <div>

@@ -32,8 +32,8 @@ const isAuthorizedStaffOrAdmin = (user) => {
   );
 };
 
-// Extract assigned college_id from service template_config (null if unrestricted)
-const getServiceAssignedCollegeId = (serviceRow) => {
+// Extract assigned college IDs from service template_config (null if unrestricted)
+const getServiceAssignedCollegeIds = (serviceRow) => {
   if (!serviceRow?.template_config) return null;
   let cfg = serviceRow.template_config;
   if (typeof cfg === "string") {
@@ -43,9 +43,13 @@ const getServiceAssignedCollegeId = (serviceRow) => {
       return null;
     }
   }
+  if (Array.isArray(cfg?.college_ids) && cfg.college_ids.length > 0) {
+    const ids = cfg.college_ids.map((id) => String(id).trim()).filter(Boolean);
+    return ids.length > 0 ? new Set(ids) : null;
+  }
   const cid = cfg?.college_id;
   return cid !== undefined && cid !== null && String(cid).trim() !== ""
-    ? String(cid).trim()
+    ? new Set([String(cid).trim()])
     : null;
 };
 
@@ -85,9 +89,9 @@ exports.getServices = async (req, res) => {
     if (!isAdmin) {
       const studentCollegeId = await resolveStudentCollegeId(req.user?.id);
       filteredRows = rows.filter((row) => {
-        const assignedCollegeId = getServiceAssignedCollegeId(row);
-        if (!assignedCollegeId) return true;
-        return Boolean(studentCollegeId && assignedCollegeId === studentCollegeId);
+        const assignedCollegeIds = getServiceAssignedCollegeIds(row);
+        if (!assignedCollegeIds) return true;
+        return Boolean(studentCollegeId && assignedCollegeIds.has(studentCollegeId));
       });
     } else if (
       req.userScope &&
@@ -97,9 +101,12 @@ exports.getServices = async (req, res) => {
     ) {
       const allowedCollegeIds = new Set(req.userScope.collegeIds.map((id) => String(id)));
       filteredRows = rows.filter((row) => {
-        const assignedCollegeId = getServiceAssignedCollegeId(row);
-        if (!assignedCollegeId) return true;
-        return allowedCollegeIds.has(assignedCollegeId);
+        const assignedCollegeIds = getServiceAssignedCollegeIds(row);
+        if (!assignedCollegeIds) return true;
+        for (const cid of assignedCollegeIds) {
+          if (allowedCollegeIds.has(cid)) return true;
+        }
+        return false;
       });
     }
 
@@ -317,11 +324,11 @@ exports.requestService = async (req, res) => {
         .json({ success: false, message: "Invalid or inactive service" });
     }
 
-    // Enforce college restriction if this service is assigned to a specific college
-    const assignedCollegeId = getServiceAssignedCollegeId(service[0]);
-    if (assignedCollegeId) {
+    // Enforce college restriction if this service is assigned to specific college(s)
+    const assignedCollegeIds = getServiceAssignedCollegeIds(service[0]);
+    if (assignedCollegeIds) {
       const studentCollegeId = await resolveStudentCollegeId(student_id);
-      if (!studentCollegeId || studentCollegeId !== assignedCollegeId) {
+      if (!studentCollegeId || !assignedCollegeIds.has(studentCollegeId)) {
         return res.status(403).json({
           success: false,
           message: "This certificate is not available for your college",
@@ -1378,6 +1385,7 @@ exports.downloadCertificate = async (req, res) => {
           ...request.request_data,
           ...collegeDetails,
           college_name: request.request_data?.college_name || request.college_name || request.college || collegeDetails.name || "",
+          university: request.request_data?.university || request.university || collegeDetails?.university || collegeDetails?.metadata?.university || "",
           academic_year: request.request_data?.academic_year || request.academic_year || fallbackAcadYear,
           principal_signature: "__PRINCIPAL_SIGNATURE__",
         };
@@ -1588,6 +1596,7 @@ const VARIABLE_FIXED_CHARS = {
   current_date: 10,
   principal_signature: 20,
   college_name: 30,
+  university: 35,
   gender: 6,
   caste: 6,
   religion: 8,
@@ -1731,6 +1740,7 @@ exports.previewTemplate = async (req, res) => {
       date: todayDateStr,
       current_date: todayDateStr,
       college_name: collegeDetails.name || "",
+      university: collegeDetails.university || "_".repeat(VARIABLE_FIXED_CHARS.university || 35),
       principal_signature: "__PRINCIPAL_SIGNATURE__",
     };
 

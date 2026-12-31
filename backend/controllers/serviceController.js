@@ -1295,7 +1295,11 @@ exports.downloadCertificate = async (req, res) => {
         config.bottom_content
       ) {
         // Process variables for the three sections
-        const todayDateStr = new Date().toLocaleDateString("en-GB").replace(/\//g, ".");
+
+        const nowDate = new Date();
+        const todayDateStr = nowDate.toLocaleDateString("en-GB").replace(/\//g, ".");
+        const curYr = nowDate.getFullYear();
+        const fallbackAcadYear = nowDate.getMonth() < 5 ? `${curYr - 1}-${curYr}` : `${curYr}-${curYr + 1}`;
         const studentData = {
           current_date: todayDateStr,
           date: todayDateStr,
@@ -1307,6 +1311,8 @@ exports.downloadCertificate = async (req, res) => {
           ...request,
           ...request.request_data,
           ...collegeDetails,
+          college_name: request.request_data?.college_name || request.college_name || request.college || collegeDetails.name || "",
+          academic_year: request.request_data?.academic_year || request.academic_year || fallbackAcadYear,
           principal_signature: "__PRINCIPAL_SIGNATURE__",
         };
         if (!studentData.current_date) studentData.current_date = todayDateStr;

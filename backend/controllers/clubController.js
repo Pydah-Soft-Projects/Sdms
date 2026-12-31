@@ -11,9 +11,18 @@ const FeeHead = require('../MongoDb-Models/FeeHead');
 const DEFAULT_CLUB_ADMIN_PAGES = ['management', 'students', 'settings'];
 const getClubFeeTransactionName = (remarks) => String(remarks || '')
     .trim()
+    .split('|')[0]
     .replace(/^club\s*fee\s*[:\-–]\s*/i, '')
     .trim()
     .toLowerCase();
+
+const buildClubFeeRemarksMatcher = (clubName) => {
+    const escaped = String(clubName || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return { $regex: new RegExp(`^(?:Club\\s*Fee\\s*[:\\-–]\\s*)?${escaped}(?:\\s*\\||$)`, 'i') };
+};
+
+const formatAppliedDate = (date = new Date()) =>
+    date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 const normalizeClubPagePermissions = (permissions, pages = DEFAULT_CLUB_ADMIN_PAGES) => {
     const legacyPages = Array.isArray(pages) ? pages : DEFAULT_CLUB_ADMIN_PAGES;
     return Object.fromEntries(DEFAULT_CLUB_ADMIN_PAGES.map(page => {
@@ -221,7 +230,7 @@ const getClubs = async (req, res) => {
 
         if (role === 'student' && id) {
             promises.push(
-                masterPool.query('SELECT club_id, status, payment_status FROM club_members WHERE student_id = ?', [id])
+                masterPool.query('SELECT club_id, status, payment_status, joined_at FROM club_members WHERE student_id = ?', [id])
             );
         }
 
@@ -412,6 +421,7 @@ const getClubs = async (req, res) => {
                 activities,
                 userStatus,
                 payment_status: paymentStatus,
+                joined_at: membership ? membership.joined_at : null,
                 paid_amount,
                 balance_due
             };
@@ -590,11 +600,16 @@ const joinClub = async (req, res) => {
                         await feeHead.save();
                     }
 
-                    const expectedRemarks = club.name;
+                    const appliedDate = formatAppliedDate(new Date());
+                    const appliedBy = st.student_name
+                        ? `${st.student_name} (${st.admission_number})`
+                        : (st.admission_number || 'Student');
+                    const expectedRemarks = `${club.name} | Applied on ${appliedDate} by ${appliedBy}`;
                     const existingFee = await StudentFee.findOne({
                         studentId: st.admission_number,
                         feeHead: feeHead._id,
-                        remarks: { $in: [expectedRemarks, `Club Fee: ${club.name}`] }
+                        status: { $nin: ['inactive', 'cancelled'] },
+                        remarks: buildClubFeeRemarksMatcher(club.name)
                     });
 
                     if (existingFee && existingFee.remarks !== expectedRemarks) {
@@ -614,7 +629,7 @@ const joinClub = async (req, res) => {
                             amount: membershipFee,
                             remarks: expectedRemarks
                         });
-                        console.log(`[ACTIVE SYNC] Created Club Fee demand for ${st.admission_number}: ${club.name}`);
+                        console.log(`[ACTIVE SYNC] Created Club Fee demand for ${st.admission_number}: ${expectedRemarks}`);
                     }
                 }
             } catch (feeSyncErr) {
@@ -629,6 +644,88 @@ const joinClub = async (req, res) => {
     } catch (error) {
         console.error('Error joining club:', error);
         res.status(500).json({ success: false, message: 'Failed to join club' });
+    }
+};
+
+const cancelClubApplication = async (req, res) => {
+    try {
+        const { clubId } = req.params;
+        const studentId = req.user.id;
+
+        const [existing] = await masterPool.query(
+            'SELECT id, status, payment_status FROM club_members WHERE club_id = ? AND student_id = ? LIMIT 1',
+            [clubId, studentId]
+        );
+
+        if (existing.length === 0) {
+            return res.status(404).json({ success: false, message: 'No club application found to cancel' });
+        }
+
+        const membership = existing[0];
+        if (membership.status !== 'pending') {
+            return res.status(400).json({ success: false, message: 'Only pending club applications can be cancelled' });
+        }
+        if (membership.payment_status === 'paid') {
+            return res.status(400).json({ success: false, message: 'Cannot cancel a club membership after payment has been completed' });
+        }
+
+        const [clubs] = await masterPool.query('SELECT name FROM clubs WHERE id = ? LIMIT 1', [clubId]);
+        const clubName = clubs[0]?.name || 'Club';
+
+        await masterPool.query(
+            'DELETE FROM club_members WHERE id = ? AND student_id = ? AND status = ?',
+            [membership.id, studentId, 'pending']
+        );
+
+        // Mark corresponding Club Fee head in Fee Portal as inactive with "Cancelled by student" remarks
+        try {
+            const [stRows] = await masterPool.query(
+                'SELECT admission_number FROM students WHERE id = ? LIMIT 1',
+                [studentId]
+            );
+            const admissionNumber = stRows[0]?.admission_number;
+            if (admissionNumber && mongoose.connection && mongoose.connection.readyState === 1) {
+                const feeHead = await FeeHead.findOne({ $or: [{ code: 'CF' }, { name: 'Club Fee' }] }).select('_id');
+                if (feeHead) {
+                    const activeFees = await StudentFee.find({
+                        studentId: admissionNumber,
+                        feeHead: feeHead._id,
+                        remarks: buildClubFeeRemarksMatcher(clubName),
+                        status: { $nin: ['inactive', 'cancelled'] }
+                    });
+
+                    for (const fee of activeFees) {
+                        const cancelledRemarks = `${clubName} - Cancelled by student`;
+                        const duplicateExists = await StudentFee.exists({
+                            _id: { $ne: fee._id },
+                            studentId: fee.studentId,
+                            feeHead: fee.feeHead,
+                            academicYear: fee.academicYear,
+                            studentYear: fee.studentYear,
+                            semester: fee.semester,
+                            remarks: cancelledRemarks
+                        });
+
+                        fee.isActive = false;
+                        fee.status = 'inactive';
+                        fee.remarks = duplicateExists
+                            ? `${cancelledRemarks} (${Date.now()})`
+                            : cancelledRemarks;
+                        await fee.save();
+                    }
+                }
+            }
+        } catch (feeSyncErr) {
+            console.error('[ACTIVE SYNC WARNING] Failed to inactivate club fee demand on cancel:', feeSyncErr);
+        }
+
+        return res.json({
+            success: true,
+            message: 'Club application cancelled and fee demand marked inactive.'
+        });
+    } catch (error) {
+        console.error('Error cancelling club application:', error);
+        return res.status(500).json({ success: false, message: 'Failed to cancel club application' });
     }
 };
 
@@ -2065,5 +2162,6 @@ module.exports = {
     updateSeminarHallRequestStatus,
     searchStudents,
     addClubMember,
-    removeClubMember
+    removeClubMember,
+    cancelClubApplication
 };

@@ -273,6 +273,7 @@ async function generateCredentialsByAdmissionNumber(admissionNumber, isPasswordR
 module.exports = {
   resolveStudentLoginUsername,
   authenticateStudentCredential,
+  saveStudentCredentials,
   generateStudentCredentials,
   generateCredentialsByAdmissionNumber
 };

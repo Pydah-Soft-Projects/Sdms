@@ -117,6 +117,7 @@ router.get('/:clubId', verifyToken, requireClubPage(), clubController.getClubDet
 
 // Student
 router.post('/:clubId/join', verifyToken, isStudent, clubController.joinClub);
+router.post('/:clubId/cancel', verifyToken, isStudent, clubController.cancelClubApplication);
 
 const canManageClubRoles = (req, res, next) => {
     const user = req.user || req.admin;

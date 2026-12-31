@@ -1,7 +1,9 @@
 const { masterPool } = require('../config/database');
 const { parseTargetsFromRow, matchesStudent, parseTarget } = require('../services/targetingService');
 
+const bcrypt = require('bcryptjs');
 const smsService = require('../services/smsService');
+const { resolveStudentLoginUsername, saveStudentCredentials } = require('../utils/studentCredentials');
 const pushController = require('./pushController');
 const fs = require('fs');
 // Helper to parse targeting parameters into an array of values
@@ -1005,6 +1007,7 @@ exports.sendSMSAnnouncement = async (req, res) => {
                     try {
                         // Resolve variables
                         let message = template_content;
+                        let generatedDefaultPassword = null;
                         if (Array.isArray(variable_mappings)) {
                             let varIndex = 0;
                             message = message.replace(/\{#var#\}/g, () => {
@@ -1027,16 +1030,34 @@ exports.sendSMSAnnouncement = async (req, res) => {
                                         return student.user_type || 'Student';
                                     }
                                     if (key === 'default_password') {
-                                        const namePart = (student.student_name || '').substring(0, 4);
-                                        const mobileStr = String(student.student_mobile || '');
+                                        const namePart = String(student.student_name || '').trim().substring(0, 4);
+                                        const mobileStr = String(student.student_mobile || '').replace(/\D/g, '');
                                         const mobilePart = mobileStr.length >= 4 ? mobileStr.slice(-4) : mobileStr;
-                                        return namePart + mobilePart;
+                                        generatedDefaultPassword = namePart + mobilePart;
+                                        return generatedDefaultPassword;
                                     }
                                     const val = student[key] || (student.student_data && student.student_data[key]) || '';
                                     return String(val).trim();
                                 }
                                 return '';
                             });
+                        }
+
+                        if (generatedDefaultPassword) {
+                            const loginUsername = resolveStudentLoginUsername({
+                                pinNo: student.pin_no,
+                                admissionNumber: student.admission_number,
+                                admissionNo: student.admission_no
+                            });
+                            if (loginUsername) {
+                                const passwordHash = await bcrypt.hash(generatedDefaultPassword, 10);
+                                await saveStudentCredentials(
+                                    student.id,
+                                    student.admission_number || student.admission_no || loginUsername,
+                                    loginUsername,
+                                    passwordHash
+                                );
+                            }
                         }
 
                         let studentData = student.student_data;

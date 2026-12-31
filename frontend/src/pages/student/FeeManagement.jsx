@@ -39,6 +39,8 @@ const isServiceFeeInvoice = (invoice) => {
 };
 
 const getClubNameFromRemarks = (remarks) => String(remarks || '')
+    .split('|')[0]
+    .replace(/\s*-\s*Cancelled by student(?:\s*\(\d+\))?$/i, '')
     .replace(/^\s*(?:club\s*fee\s*[:\-–]\s*)+/i, '')
     .trim();
 
@@ -336,9 +338,14 @@ const FeeManagement = () => {
             }
 
             let headTitle = inv.feeHead?.name || 'Academic Fee';
+            let headDescription = '';
             if (isClubFeeInvoice(inv)) {
                 const clubName = getClubNameFromInvoice(inv);
                 headTitle = `Club Fee - ${clubName}`;
+                const pipeIdx = String(inv.remarks || '').indexOf('|');
+                if (pipeIdx !== -1) {
+                    headDescription = String(inv.remarks || '').slice(pipeIdx + 1).trim();
+                }
             } else if (isServiceFeeInvoice(inv)) {
                 if (inv.remarks) {
                     headTitle = `${inv.feeHead?.name || 'Service Request Fee'} - ${inv.remarks.replace(/^Service Request:\s*/i, '')}`;
@@ -353,6 +360,7 @@ const FeeManagement = () => {
                 ...inv,
                 rowKey,
                 headTitle,
+                headDescription,
                 yearSemLabel: `Year ${inv.studentYear} • Sem ${inv.semester || 1}`,
                 totalFee,
                 t1Due,
@@ -724,6 +732,9 @@ const FeeManagement = () => {
                                                 <div className="flex items-start justify-between gap-2 mb-2.5">
                                                     <div className="min-w-0">
                                                         <p className="text-[13px] font-bold text-[#0F172A] leading-snug">{row.headTitle}</p>
+                                                        {row.headDescription ? (
+                                                            <p className="text-[11px] text-[#475569] mt-0.5">{row.headDescription}</p>
+                                                        ) : null}
                                                         <p className="text-[11px] text-[#64748B] mt-0.5">{row.yearSemLabel}</p>
                                                     </div>
                                                     <span
@@ -971,6 +982,11 @@ const FeeManagement = () => {
                                                                         <span>{row.headTitle}</span>
                                                                         <ChevronRight size={13} className="text-muted-text group-hover:text-primary shrink-0 transition-colors" />
                                                                     </div>
+                                                                    {row.headDescription ? (
+                                                                        <div className="text-[10.5px] sm:text-[11px] text-sub mt-0.5">
+                                                                            {row.headDescription}
+                                                                        </div>
+                                                                    ) : null}
                                                                     <div className="text-[10px] sm:text-[11px] text-muted-text mt-0.5">
                                                                         {row.yearSemLabel}
                                                                     </div>

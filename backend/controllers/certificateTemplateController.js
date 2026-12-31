@@ -138,6 +138,12 @@ exports.getAvailableVariables = async (req, res) => {
         example: "Pydah College of Engineering",
       },
       {
+        name: "university",
+        label: "University",
+        category: "College",
+        example: "JNTU Kakinada",
+      },
+      {
         name: "college_address",
         label: "College Address",
         category: "College",

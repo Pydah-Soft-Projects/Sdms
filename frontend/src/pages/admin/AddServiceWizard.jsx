@@ -2414,7 +2414,15 @@ const AddServiceWizard = () => {
       try {
         const response = await certificateTemplateService.getVariables();
         const list = response.data?.data?.systemVariables || response.data?.systemVariables || [];
-        if (list.length > 0) setVariables(list);
+        if (list.length > 0) {
+          const merged = [...list];
+          DEFAULT_SYSTEM_VARIABLES.forEach((dv) => {
+            if (!merged.some((v) => v.name === dv.name)) {
+              merged.push(dv);
+            }
+          });
+          setVariables(merged);
+        }
       } catch (error) {
         console.error("Error fetching variables:", error);
       }
@@ -3546,6 +3554,7 @@ const AddServiceWizard = () => {
         "current_semester",
         "semester",
         "admission_date",
+        "university",
       ].includes(v.name),
     );
     const personalVars = filteredVariables.filter((v) =>

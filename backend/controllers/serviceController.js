@@ -32,9 +32,41 @@ const isAuthorizedStaffOrAdmin = (user) => {
   );
 };
 
+// Extract assigned college_id from service template_config (null if unrestricted)
+const getServiceAssignedCollegeId = (serviceRow) => {
+  if (!serviceRow?.template_config) return null;
+  let cfg = serviceRow.template_config;
+  if (typeof cfg === "string") {
+    try {
+      cfg = JSON.parse(cfg);
+    } catch (_) {
+      return null;
+    }
+  }
+  const cid = cfg?.college_id;
+  return cid !== undefined && cid !== null && String(cid).trim() !== ""
+    ? String(cid).trim()
+    : null;
+};
+
+// Resolve student's college ID from students + colleges tables
+const resolveStudentCollegeId = async (studentId) => {
+  if (!studentId) return null;
+  const [rows] = await masterPool.execute(
+    `SELECT COALESCE(c.id, st.college_id) AS resolved_college_id
+     FROM students st
+     LEFT JOIN colleges c ON (st.college_id = c.id OR LOWER(TRIM(st.college)) COLLATE utf8mb4_unicode_ci = LOWER(TRIM(c.name)) COLLATE utf8mb4_unicode_ci)
+     WHERE st.id = ?
+     LIMIT 1`,
+    [studentId]
+  );
+  const cid = rows[0]?.resolved_college_id;
+  return cid !== undefined && cid !== null ? String(cid) : null;
+};
+
 // --- Services Configuration (Admin) ---
 
-// Get all services (Admin sees all, Students see active only)
+// Get all services (Restricted by assigned college_id for students and college-scoped staff)
 exports.getServices = async (req, res) => {
   try {
     const isAdmin = isAuthorizedStaffOrAdmin(req.user);
@@ -48,10 +80,32 @@ exports.getServices = async (req, res) => {
     query += " ORDER BY name ASC";
 
     const [rows] = await masterPool.execute(query, params);
+    let filteredRows = rows;
+
+    if (!isAdmin) {
+      const studentCollegeId = await resolveStudentCollegeId(req.user?.id);
+      filteredRows = rows.filter((row) => {
+        const assignedCollegeId = getServiceAssignedCollegeId(row);
+        if (!assignedCollegeId) return true;
+        return Boolean(studentCollegeId && assignedCollegeId === studentCollegeId);
+      });
+    } else if (
+      req.userScope &&
+      !req.userScope.unrestricted &&
+      Array.isArray(req.userScope.collegeIds) &&
+      req.userScope.collegeIds.length > 0
+    ) {
+      const allowedCollegeIds = new Set(req.userScope.collegeIds.map((id) => String(id)));
+      filteredRows = rows.filter((row) => {
+        const assignedCollegeId = getServiceAssignedCollegeId(row);
+        if (!assignedCollegeId) return true;
+        return allowedCollegeIds.has(assignedCollegeId);
+      });
+    }
 
     res.json({
       success: true,
-      data: rows,
+      data: filteredRows,
     });
   } catch (error) {
     console.error("Error fetching services:", error);
@@ -261,6 +315,18 @@ exports.requestService = async (req, res) => {
       return res
         .status(400)
         .json({ success: false, message: "Invalid or inactive service" });
+    }
+
+    // Enforce college restriction if this service is assigned to a specific college
+    const assignedCollegeId = getServiceAssignedCollegeId(service[0]);
+    if (assignedCollegeId) {
+      const studentCollegeId = await resolveStudentCollegeId(student_id);
+      if (!studentCollegeId || studentCollegeId !== assignedCollegeId) {
+        return res.status(403).json({
+          success: false,
+          message: "This certificate is not available for your college",
+        });
+      }
     }
 
     // Generate unique sequence number

@@ -251,7 +251,7 @@ exports.getStudentFeeDetails = async (req, res) => {
     const [students] = await masterPool.query(
       `SELECT 
          s.id, s.admission_number, s.pin_no, s.student_name, s.college, s.course, s.branch, s.batch,
-         s.current_year, s.current_semester, s.stud_type,
+         s.current_year, s.current_semester, s.stud_type, s.is_scholar_applicable,
          COALESCE(s.college_id, colleges.id) as resolved_college_id,
          COALESCE(s.course_id, courses.id) as resolved_course_id,
          COALESCE(s.branch_id, course_branches.id) as resolved_branch_id,
@@ -522,6 +522,55 @@ exports.getStudentFeeDetails = async (req, res) => {
       console.warn('[FeeDetails] Unable to load semesters start_date:', semErr.message);
     }
 
+    // Fetch student scholarship eligibility records (mirrors Fees Due Reports)
+    let scholarshipRows = [];
+    try {
+      if (student.id) {
+        const [schRows] = await masterPool.query(
+          'SELECT student_id, student_year, student_semester, eligible FROM student_scholarship WHERE student_id = ?',
+          [student.id]
+        );
+        scholarshipRows = schRows || [];
+      }
+    } catch (schErr) {
+      console.warn('[FeeDetails] Unable to load student_scholarship:', schErr.message);
+    }
+
+    const getScholarshipStatus = (year, semester) => {
+      const yr = Number(year);
+      const currentYearRecords = scholarshipRows.filter((r) => Number(r.student_year) === yr);
+
+      if (currentYearRecords.length > 0) {
+        if (semester) {
+          const sem = Number(semester);
+          const match = currentYearRecords.find((r) => Number(r.student_semester) === sem);
+          if (match) return match.eligible;
+          const yearlyMatch = currentYearRecords.find((r) => !r.student_semester);
+          if (yearlyMatch) return yearlyMatch.eligible;
+          return null;
+        }
+        const hasEligible = currentYearRecords.some(
+          (r) => String(r.eligible || '').toLowerCase() === 'eligible'
+        );
+        return hasEligible ? 'eligible' : currentYearRecords[0].eligible;
+      }
+
+      const prevYear = yr - 1;
+      if (prevYear > 0) {
+        const prevYearMatch = scholarshipRows.find(
+          (r) => Number(r.student_year) === prevYear && Number(r.student_semester) === 2
+        );
+        if (prevYearMatch) return prevYearMatch.eligible;
+
+        const prevYearYearlyMatch = scholarshipRows.find(
+          (r) => Number(r.student_year) === prevYear && !r.student_semester
+        );
+        if (prevYearYearlyMatch) return prevYearYearlyMatch.eligible;
+      }
+
+      return student.is_scholar_applicable ? 'eligible' : null;
+    };
+
     const transactions = rawTransactions.map((t) => {
       const normalizedYear = parseStudentYearNumber(t.studentYear, t.academicYear, student.batch);
       return {
@@ -742,6 +791,7 @@ exports.getStudentFeeDetails = async (req, res) => {
     let totalPaid = 0;
     let totalConcession = 0;
     let totalDueAmount = 0;
+    let totalScholarshipExempted = 0;
     let previousDue = 0;
     let currentYearActiveDue = 0;
     const currentYearTermDuesMap = {};
@@ -828,29 +878,47 @@ exports.getStudentFeeDetails = async (req, res) => {
         };
       });
 
-      const itemDue = Math.max(0, s.totalAmount - s.paidAmount - s.concessionAmount);
+      const rawItemDue = Math.max(0, s.totalAmount - s.paidAmount - s.concessionAmount);
       const isItemActive = item.isActive !== false && item.status !== 'cancelled';
+
+      const studentScholarStatus = getScholarshipStatus(item.studentYear, item.semester) || 'not_eligible';
+      const isStudentScholarEligible = String(studentScholarStatus).toLowerCase() === 'eligible';
+      const isScholarshipApplicable = Boolean(
+        item.isScholarshipApplicable || matchedStructure?.isScholarshipApplicable
+      );
+      const isScholarshipExempted = isStudentScholarEligible && isScholarshipApplicable && !isService;
+      const itemDue = isScholarshipExempted ? 0 : rawItemDue;
+
+      const effectiveTermBalances = isScholarshipExempted
+        ? termBalances.map((tb) => ({ ...tb, balance: 0 }))
+        : termBalances;
 
       if (isItemActive) {
         totalFee += s.totalAmount;
         totalPaid += s.paidAmount;
         totalConcession += s.concessionAmount;
-        totalDueAmount += itemDue;
+        if (isScholarshipExempted) {
+          totalScholarshipExempted += rawItemDue;
+        } else {
+          totalDueAmount += itemDue;
+        }
 
         const yr = Number(item.studentYear) || 1;
-        if (yr < activeYear) {
-          previousDue += itemDue;
-        } else if (yr === activeYear) {
-          termBalances.forEach((tb) => {
-            const tNum = Number(tb.termNumber) || 1;
-            currentYearTermDuesMap[tNum] = (currentYearTermDuesMap[tNum] || 0) + (Number(tb.balance) || 0);
-            if (tb.dueDate && !currentYearTermDatesMap[tNum]) {
-              currentYearTermDatesMap[tNum] = tb.dueDate;
-            }
-            if (tb.isActiveTerm) {
-              currentYearActiveDue += (Number(tb.balance) || 0);
-            }
-          });
+        if (!isScholarshipExempted) {
+          if (yr < activeYear) {
+            previousDue += itemDue;
+          } else if (yr === activeYear) {
+            effectiveTermBalances.forEach((tb) => {
+              const tNum = Number(tb.termNumber) || 1;
+              currentYearTermDuesMap[tNum] = (currentYearTermDuesMap[tNum] || 0) + (Number(tb.balance) || 0);
+              if (tb.dueDate && !currentYearTermDatesMap[tNum]) {
+                currentYearTermDatesMap[tNum] = tb.dueDate;
+              }
+              if (tb.isActiveTerm) {
+                currentYearActiveDue += (Number(tb.balance) || 0);
+              }
+            });
+          }
         }
       }
 
@@ -861,14 +929,19 @@ exports.getStudentFeeDetails = async (req, res) => {
         paidAmount: s.paidAmount,
         concessionAmount: s.concessionAmount,
         dueAmount: itemDue,
-        terms: termBalances.map((tb) => ({
+        rawDueAmount: rawItemDue,
+        isScholarshipApplicable,
+        studentScholarStatus,
+        isScholarshipExempted,
+        scholarshipExemptedAmount: isScholarshipExempted ? rawItemDue : 0,
+        terms: effectiveTermBalances.map((tb) => ({
           termNumber: tb.termNumber,
           percentage: tb.percentage,
           amount: tb.termTarget,
           dueDate: tb.dueDate,
           isActiveTerm: tb.isActiveTerm
         })),
-        termBalances
+        termBalances: effectiveTermBalances
       };
     });
 
@@ -910,6 +983,8 @@ exports.getStudentFeeDetails = async (req, res) => {
         dueAmount: totalDueAmount,
         previousDue,
         activeDue,
+        scholarshipExemptedAmount: totalScholarshipExempted,
+        scholarshipStatus: getScholarshipStatus(activeYear, student.current_semester) || 'not_eligible',
         termDues,
         termDueDates,
         asOnDate
